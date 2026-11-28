@@ -1,12 +1,13 @@
 # dunge.io
 
-Daily dungeon autobattler. Each UTC day seeds the hero's base stats, a shop (10 of 40 items, 10 of 40 skills), five rooms and a named room-5 boss.
+Daily dungeon autobattler. Each UTC day seeds the hero's base stats, a shop (10 of 40 items, 10 of 40 skills, prices +/-30%), five rooms and a named room-5 boss.
 
-- Name your hero, see the day's stat spread (HP, MP, ATK, DEF, MAG, RES, SPD, CRIT, DODGE) and boss, then spend 100 gold / 30 XP. Prices swing up to 30% either way each day.
-- Each room is one JRPG-style autobattle. Spell skills cast automatically using MP. Enemies have their own DEF/MAG/RES and abilities (bolts, heals, breath, drain, poison, regen, enrage).
-- Clearing a room drops a little loot and the shop reopens.
+- Start with 120 gold / 40 XP. Items (15-90g) and skills (6-36xp) are expensive and strong: a run affords a couple.
+- Each room is one deterministic JRPG-style autobattle. No chance anywhere in combat: crit, evade and double strike are "every Nth" ratings.
+- After each cleared room pick one: a free loot item, a purse of gold+XP, or skip for bonus score. Then the shop reopens.
 - Kill the room-5 boss to conquer the day, then finish or continue into infinite mode.
-- Score: 50 x room number per clear, 10 per kill (50 per boss), +500 per boss room.
+- Score sums rooms, bosses, kills, damage dealt, pace, HP after each room, skip bonuses and unspent gold/XP/HP/MP, with odd weights so runs rarely tie. Cheaper builds score more.
+- Daily board: the published artifact stores each player's ranked run in its db (`runs/<uid>`); every entry is re-simulated before it is shown. "Watch top run" replays the leader's purchases, fights and choices.
 
 Rogue-style ASCII for now; voxel pixel art later.
 

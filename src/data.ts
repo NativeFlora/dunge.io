@@ -3,9 +3,10 @@ export interface Stats {
   atk: number; def: number;   // physical
   mag: number; res: number;   // magical
   spd: number;
-  crit: number;      // chance 0..1
+  crit: number;      // rating: every (7 - crit)th hit is critical (min every 2nd); 0 = never
   critMult: number;  // crit damage multiplier
-  dodge: number;     // chance to avoid physical attacks
+  evade: number;     // rating: every (7 - evade)th physical attack against you misses
+  double: number;    // rating: every (7 - double)th attack strikes twice
   lifesteal: number; // fraction of damage dealt healed
   thorns: number;    // fraction of damage taken reflected
   regen: number;     // hp per hero turn
@@ -15,10 +16,12 @@ export interface Stats {
   revives: number;   // come back at 50% hp
   opener: number;    // flat damage to all foes at battle start
   splash: number;    // fraction of hit damage dealt to other foes
-  double: number;    // chance of an extra attack
   execute: number;   // kill foes below this hp fraction
   rage: number;      // atk bonus below 50% hp
 }
+
+/** Rating -> "every Nth" (0 = never). Deterministic replacement for chance stats. */
+export const every = (rating: number) => (rating > 0 ? Math.max(2, 7 - rating) : 0);
 
 export type Spell = 'missile' | 'bolt' | 'fireball' | 'frost' | 'heal' | 'drain' | 'shield';
 export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 'ward' | `sp:${Spell}`;
@@ -39,111 +42,125 @@ export interface Mod {
 }
 
 export const BASE: Stats = {
-  maxHp: 40, maxMp: 15, atk: 6, def: 0, mag: 5, res: 0, spd: 10, crit: 0.05, critMult: 2, dodge: 0, lifesteal: 0,
-  thorns: 0, regen: 0, mpRegen: 0, restHeal: 0.15, potions: 0, revives: 0, opener: 0, splash: 0, double: 0, execute: 0, rage: 0,
+  maxHp: 40, maxMp: 15, atk: 6, def: 0, mag: 5, res: 0, spd: 10, crit: 0, critMult: 2, evade: 0, double: 0,
+  lifesteal: 0, thorns: 0, regen: 0, mpRegen: 0, restHeal: 0.15, potions: 0, revives: 0, opener: 0, splash: 0, execute: 0, rage: 0,
 };
 
-export const BUDGET = { gold: 100, xp: 30 };
+export const BUDGET = { gold: 120, xp: 40 };
 export const DAILY_ROOMS = 5;
-// room loot is deliberately small next to the starting purse
-export const reward = (n: number) => ({ gold: 3 + n, xp: 1 + Math.floor(n / 3) });
 export const PRICE_SWING = 0.3;
 export const SHOP_SIZE = { items: 10, skills: 10 };
+
+// After each cleared room the player picks one of these
+export const purse = (n: number) => ({ gold: 10 + 5 * n, xp: 3 + n });
+export const skipBonus = (n: number) => 1000 + 500 * n;
+
+// Score. Weights are deliberately "odd" so different runs almost never tie.
+export const SCORE = {
+  room: 1000,         // x room number per clear
+  boss: 10000,        // per boss room cleared
+  kill: 250,
+  damage: 7,          // per point of damage dealt (overkill counts)
+  pace: 31,           // per hero action under pacePar in a cleared room
+  pacePar: 50,
+  vitality: 13,       // per HP left when each room is cleared
+  gold: 41, xp: 113, hp: 29, mp: 17, // leftovers at the end of the run
+};
 
 const m = (id: string, name: string, glyph: string, cost: number, desc: string, stats?: Partial<Stats>, flags?: Flag[]): Mod =>
   ({ id, name, glyph, cost, desc, stats, flags });
 
-// 40 items, gold 5..30
+// 40 items, gold 15..90: few, expensive, powerful
 export const ITEMS: Mod[] = [
-  m('dagger', 'Dagger', ')', 5, '+2 ATK', { atk: 2 }),
-  m('ration', 'Food Ration', ':', 5, '+10% rest heal', { restHeal: 0.1 }),
-  m('warding', 'Charm of Warding', '"', 5, '+3 RES', { res: 3 }),
-  m('hood', 'Hood of Wisdom', ']', 5, '+8 MP, +1 RES', { maxMp: 8, res: 1 }),
-  m('leather', 'Leather Armor', ']', 6, '+2 DEF', { def: 2 }),
-  m('wand0', 'Apprentice Wand', '/', 6, '+2 MAG, +5 MP', { mag: 2, maxMp: 5 }),
-  m('herbs', 'Healing Herbs', ',', 7, '+1 HP per turn', { regen: 1 }),
-  m('potion', 'Healing Potion', '!', 8, '1 potion: heal 50% below 30%', { potions: 1 }),
-  m('charm', 'Lucky Charm', '*', 9, '+10% crit', { crit: 0.1 }),
-  m('mace', 'Mace', ')', 9, '+3 ATK, +3 HP', { atk: 3, maxHp: 3 }),
-  m('ring', 'Ring of Vigor', '=', 10, '+20 HP', { maxHp: 20 }),
-  m('robe', 'Mage Robe', ']', 10, '+3 RES, +10 MP, +1 DEF', { res: 3, maxMp: 10, def: 1 }),
-  m('knives', 'Throwing Knives', ')', 11, 'Battle start: 6 dmg to all', { opener: 6 }),
-  m('sword', 'Long Sword', ')', 12, '+5 ATK', { atk: 5 }),
-  m('gauntlet', 'Spiked Gauntlets', '[', 12, '+2 ATK, reflect 15%', { atk: 2, thorns: 0.15 }),
-  m('bandolier', 'Potion Bandolier', '!', 14, '2 potions', { potions: 2 }),
-  m('chain', 'Chain Mail', ']', 14, '+4 DEF, +10 HP', { def: 4, maxHp: 10 }),
-  m('boots', 'Boots of Haste', '[', 15, '+4 SPD', { spd: 4 }),
-  m('elixir', 'Elixir of Life', '!', 15, '+2 HP per turn, +10 HP', { regen: 2, maxHp: 10 }),
-  m('cloak', 'Elven Cloak', '[', 16, '+15% dodge', { dodge: 0.15 }),
-  m('rapier', 'Rapier', ')', 16, '+3 ATK, +2 SPD, +5% crit', { atk: 3, spd: 2, crit: 0.05 }),
-  m('crossbow', 'Crossbow', '}', 17, 'Battle start: 15 dmg to all', { opener: 15 }),
-  m('thorn', 'Thorned Shield', ']', 18, '+2 DEF, reflect 40%', { def: 2, thorns: 0.4 }),
-  m('sorcery', 'Ring of Sorcery', '=', 18, '+4 MAG, +1 MP per turn', { mag: 4, mpRegen: 1 }),
-  m('pendant', 'Ruby Pendant', '"', 19, '+75% crit damage, +5% crit', { critMult: 0.75, crit: 0.05 }),
-  m('fang', 'Vampire Fang', '/', 20, '20% lifesteal', { lifesteal: 0.2 }),
-  m('tower', 'Tower Shield', ']', 20, '+6 DEF, +10 HP, -1 SPD', { def: 6, maxHp: 10, spd: -1 }),
-  m('axe', 'Battle Axe', ')', 22, '+10 ATK, -2 SPD', { atk: 10, spd: -2 }),
-  m('brand', 'Flame Brand', ')', 22, '+3 ATK, 30% splash', { atk: 3, splash: 0.3 }),
-  m('wand', 'Wand of Lightning', '/', 23, 'Battle start: 22 dmg to all', { opener: 22 }),
-  m('helm', 'Berserker Helm', ']', 24, '+2 ATK, +40% ATK below 50% HP', { atk: 2, rage: 0.4 }),
-  m('shadow', 'Cloak of Shadows', '[', 24, '+18% dodge, act first', { dodge: 0.18 }, ['firstStrike']),
-  m('plate', 'Plate Armor', ']', 25, '+8 DEF, -1 SPD', { def: 8, spd: -1 }),
-  m('crown', 'Crown of Thorns', '^', 26, 'Reflect 60%, +15 HP', { thorns: 0.6, maxHp: 15 }),
-  m('power', 'Gauntlets of Power', '[', 26, '+7 ATK, +5% crit', { atk: 7, crit: 0.05 }),
-  m('mithril', 'Mithril Coat', ']', 27, '+6 DEF, +3 RES, +10 HP', { def: 6, res: 3, maxHp: 10 }),
-  m('staff', 'Archmage Staff', '/', 28, '+7 MAG, +15 MP', { mag: 7, maxMp: 15 }),
-  m('dragon', 'Dragonscale Shield', ']', 29, '+7 DEF, reflect 20%, +10 HP', { def: 7, thorns: 0.2, maxHp: 10 }),
-  m('vorpal', 'Vorpal Blade', ')', 30, '+6 ATK, kill foes below 15%', { atk: 6, execute: 0.15 }),
-  m('amulet', 'Amulet of Yendor', '"', 30, 'Revive once at 50% HP', { revives: 1 }),
+  m('dagger', 'Dagger', ')', 15, '+5 ATK', { atk: 5 }),
+  m('ration', 'Food Ration', ':', 15, '+25% rest heal', { restHeal: 0.25 }),
+  m('warding', 'Charm of Warding', '"', 15, '+7 RES', { res: 7 }),
+  m('hood', 'Hood of Wisdom', ']', 15, '+20 MP, +2 RES', { maxMp: 20, res: 2 }),
+  m('leather', 'Leather Armor', ']', 18, '+5 DEF', { def: 5 }),
+  m('wand0', 'Apprentice Wand', '/', 18, '+5 MAG, +12 MP', { mag: 5, maxMp: 12 }),
+  m('herbs', 'Healing Herbs', ',', 21, '+3 HP per turn', { regen: 3 }),
+  m('potion', 'Healing Potion', '!', 24, '1 potion: heal 50% below 30%', { potions: 1 }),
+  m('charm', 'Lucky Charm', '*', 27, 'Crit +2 (every 5th hit)', { crit: 2 }),
+  m('mace', 'Mace', ')', 27, '+8 ATK, +8 HP', { atk: 8, maxHp: 8 }),
+  m('ring', 'Ring of Vigor', '=', 30, '+50 HP', { maxHp: 50 }),
+  m('robe', 'Mage Robe', ']', 30, '+7 RES, +25 MP, +2 DEF', { res: 7, maxMp: 25, def: 2 }),
+  m('knives', 'Throwing Knives', ')', 33, 'Battle start: 15 dmg to all', { opener: 15 }),
+  m('sword', 'Long Sword', ')', 36, '+13 ATK', { atk: 13 }),
+  m('gauntlet', 'Spiked Gauntlets', '[', 36, '+5 ATK, reflect 35%', { atk: 5, thorns: 0.35 }),
+  m('bandolier', 'Potion Bandolier', '!', 42, '2 potions', { potions: 2 }),
+  m('chain', 'Chain Mail', ']', 42, '+10 DEF, +25 HP', { def: 10, maxHp: 25 }),
+  m('boots', 'Boots of Haste', '[', 45, '+8 SPD', { spd: 8 }),
+  m('elixir', 'Elixir of Life', '!', 45, '+5 HP per turn, +25 HP', { regen: 5, maxHp: 25 }),
+  m('cloak', 'Elven Cloak', '[', 48, 'Evade +2 (every 5th blow)', { evade: 2 }),
+  m('rapier', 'Rapier', ')', 48, '+8 ATK, +4 SPD, crit +1', { atk: 8, spd: 4, crit: 1 }),
+  m('crossbow', 'Crossbow', '}', 51, 'Battle start: 35 dmg to all', { opener: 35 }),
+  m('thorn', 'Thorned Shield', ']', 54, '+5 DEF, reflect 100%', { def: 5, thorns: 1 }),
+  m('sorcery', 'Ring of Sorcery', '=', 54, '+10 MAG, +2 MP per turn', { mag: 10, mpRegen: 2 }),
+  m('pendant', 'Ruby Pendant', '"', 57, '+150% crit damage, crit +1', { critMult: 1.5, crit: 1 }),
+  m('fang', 'Vampire Fang', '/', 60, '45% lifesteal', { lifesteal: 0.45 }),
+  m('tower', 'Tower Shield', ']', 60, '+15 DEF, +25 HP, -2 SPD', { def: 15, maxHp: 25, spd: -2 }),
+  m('axe', 'Battle Axe', ')', 66, '+25 ATK, -3 SPD', { atk: 25, spd: -3 }),
+  m('brand', 'Flame Brand', ')', 66, '+8 ATK, 70% splash', { atk: 8, splash: 0.7 }),
+  m('wand', 'Wand of Lightning', '/', 69, 'Battle start: 55 dmg to all', { opener: 55 }),
+  m('helm', 'Berserker Helm', ']', 72, '+5 ATK, +100% ATK below 50% HP', { atk: 5, rage: 1 }),
+  m('shadow', 'Cloak of Shadows', '[', 72, 'Evade +3 (every 4th), act first', { evade: 3 }, ['firstStrike']),
+  m('plate', 'Plate Armor', ']', 75, '+20 DEF, -2 SPD', { def: 20, spd: -2 }),
+  m('crown', 'Crown of Thorns', '^', 78, 'Reflect 150%, +35 HP', { thorns: 1.5, maxHp: 35 }),
+  m('power', 'Gauntlets of Power', '[', 78, '+18 ATK, crit +1', { atk: 18, crit: 1 }),
+  m('mithril', 'Mithril Coat', ']', 81, '+15 DEF, +8 RES, +25 HP', { def: 15, res: 8, maxHp: 25 }),
+  m('staff', 'Archmage Staff', '/', 84, '+18 MAG, +35 MP', { mag: 18, maxMp: 35 }),
+  m('dragon', 'Dragonscale Shield', ']', 87, '+18 DEF, reflect 50%, +25 HP', { def: 18, thorns: 0.5, maxHp: 25 }),
+  m('vorpal', 'Vorpal Blade', ')', 90, '+15 ATK, kill foes below 30%', { atk: 15, execute: 0.3 }),
+  m('amulet', 'Amulet of Yendor', '"', 90, 'Revive once at 50% HP, +20 HP', { revives: 1, maxHp: 20 }),
 ];
 
-// 40 skills, xp 2..12
+// 40 skills, xp 6..36
 export const SKILLS: Mod[] = [
-  m('tough', 'Toughness', '+', 2, '+10 HP', { maxHp: 10 }),
-  m('grit', 'Grit', '+', 2, '+1 DEF, +1 RES', { def: 1, res: 1 }),
-  m('missile', 'Magic Missile', '+', 3, 'Spell (4 MP): 1.3x MAG to one foe', {}, ['sp:missile']),
-  m('precision', 'Precision', '+', 3, '+6% crit', { crit: 0.06 }),
-  m('manaflow', 'Mana Flow', '+', 3, '+1 MP per turn', { mpRegen: 1 }),
-  m('brawler', 'Brawler', '+', 3, '+2 ATK', { atk: 2 }),
-  m('quick', 'Quickness', '+', 4, '+2 SPD', { spd: 2 }),
-  m('meditate', 'Meditation', '+', 4, '+15% rest (HP and MP)', { restHeal: 0.15 }),
-  m('hide', 'Thick Hide', '+', 4, '+18 HP', { maxHp: 18 }),
-  m('training', 'Weapon Training', '+', 4, '+3 ATK', { atk: 3 }),
-  m('ironskin', 'Iron Skin', '+', 5, '+3 DEF', { def: 3 }),
-  m('keen', 'Keen Eye', '+', 5, '+12% crit', { crit: 0.12 }),
-  m('arcane', 'Arcane Mind', '+', 5, '+3 MAG, +8 MP', { mag: 3, maxMp: 8 }),
-  m('retaliate', 'Retaliate', '+', 5, 'Reflect 25%', { thorns: 0.25 }),
-  m('pstrike', 'Power Strike', '+', 6, 'Every 3rd attack x2.5', {}, ['powerStrike']),
-  m('endure', 'Endurance', '+', 6, '+30 HP', { maxHp: 30 }),
-  m('wall', 'Shield Wall', '+', 6, '+4 DEF, +5 HP, -1 SPD', { def: 4, maxHp: 5, spd: -1 }),
-  m('spellward', 'Spell Ward', '+', 6, '+5 RES', { res: 5 }),
-  m('deadly', 'Deadly Aim', '+', 6, '+75% crit damage', { critMult: 0.75 }),
-  m('regen', 'Regeneration', '+', 7, '+2 HP per turn', { regen: 2 }),
-  m('ambi', 'Ambidextrous', '+', 7, '25% chance to strike twice', { double: 0.25 }),
-  m('heal', 'Heal', '+', 7, 'Spell (8 MP): heal 2x MAG + 8 below 45% HP', {}, ['sp:heal']),
-  m('cleave', 'Cleave', '+', 7, '35% splash', { splash: 0.35 }),
-  m('wind', 'Second Wind', '+', 8, 'Each battle: heal 30% once below 25%', {}, ['secondWind']),
-  m('evade', 'Evasion', '+', 8, '+12% dodge', { dodge: 0.12 }),
-  m('frost', 'Frost Nova', '+', 8, 'Spell (9 MP): 0.8x MAG to all, slows them', {}, ['sp:frost']),
-  m('drain', 'Drain Life', '+', 8, 'Spell (7 MP): 1.4x MAG, heals you', {}, ['sp:drain']),
-  m('ambush', 'Ambush', '+', 9, 'Always act first, +1 SPD', { spd: 1 }, ['firstStrike']),
-  m('flurry', 'Flurry', '+', 9, '40% chance to strike twice', { double: 0.4 }),
-  m('assassin', 'Assassinate', '+', 9, 'Kill foes below 15%', { execute: 0.15 }),
-  m('bolt', 'Lightning Bolt', '+', 9, 'Spell (8 MP): 2.4x MAG to one foe', {}, ['sp:bolt']),
-  m('berserk', 'Berserk', '+', 10, '+60% ATK below 50% HP', { rage: 0.6 }),
-  m('laststand', 'Last Stand', '+', 10, 'Each battle: survive a lethal hit at 1 HP', {}, ['lastStand']),
-  m('vamp', 'Vampirism', '+', 10, '20% lifesteal', { lifesteal: 0.2 }),
-  m('shield', 'Arcane Shield', '+', 10, 'Spell (6 MP): battle start, absorb 3x MAG', {}, ['sp:shield']),
-  m('giant', "Giant's Strength", '+', 11, '+8 ATK', { atk: 8 }),
-  m('fireball', 'Fireball', '+', 12, 'Spell (12 MP): 1.4x MAG to all', {}, ['sp:fireball']),
-  m('trance', 'Battle Trance', '+', 12, '+5 SPD, +10% crit', { spd: 5, crit: 0.1 }),
-  m('ward', 'Holy Ward', '+', 12, 'Each battle: block first 2 hits, +3 DEF', { def: 3 }, ['ward']),
-  m('phoenix', 'Phoenix Soul', '+', 12, 'Revive once at 50% HP', { revives: 1 }),
+  m('tough', 'Toughness', '+', 6, '+25 HP', { maxHp: 25 }),
+  m('grit', 'Grit', '+', 6, '+3 DEF, +3 RES', { def: 3, res: 3 }),
+  m('missile', 'Magic Missile', '+', 9, 'Spell (4 MP): 1.3x MAG to one foe', {}, ['sp:missile']),
+  m('precision', 'Precision', '+', 9, 'Crit +1 (every 6th hit)', { crit: 1 }),
+  m('manaflow', 'Mana Flow', '+', 9, '+2 MP per turn', { mpRegen: 2 }),
+  m('brawler', 'Brawler', '+', 9, '+5 ATK', { atk: 5 }),
+  m('quick', 'Quickness', '+', 12, '+5 SPD', { spd: 5 }),
+  m('meditate', 'Meditation', '+', 12, '+35% rest (HP and MP)', { restHeal: 0.35 }),
+  m('hide', 'Thick Hide', '+', 12, '+45 HP', { maxHp: 45 }),
+  m('training', 'Weapon Training', '+', 12, '+8 ATK', { atk: 8 }),
+  m('ironskin', 'Iron Skin', '+', 15, '+8 DEF', { def: 8 }),
+  m('keen', 'Keen Eye', '+', 15, 'Crit +2 (every 5th hit)', { crit: 2 }),
+  m('arcane', 'Arcane Mind', '+', 15, '+8 MAG, +20 MP', { mag: 8, maxMp: 20 }),
+  m('retaliate', 'Retaliate', '+', 15, 'Reflect 60%', { thorns: 0.6 }),
+  m('pstrike', 'Power Strike', '+', 18, 'Every 3rd attack x3', {}, ['powerStrike']),
+  m('endure', 'Endurance', '+', 18, '+75 HP', { maxHp: 75 }),
+  m('wall', 'Shield Wall', '+', 18, '+10 DEF, +12 HP, -2 SPD', { def: 10, maxHp: 12, spd: -2 }),
+  m('spellward', 'Spell Ward', '+', 18, '+12 RES', { res: 12 }),
+  m('deadly', 'Deadly Aim', '+', 18, '+150% crit damage', { critMult: 1.5 }),
+  m('regen', 'Regeneration', '+', 21, '+5 HP per turn', { regen: 5 }),
+  m('ambi', 'Ambidextrous', '+', 21, 'Double +2 (every 5th attack twice)', { double: 2 }),
+  m('heal', 'Heal', '+', 21, 'Spell (8 MP): heal 3x MAG + 10 below 45%', {}, ['sp:heal']),
+  m('cleave', 'Cleave', '+', 21, '80% splash', { splash: 0.8 }),
+  m('wind', 'Second Wind', '+', 24, 'Each battle: heal 50% once below 25%', {}, ['secondWind']),
+  m('evade', 'Evasion', '+', 24, 'Evade +2 (every 5th blow)', { evade: 2 }),
+  m('frost', 'Frost Nova', '+', 24, 'Spell (9 MP): 1x MAG to all, slows them', {}, ['sp:frost']),
+  m('drain', 'Drain Life', '+', 24, 'Spell (7 MP): 1.6x MAG, heals you', {}, ['sp:drain']),
+  m('ambush', 'Ambush', '+', 27, 'Always act first, +3 SPD', { spd: 3 }, ['firstStrike']),
+  m('flurry', 'Flurry', '+', 27, 'Double +3 (every 4th attack twice)', { double: 3 }),
+  m('assassin', 'Assassinate', '+', 27, 'Kill foes below 25%', { execute: 0.25 }),
+  m('bolt', 'Lightning Bolt', '+', 27, 'Spell (8 MP): 2.6x MAG to one foe', {}, ['sp:bolt']),
+  m('berserk', 'Berserk', '+', 30, '+150% ATK below 50% HP', { rage: 1.5 }),
+  m('laststand', 'Last Stand', '+', 30, 'Each battle: survive a lethal hit at 1 HP', {}, ['lastStand']),
+  m('vamp', 'Vampirism', '+', 30, '45% lifesteal', { lifesteal: 0.45 }),
+  m('shield', 'Arcane Shield', '+', 30, 'Spell (6 MP): battle start, absorb 4x MAG', {}, ['sp:shield']),
+  m('giant', "Giant's Strength", '+', 33, '+20 ATK', { atk: 20 }),
+  m('fireball', 'Fireball', '+', 36, 'Spell (12 MP): 1.6x MAG to all', {}, ['sp:fireball']),
+  m('trance', 'Battle Trance', '+', 36, '+10 SPD, crit +2', { spd: 10, crit: 2 }),
+  m('ward', 'Holy Ward', '+', 36, 'Each battle: block first 3 hits, +8 DEF', { def: 8 }, ['ward']),
+  m('phoenix', 'Phoenix Soul', '+', 36, 'Revive once at 50% HP', { revives: 1 }),
 ];
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored';
 export const ABILITY_DESC: Record<Ability, string> = {
-  swift: 'evades 15%', poison: 'poisons', drain: 'drains life', regen: 'regenerates', enrage: 'enrages',
+  swift: 'evades every 6th blow', poison: 'poisons', drain: 'drains life', regen: 'regenerates', enrage: 'enrages',
   bolt: 'casts bolts', heal: 'heals allies', breath: 'breathes fire', ethereal: 'magic attacks', armored: 'armored',
 };
 

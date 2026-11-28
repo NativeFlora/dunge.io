@@ -1,6 +1,6 @@
 import {
-  BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS,
-  reward, Mod, Stats, Flag, MonsterType, Ability, Spell,
+  BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
+  purse, skipBonus, every, Mod, Stats, Flag, MonsterType, Ability, Spell,
 } from './data';
 import { DIFFICULTY } from './difficulty';
 import { hashStr, mulberry32, rint, shuffle, Rng } from './rng';
@@ -27,7 +27,7 @@ export function day(date: string, diff?: number): Day {
     ...BASE,
     maxHp: rint(r, 36, 46), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 0, 2),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
-    crit: rint(r, 3, 8) / 100, dodge: rint(r, 0, 5) / 100,
+    crit: rint(r, 0, 1), evade: rint(r, 0, 1),
   };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
@@ -42,8 +42,6 @@ export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag
     m.flags?.forEach(f => flags.add(f));
   }
   stats.spd = Math.max(1, stats.spd);
-  stats.dodge = Math.min(0.6, stats.dodge);
-  stats.crit = Math.min(0.8, stats.crit);
   return { stats, flags };
 }
 
@@ -93,23 +91,31 @@ export interface Ev {
   magic?: boolean;
 }
 
+export type Choice = 'loot' | 'purse' | 'skip';
+
+export interface Points { rooms: number; boss: number; kills: number; damage: number; pace: number; vitality: number; skips: number }
+
 export interface Run {
   day: Day;
   owned: Build;
   stages: Build[];       // purchases made before each room (index = room - 1)
+  choices: Choice[];     // reward picked after each cleared room
+  pending: boolean;      // a cleared room's reward has not been picked yet
+  pts: Points;
   gold: number; xp: number;
   lost: number; mpLost: number;
   potionsUsed: number; revivesUsed: number;
-  room: number; kills: number; score: number;
+  room: number; kills: number;
   dead: boolean; killer: string;
   attacks: number;
 }
 
 export function newRun(date: string, d = day(date)): Run {
   return {
-    day: d, owned: { items: [], skills: [] }, stages: [{ items: [], skills: [] }],
+    day: d, owned: { items: [], skills: [] }, stages: [{ items: [], skills: [] }], choices: [], pending: false,
+    pts: { rooms: 0, boss: 0, kills: 0, damage: 0, pace: 0, vitality: 0, skips: 0 },
     gold: BUDGET.gold, xp: BUDGET.xp, lost: 0, mpLost: 0, potionsUsed: 0, revivesUsed: 0,
-    room: 0, kills: 0, score: 0, dead: false, killer: '', attacks: 0,
+    room: 0, kills: 0, dead: false, killer: '', attacks: 0,
   };
 }
 
@@ -118,7 +124,7 @@ const kindOf = (id: string): 'items' | 'skills' => (ITEMS.some(m => m.id === id)
 export function buy(run: Run, id: string): boolean {
   const k = kindOf(id), cost = run.day.price[id];
   const wallet = k === 'items' ? 'gold' : 'xp';
-  if (cost === undefined || run.owned[k].includes(id) || run[wallet] < cost || run.dead) return false;
+  if (cost === undefined || run.owned[k].includes(id) || run[wallet] < cost || run.dead || run.pending) return false;
   run[wallet] -= cost;
   run.owned[k].push(id);
   run.stages[run.room][k].push(id);
@@ -128,7 +134,7 @@ export function buy(run: Run, id: string): boolean {
 export function sell(run: Run, id: string): boolean {
   const k = kindOf(id), m = modById(id);
   const stage = run.stages[run.room][k];
-  if (!stage.includes(id)) return false;
+  if (!stage.includes(id) || run.pending) return false;
   const { stats } = heroStats(run.day, run.owned);
   if ((m.stats?.potions ?? 0) > stats.potions - run.potionsUsed || (m.stats?.revives ?? 0) > stats.revives - run.revivesUsed) return false;
   stage.splice(stage.indexOf(id), 1);
@@ -149,7 +155,7 @@ const has = (f: Foe, a: Ability) => f.abil.includes(a);
 export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const n = run.room + 1;
   const { stats: s, flags } = heroStats(run.day, run.owned);
-  const r: Rng = mulberry32(hashStr(`${run.day.date}:combat:${n}:${run.owned.items.join(',')}|${run.owned.skills.join(',')}:${run.lost}:${run.mpLost}`));
+  if (run.pending || run.dead) throw new Error('fight: pick a reward first');
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
   const start = record ? foes.map(f => ({ ...f })) : foes;
@@ -161,11 +167,11 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     : () => {};
   if (record) ev('room', foes[0].boss ? `Room ${n}. ${foes[0].name} the ${bossType(foes[0])} blocks your path!` : `Room ${n}. ${cap(list(foes.map(f => f.name)))} attack${foes.length > 1 ? '' : 's'}!`);
 
-  let wind = flags.has('secondWind'), stand = flags.has('lastStand'), ward = flags.has('ward') ? 2 : 0;
+  let wind = flags.has('secondWind'), stand = flags.has('lastStand'), ward = flags.has('ward') ? 3 : 0;
   const alive = () => { let c = 0; for (const f of foes) if (f.hp > 0) c++; return c; };
   const dead = new Set<number>();
   const reap = () => foes.forEach((f, i) => {
-    if (f.hp <= 0 && !dead.has(i)) { dead.add(i); run.kills++; run.score += f.boss ? 50 : 10; ev('kill', `${cap(the(f))} is defeated!`, -1, i); }
+    if (f.hp <= 0 && !dead.has(i)) { dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1); ev('kill', `${cap(the(f))} is defeated!`, -1, i); }
   });
   const heroHeal = (amt: number, why: string) => {
     const before = hp;
@@ -175,50 +181,54 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   };
   const can = (sp: Spell) => flags.has(`sp:${sp}`) && mp >= SPELLS[sp].mp;
   const spend = (sp: Spell) => { mp -= SPELLS[sp].mp; };
+  const dealt = (f: Foe, d: number) => { run.pts.damage += d * SCORE.damage; f.hp -= d; };
   const magicHit = (f: Foe, mult: number) => {
-    let d = Math.max(1, Math.round(s.mag * mult * (0.9 + 0.2 * r()) - f.res));
-    f.hp -= d;
+    const d = Math.max(1, Math.round(s.mag * mult - f.res));
+    dealt(f, d);
     if (s.execute > 0 && f.hp > 0 && f.hp < f.maxHp * s.execute) f.hp = 0;
     return d;
   };
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
+  const swiftCount = foes.map(() => 0);
+  const critN = every(s.crit), evadeN = every(s.evade), doubleN = every(s.double);
+  let hits = 0, blows = 0, actions = 0;
 
   // battle start
   if (s.opener > 0) {
-    foes.forEach(f => { if (f.hp > 0) f.hp -= Math.max(1, s.opener - f.def); });
+    foes.forEach(f => { if (f.hp > 0) dealt(f, Math.max(1, s.opener - f.def)); });
     ev('spell', `Opening volley! (${s.opener} to all)`, -1, -2, s.opener);
     reap();
   }
-  if (can('shield')) { spend('shield'); barrier = Math.round(s.mag * 3); ev('shield', `You cast Arcane Shield (${barrier}).`, -1, -1, barrier, true); }
+  if (can('shield')) { spend('shield'); barrier = Math.round(s.mag * 4); ev('shield', `You cast Arcane Shield (${barrier}).`, -1, -1, barrier, true); }
 
   const lowest = () => { let ti = -1; foes.forEach((f, i) => { if (f.hp > 0 && (ti < 0 || f.hp < foes[ti].hp)) ti = i; }); return ti; };
 
   const castSpell = (): boolean => {
     if (hp < s.maxHp * 0.45 && can('heal')) {
-      spend('heal'); heroHeal(s.mag * 2 + 8, 'You cast Heal.'); return true;
+      spend('heal'); heroHeal(s.mag * 3 + 10, 'You cast Heal.'); return true;
     }
     const n = alive();
     if (n >= 3 && can('frost')) {
       spend('frost');
-      const hits = foes.map((f, i) => (f.hp > 0 ? (fg[i] -= 50, magicHit(f, 0.8)) : 0));
+      const hits = foes.map((f, i) => (f.hp > 0 ? (fg[i] -= 50, magicHit(f, 1)) : 0));
       ev('spell', `You cast Frost Nova! (${Math.max(...hits)} to all, slowed)`, -1, -2, Math.max(...hits), true);
       reap(); return true;
     }
     if (n >= 2 && can('fireball')) {
       spend('fireball');
-      const hits = foes.map(f => (f.hp > 0 ? magicHit(f, 1.4) : 0));
+      const hits = foes.map(f => (f.hp > 0 ? magicHit(f, 1.6) : 0));
       ev('spell', `You cast Fireball! (${Math.max(...hits)} to all)`, -1, -2, Math.max(...hits), true);
       reap(); return true;
     }
     const ti = lowest();
     const t = foes[ti];
     if (can('bolt') && t.hp > s.mag * 1.2) {
-      spend('bolt'); const d = magicHit(t, 2.4);
+      spend('bolt'); const d = magicHit(t, 2.6);
       ev('cast', `You cast Lightning Bolt at ${the(t)} for ${d}.`, -1, ti, d, true); reap(); return true;
     }
     if (can('drain') && hp < s.maxHp * 0.75) {
-      spend('drain'); const d = magicHit(t, 1.4);
+      spend('drain'); const d = magicHit(t, 1.6);
       ev('cast', `You drain ${the(t)} for ${d}.`, -1, ti, d, true); heroHeal(d, ''); reap(); return true;
     }
     if (can('missile')) {
@@ -233,22 +243,22 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (ti < 0) return;
     const f = foes[ti];
     run.attacks++;
-    if (has(f, 'swift') && r() < 0.15) { ev('miss', `${cap(the(f))} evades your blow.`, -1, ti); return; }
-    let atk = s.atk;
-    if (s.rage > 0 && hp < s.maxHp * 0.5) atk *= 1 + s.rage;
-    let dmg = atk * (0.85 + 0.3 * r());
-    const crit = r() < s.crit;
+    if (has(f, 'swift') && ++swiftCount[ti] % 6 === 0) { ev('miss', `${cap(the(f))} evades your blow.`, -1, ti); return; }
+    hits++;
+    let dmg = s.atk;
+    if (s.rage > 0 && hp < s.maxHp * 0.5) dmg *= 1 + s.rage;
+    const crit = critN > 0 && hits % critN === 0;
     if (crit) dmg *= s.critMult;
     const power = flags.has('powerStrike') && run.attacks % 3 === 0;
-    if (power) dmg *= 2.5;
+    if (power) dmg *= 3;
     dmg = Math.max(1, Math.round(dmg - f.def));
-    f.hp -= dmg;
+    dealt(f, dmg);
     if (s.execute > 0 && f.hp > 0 && f.hp < f.maxHp * s.execute) f.hp = 0;
     ev(crit || power ? 'crit' : 'hit', `${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
     if (s.splash > 0) {
       const sp = Math.max(1, Math.round(dmg * s.splash));
       let any = false;
-      foes.forEach((o, i) => { if (i !== ti && o.hp > 0) { o.hp -= sp; any = true; } });
+      foes.forEach((o, i) => { if (i !== ti && o.hp > 0) { dealt(o, sp); any = true; } });
       if (any) ev('spell', `The blow carries! (${sp} to others)`, -1, -2, sp);
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'You drain life.');
@@ -256,7 +266,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   };
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    let dmg = Math.max(1, Math.round(raw * (0.85 + 0.3 * r()) - (magic ? s.res : s.def)));
+    let dmg = Math.max(1, Math.round(raw - (magic ? s.res : s.def)));
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); barrier -= ab; dmg -= ab;
       if (dmg === 0) { ev('block', `Your shield absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); return 0; }
@@ -270,7 +280,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   const afterHit = () => {
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
-    if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.3, 'You catch your second wind.'); }
+    if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
     if (hp <= 0 && run.revivesUsed < s.revives) {
       run.revivesUsed++; hp = s.maxHp * 0.5; poison = 0;
       ev('revive', 'A holy light restores you!', -1, -1, Math.round(hp));
@@ -293,7 +303,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward absorbs ${the(f)}'s blow.`, i, -1); return; }
     const ethereal = has(f, 'ethereal');
-    if (!ethereal && r() < s.dodge) { ev('miss', `You dodge ${the(f)}.`, i, -1); return; }
+    if (!ethereal && evadeN > 0 && ++blows % evadeN === 0) { ev('miss', `You evade ${the(f)}.`, i, -1); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
@@ -301,7 +311,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
       const th = Math.max(1, Math.round(d * s.thorns));
-      f.hp -= th;
+      dealt(f, th);
       ev('hit', `Thorns strike ${the(f)} for ${th}.`, -1, i, th);
       reap();
     }
@@ -319,9 +329,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         hp -= poison; ev('hit', `Poison burns you for ${poison}.`, -1, -1, poison, true); poison--;
         afterHit(); if (hp <= 0) break;
       }
+      actions++;
       if (!castSpell()) {
         strike();
-        if (s.double > 0 && alive() && r() < s.double) strike();
+        if (doubleN > 0 && actions % doubleN === 0 && alive()) strike();
       }
       if (s.regen > 0) heroHeal(s.regen, '');
       if (s.mpRegen > 0) mp = Math.min(s.maxMp, mp + s.mpRegen);
@@ -338,26 +349,61 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     ev('death', `You were slain by ${run.killer} in room ${n}.`);
   } else {
     run.room = n;
-    run.score += 50 * n + (n % DAILY_ROOMS === 0 ? 500 : 0);
-    const rw = reward(n);
-    run.gold += rw.gold; run.xp += rw.xp;
-    ev('clear', `Victory! Room ${n} cleared. Loot: ${rw.gold} gold, ${rw.xp} xp.`);
+    run.pending = true;
+    run.pts.rooms += SCORE.room * n;
+    if (n % DAILY_ROOMS === 0) run.pts.boss += SCORE.boss;
+    run.pts.pace += Math.max(0, SCORE.pacePar - actions) * SCORE.pace;
+    run.pts.vitality += Math.round(hp) * SCORE.vitality;
+    ev('clear', `Victory! Room ${n} cleared in ${actions} actions.`);
     heroHeal(s.maxHp * s.restHeal, 'You rest and recover.');
     mp = Math.min(s.maxMp, mp + s.maxMp * s.restHeal * 2);
   }
   run.lost = Math.round(s.maxHp - hp);
   run.mpLost = Math.round(s.maxMp - mp);
-  run.stages.push({ items: [], skills: [] });
   return { events, foes: start };
 }
 
+/** The free item offered after clearing room n (never one you own). */
+export function lootFor(run: Run, n = run.room): Mod {
+  const r = mulberry32(hashStr(`${run.day.date}:loot:${n}`));
+  const pool = ITEMS.filter(m => !run.owned.items.includes(m.id) && m.cost <= 30 + 12 * n);
+  return pool[Math.floor(r() * pool.length)] ?? ITEMS[0];
+}
+
+export function choose(run: Run, c: Choice) {
+  if (!run.pending) return;
+  const n = run.room;
+  if (c === 'loot') {
+    const m = lootFor(run, n);
+    run.owned.items.push(m.id);
+  } else if (c === 'purse') {
+    const p = purse(n); run.gold += p.gold; run.xp += p.xp;
+  } else run.pts.skips += skipBonus(n);
+  run.choices.push(c);
+  run.pending = false;
+  run.stages.push({ items: [], skills: [] });
+}
+
+export function liveScore(run: Run) {
+  const p = run.pts;
+  return p.rooms + p.boss + p.kills + p.damage + p.pace + p.vitality + p.skips;
+}
+
+export function finalScore(run: Run) {
+  const gold = run.gold * SCORE.gold, xp = run.xp * SCORE.xp;
+  const hp = run.dead ? 0 : hpOf(run) * SCORE.hp, mp = mpOf(run) * SCORE.mp;
+  return { total: liveScore(run) + gold + xp + hp + mp, gold, xp, hp, mp };
+}
+
 /** Server-side verification: replay purchase stages and return the final run. */
-export function replay(date: string, stages: Build[]): Run | string {
+export function replay(date: string, stages: Build[], choices: Choice[], finished: boolean): Run | string {
   const run = newRun(date);
   for (let i = 0; i < stages.length; i++) {
     for (const id of [...stages[i].items, ...stages[i].skills]) if (!buy(run, id)) return `illegal purchase ${id} before room ${i + 1}`;
+    if (i === choices.length && finished) break;
     fight(run);
     if (run.dead) break;
+    if (i < choices.length) choose(run, choices[i]); else return 'missing reward choice';
   }
   return run;
 }
@@ -367,6 +413,7 @@ export function randomShopper(run: Run, r: Rng) {
   const d = run.day;
   for (const m of shuffle(r, [...d.shop.items, ...d.shop.skills])) if (r() < 0.75) buy(run, m.id);
 }
+export const randomChoice = (r: Rng): Choice => (['loot', 'purse', 'skip'] as Choice[])[Math.floor(r() * 3)];
 
 /** Share of random builds that clear the daily rooms at a given difficulty. */
 export function clearRate(date: string, diff: number, samples: number): number {
@@ -375,7 +422,7 @@ export function clearRate(date: string, diff: number, samples: number): number {
   let ok = 0;
   for (let k = 0; k < samples; k++) {
     const run = newRun(date, d);
-    while (!run.dead && run.room < DAILY_ROOMS) { randomShopper(run, r); fight(run, false); }
+    while (!run.dead && run.room < DAILY_ROOMS) { randomShopper(run, r); fight(run, false); if (!run.dead) choose(run, randomChoice(r)); }
     if (!run.dead) ok++;
   }
   return ok / samples;

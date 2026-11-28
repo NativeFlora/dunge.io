@@ -1,6 +1,6 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
-  purse, skipBonus, every, Mod, Stats, Flag, MonsterType, Ability, Spell,
+  CLASSES, purse, skipBonus, every, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass,
 } from './data';
 import { DIFFICULTY } from './difficulty';
 import { hashStr, mulberry32, rint, shuffle, Rng } from './rng';
@@ -9,7 +9,7 @@ export interface Build { items: string[]; skills: string[] }
 export interface Shop { items: Mod[]; skills: Mod[] }
 export interface Day {
   date: string; shop: Shop; price: Record<string, number>; base: Stats;
-  boss: MonsterType; bossName: string; diff: number;
+  boss: MonsterType; bossName: string; diff: number; cls: HeroClass;
 }
 
 export const DEFAULT_DIFF = 1.6;
@@ -31,12 +31,16 @@ export function day(date: string, diff?: number): Day {
   };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
-  return { date, shop: { items, skills }, price, base, boss, bossName, diff: diff ?? DIFFICULTY[date] ?? DEFAULT_DIFF };
+  const cls = CLASSES[rint(r, 0, CLASSES.length - 1)];
+  base.rest = rint(r, 2, 6);
+  for (const [k, v] of Object.entries(cls.stats)) (base as any)[k] += v as number;
+  return { date, shop: { items, skills }, price, base, boss, bossName, cls, diff: diff ?? DIFFICULTY[date] ?? DEFAULT_DIFF };
 }
 
 export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag> } {
   const stats = { ...d.base };
   const flags = new Set<Flag>();
+  if (d.cls.id === 'mage') flags.add('sp:missile');
   for (const m of [...owned.items, ...owned.skills].map(modById)) {
     for (const [k, v] of Object.entries(m.stats ?? {})) (stats as any)[k] += v as number;
     m.flags?.forEach(f => flags.add(f));
@@ -47,7 +51,7 @@ export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag
 
 export interface Foe {
   ch: string; name: string; hp: number; maxHp: number; atk: number; def: number; mag: number; res: number; spd: number;
-  abil: Ability[]; boss: boolean; art: string[];
+  abil: Ability[]; boss: boolean; art: string[]; kind: string;
 }
 
 const BOSS_THREAT = 1250;
@@ -62,7 +66,7 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const grow = 1 + (m - 1) * 0.6;
     return {
       ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
-      mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art,
+      mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
@@ -171,7 +175,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const alive = () => { let c = 0; for (const f of foes) if (f.hp > 0) c++; return c; };
   const dead = new Set<number>();
   const reap = () => foes.forEach((f, i) => {
-    if (f.hp <= 0 && !dead.has(i)) { dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1); ev('kill', `${cap(the(f))} is defeated!`, -1, i); }
+    if (f.hp <= 0 && !dead.has(i)) { dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1); ev('kill', `${cap(the(f))} is defeated!`, -1, i); if (run.day.cls.id === 'cleric') heroHeal(6, 'Devotion mends you.'); }
   });
   const heroHeal = (amt: number, why: string) => {
     const before = hp;
@@ -179,9 +183,20 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const got = Math.round(hp - before);
     if (got > 0) ev('heal', why, -1, -1, got);
   };
-  const can = (sp: Spell) => flags.has(`sp:${sp}`) && mp >= SPELLS[sp].mp;
-  const spend = (sp: Spell) => { mp -= SPELLS[sp].mp; };
-  const dealt = (f: Foe, d: number) => { run.pts.damage += d * SCORE.damage; f.hp -= d; };
+  const cls = run.day.cls.id;
+  // spells cast in a fixed rotation (mage's Missile first, then in the order learned)
+  const rotation: Spell[] = [
+    ...(cls === 'mage' ? ['missile' as Spell] : []),
+    ...run.owned.skills.map(id => modById(id).flags?.find(f => f.startsWith('sp:'))?.slice(3) as Spell | undefined).filter((x): x is Spell => !!x && !(cls === 'mage' && x === 'missile')),
+  ];
+  let spellIx = 0;
+  const cost = (sp: Spell) => (cls === 'mage' ? Math.ceil(SPELLS[sp].mp / 2) : SPELLS[sp].mp);
+  let siphon = 0;
+  const dealt = (f: Foe, d: number) => {
+    run.pts.damage += d * SCORE.damage; f.hp -= d;
+    if (cls === 'warlock' && d > 0) siphon += d * 0.2;
+  };
+  const flushSiphon = () => { if (siphon >= 1) { const amt = Math.floor(siphon); siphon -= amt; heroHeal(amt, 'Siphon restores you.'); } };
   const magicHit = (f: Foe, mult: number) => {
     const d = Math.max(1, Math.round(s.mag * mult - f.res));
     dealt(f, d);
@@ -192,7 +207,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
   const critN = every(s.crit), evadeN = every(s.evade), doubleN = every(s.double);
-  let hits = 0, blows = 0, actions = 0;
+  let hits = 0, blows = 0, actions = 0, frenzy = 0;
 
   // battle start
   if (s.opener > 0) {
@@ -200,42 +215,38 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     ev('spell', `Opening volley! (${s.opener} to all)`, -1, -2, s.opener);
     reap();
   }
-  if (can('shield')) { spend('shield'); barrier = Math.round(s.mag * 4); ev('shield', `You cast Arcane Shield (${barrier}).`, -1, -1, barrier, true); }
+  if (cls === 'ranger') {
+    foes.forEach(f => { if (f.hp > 0) dealt(f, Math.max(1, s.atk - f.def)); });
+    ev('spell', `Volley! Arrows strike every foe.`, -1, -2, s.atk);
+    reap();
+  }
 
   const lowest = () => { let ti = -1; foes.forEach((f, i) => { if (f.hp > 0 && (ti < 0 || f.hp < foes[ti].hp)) ti = i; }); return ti; };
 
   const castSpell = (): boolean => {
-    if (hp < s.maxHp * 0.45 && can('heal')) {
-      spend('heal'); heroHeal(s.mag * 3 + 10, 'You cast Heal.'); return true;
-    }
-    const n = alive();
-    if (n >= 3 && can('frost')) {
-      spend('frost');
-      const hits = foes.map((f, i) => (f.hp > 0 ? (fg[i] -= 50, magicHit(f, 1)) : 0));
-      ev('spell', `You cast Frost Nova! (${Math.max(...hits)} to all, slowed)`, -1, -2, Math.max(...hits), true);
-      reap(); return true;
-    }
-    if (n >= 2 && can('fireball')) {
-      spend('fireball');
-      const hits = foes.map(f => (f.hp > 0 ? magicHit(f, 1.6) : 0));
-      ev('spell', `You cast Fireball! (${Math.max(...hits)} to all)`, -1, -2, Math.max(...hits), true);
-      reap(); return true;
-    }
+    if (!rotation.length) return false;
+    const sp = rotation[spellIx % rotation.length];
+    if (mp < cost(sp)) return false; // not enough mana for the next spell: plain attack
+    mp -= cost(sp); spellIx++;
     const ti = lowest();
     const t = foes[ti];
-    if (can('bolt') && t.hp > s.mag * 1.2) {
-      spend('bolt'); const d = magicHit(t, 2.6);
-      ev('cast', `You cast Lightning Bolt at ${the(t)} for ${d}.`, -1, ti, d, true); reap(); return true;
+    switch (sp) {
+      case 'heal': heroHeal(s.mag * 3 + 10, 'You cast Heal.'); break;
+      case 'shield': barrier += Math.round(s.mag * 4); ev('shield', `You cast Arcane Shield (${barrier}).`, -1, -1, barrier, true); break;
+      case 'frost': {
+        const hits = foes.map((f, i) => (f.hp > 0 ? (fg[i] -= 50, magicHit(f, 1)) : 0));
+        ev('spell', `You cast Frost Nova! (${Math.max(...hits)} to all, slowed)`, -1, -2, Math.max(...hits), true); break;
+      }
+      case 'fireball': {
+        const hits = foes.map(f => (f.hp > 0 ? magicHit(f, 1.6) : 0));
+        ev('spell', `You cast Fireball! (${Math.max(...hits)} to all)`, -1, -2, Math.max(...hits), true); break;
+      }
+      case 'bolt': { const d = magicHit(t, 2.6); ev('cast', `Lightning Bolt hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
+      case 'drain': { const d = magicHit(t, 1.6); ev('cast', `You drain ${the(t)} for ${d}.`, -1, ti, d, true); heroHeal(d, ''); break; }
+      case 'missile': { const d = magicHit(t, 1.3); ev('cast', `Magic Missile hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
     }
-    if (can('drain') && hp < s.maxHp * 0.75) {
-      spend('drain'); const d = magicHit(t, 1.6);
-      ev('cast', `You drain ${the(t)} for ${d}.`, -1, ti, d, true); heroHeal(d, ''); reap(); return true;
-    }
-    if (can('missile')) {
-      spend('missile'); const d = magicHit(t, 1.3);
-      ev('cast', `Magic missile hits ${the(t)} for ${d}.`, -1, ti, d, true); reap(); return true;
-    }
-    return false;
+    reap(); flushSiphon();
+    return true;
   };
 
   const strike = () => {
@@ -245,16 +256,19 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     run.attacks++;
     if (has(f, 'swift') && ++swiftCount[ti] % 6 === 0) { ev('miss', `${cap(the(f))} evades your blow.`, -1, ti); return; }
     hits++;
-    let dmg = s.atk;
+    let dmg = s.atk + frenzy;
     if (s.rage > 0 && hp < s.maxHp * 0.5) dmg *= 1 + s.rage;
     const crit = critN > 0 && hits % critN === 0;
     if (crit) dmg *= s.critMult;
     const power = flags.has('powerStrike') && run.attacks % 3 === 0;
     if (power) dmg *= 3;
+    const backstab = cls === 'rogue' && hits === 1;
+    if (backstab) dmg *= 4;
+    if (cls === 'berserker') frenzy++;
     dmg = Math.max(1, Math.round(dmg - f.def));
     dealt(f, dmg);
     if (s.execute > 0 && f.hp > 0 && f.hp < f.maxHp * s.execute) f.hp = 0;
-    ev(crit || power ? 'crit' : 'hit', `${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
+    ev(crit || power || backstab ? 'crit' : 'hit', `${backstab ? 'Backstab! ' : ''}${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
     if (s.splash > 0) {
       const sp = Math.max(1, Math.round(dmg * s.splash));
       let any = false;
@@ -262,11 +276,12 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (any) ev('spell', `The blow carries! (${sp} to others)`, -1, -2, sp);
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'You drain life.');
-    reap();
+    reap(); flushSiphon();
   };
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
     let dmg = Math.max(1, Math.round(raw - (magic ? s.res : s.def)));
+    if (cls === 'knight' && !magic) dmg = Math.max(1, Math.round(dmg * 0.7));
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); barrier -= ab; dmg -= ab;
       if (dmg === 0) { ev('block', `Your shield absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); return 0; }
@@ -333,6 +348,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (!castSpell()) {
         strike();
         if (doubleN > 0 && actions % doubleN === 0 && alive()) strike();
+        else if (cls === 'monk' && actions % 2 === 0 && alive()) strike();
       }
       if (s.regen > 0) heroHeal(s.regen, '');
       if (s.mpRegen > 0) mp = Math.min(s.maxMp, mp + s.mpRegen);
@@ -355,8 +371,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     run.pts.pace += Math.max(0, SCORE.pacePar - actions) * SCORE.pace;
     run.pts.vitality += Math.round(hp) * SCORE.vitality;
     ev('clear', `Victory! Room ${n} cleared in ${actions} actions.`);
-    heroHeal(s.maxHp * s.restHeal, 'You rest and recover.');
-    mp = Math.min(s.maxMp, mp + s.maxMp * s.restHeal * 2);
+    if (s.rest > 0) heroHeal(s.rest, `You rest (+${s.rest}).`);
+    mp = Math.min(s.maxMp, mp + s.rest);
   }
   run.lost = Math.round(s.maxHp - hp);
   run.mpLost = Math.round(s.maxMp - mp);

@@ -1,64 +1,14 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_ART, HERO_NAMES, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
 import {
   newRun, buy, sell, fight, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
-import { itemSprite, skillSprite, coinSprite, starSprite, heroSprite } from './sprites';
+import { itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite } from './sprites';
 
-const W = 80, H = 26;
-const screen = document.getElementById('screen') as HTMLPreElement;
+const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
 const DATE = new URLSearchParams(location.search).get('date') ?? utcDate();
-
-// ---------- grid ----------
-type Cell = { ch: string; c?: string };
-let grid: Cell[][] = [];
-const clear = () => (grid = Array.from({ length: H }, () => Array.from({ length: W }, () => ({ ch: ' ' }))));
-const put = (x: number, y: number, s: string, c?: string) => {
-  for (let i = 0; i < s.length; i++) if (y >= 0 && y < H && x + i >= 0 && x + i < W) grid[y][x + i] = { ch: s[i], c };
-};
-const center = (y: number, s: string, c?: string) => put(Math.floor((W - s.length) / 2), y, s, c);
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const flush = () => {
-  screen.innerHTML = grid.map(row => {
-    let out = '', cur: string | undefined, buf = '';
-    const emit = () => { if (buf) out += cur ? `<span class="${cur}">${esc(buf)}</span>` : esc(buf); buf = ''; };
-    for (const cell of row) { if (cell.c !== cur) { emit(); cur = cell.c; } buf += cell.ch; }
-    emit();
-    return out;
-  }).join('\n');
-};
-function box(x: number, y: number, w: number, h: number, c = 'wall', title?: string) {
-  put(x, y, '+' + '-'.repeat(w - 2) + '+', c);
-  for (let k = 1; k < h - 1; k++) { put(x, y + k, '|', c); put(x + w - 1, y + k, '|', c); }
-  put(x, y + h - 1, '+' + '-'.repeat(w - 2) + '+', c);
-  if (title) put(x + 2, y, ` ${title} `, 'b');
-}
-const bar = (v: number, max: number, n: number) => {
-  const f = Math.max(0, Math.min(n, Math.round((v / max) * n)));
-  return '[' + '#'.repeat(f) + '-'.repeat(n - f) + ']';
-};
-function sprite(x: number, base: number, art: string[], c: string) {
-  art.forEach((l, k) => { for (let j = 0; j < l.length; j++) if (l[j] !== ' ') put(x + j, base - art.length + 1 + k, l[j], c); });
-}
-const MIRROR: Record<string, string> = { '(': ')', ')': '(', '/': '\\', '\\': '/', '<': '>', '>': '<', '[': ']', ']': '[', '{': '}', '}': '{' };
-const mirror = (art: string[]) => {
-  const w = Math.max(...art.map(l => l.length));
-  return art.map(l => [...l.padEnd(w)].reverse().map(ch => MIRROR[ch] ?? ch).join('').replace(/\s+$/, ''));
-};
-const HERO = mirror(HERO_ART);
-
-// ---------- clickable regions ----------
-interface Hit { x: number; y: number; w: number; h: number; id: string; act: () => void }
-let hits: Hit[] = [];
-const hitAt = (cx: number, cy: number) => hits.find(h => cx >= h.x && cx < h.x + h.w && cy >= h.y && cy < h.y + h.h);
-function button(x: number, y: number, label: string, id: string, act: () => void, hot = false) {
-  const t = `[ ${label} ]`;
-  put(x, y, t, hover === id || hot ? 'btnhot' : 'btn');
-  hits.push({ x, y, w: t.length, h: 1, id, act });
-  return t.length;
-}
 
 // ---------- persistence ----------
 const mem: Record<string, string> = {};
@@ -148,6 +98,19 @@ const nth = (rating: number) => { const n = every(rating); return n ? `every ${n
 const h = (s: unknown) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
 const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
 const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
+const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
+/** Spells cast in this order, one per turn, looping; with too little MP the hero attacks instead. */
+function rotation(r: Run): string[] {
+  const mage = r.day.cls.id === 'mage';
+  const sp = r.owned.skills.map(id => modById(id).flags?.find(f => f.startsWith('sp:'))?.slice(3)).filter((x): x is string => !!x && !(mage && x === 'missile'));
+  return [...(mage ? ['missile'] : []), ...sp];
+}
+function rotationHtml() {
+  const rot = rotation(run), mage = run.day.cls.id === 'mage';
+  if (!rot.length) return `<p class="mute small">No spells: every turn is a weapon attack.</p>`;
+  return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${mage ? Math.ceil(SPELLS[sp as keyof typeof SPELLS].mp / 2) : SPELLS[sp as keyof typeof SPELLS].mp} MP</span></li>`).join('')}</ol>
+    <p class="mute small">Cast in order, one per turn, then loop. Out of MP for the next one means a weapon attack.</p>`;
+}
 
 function render() {
   const pre = mode === 'battle';
@@ -163,7 +126,7 @@ function render() {
 function statGrid(s: ReturnType<typeof heroStats>['stats']) {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
-    ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', nth(s.crit), ''], ['EVADE', nth(s.evade), ''],
+    ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', nth(s.crit), ''], ['EVADE', nth(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
   ];
   return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 }
@@ -174,7 +137,7 @@ function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
     s.opener && `volley ${s.opener}`, s.execute && `execute <${pct(s.execute)}`, s.rage && `rage +${pct(s.rage)}`,
     s.critMult > 2 && `crit x${s.critMult}`,
     s.potions - r.potionsUsed > 0 && `${s.potions - r.potionsUsed} potion${s.potions - r.potionsUsed > 1 ? 's' : ''}`,
-    s.revives - r.revivesUsed > 0 && `${s.revives - r.revivesUsed} revive`, `rest ${pct(s.restHeal)}`,
+    s.revives - r.revivesUsed > 0 && `${s.revives - r.revivesUsed} revive`,
   ].filter(Boolean).map(t => `<span class="chip">${t}</span>`).join('');
 }
 const meter = (label: string, v: number, max: number, cls: string) =>
@@ -187,20 +150,22 @@ function htmlTitle() {
   const top = boardEntries()[0];
   return `
   <section class="hero-band">
-    <h1>Today's dive</h1>
-    <p class="lede">${DAILY_ROOMS} rooms. One boss. Same dungeon for everyone. Unspent gold and xp count toward your score.</p>
+    <h1>Today's delve</h1>
+    <p class="lede">${DAILY_ROOMS} rooms. One boss. Same dungeon for everyone. HP carries between rooms; only Rest restores it. Unspent gold and xp count toward your score.</p>
   </section>
   <section class="cols">
     <div class="card">
       <h2>Your hero</h2>
-      <div class="hero-row">${img(heroSprite(), 'px big')}
+      <div class="hero-row">${img(heroImg(), 'px big char')}
         <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
       </div>
       ${statGrid(d.base)}
+      <div class="cls" style="--cc:${d.cls.color}"><div><b>${h(d.cls.name)}</b> <span class="tag">today's class</span></div>
+        <div class="cls-ab">${h(d.cls.ability)}</div><div class="mute small">${h(d.cls.desc)}</div></div>
     </div>
     <div class="card boss">
       <h2>Room ${DAILY_ROOMS} boss</h2>
-      <div class="boss-row"><pre class="ascii">${h(mirror(boss.art).join('\n'))}</pre>
+      <div class="boss-row">${img(monsterSprite(boss.name), 'px big char boss-spr')}
         <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
         <ul class="abil">${boss.abil.map(a => `<li>${h(ABILITY_DESC[a])}</li>`).join('')}</ul></div>
       </div>
@@ -240,7 +205,7 @@ function htmlShop() {
   const boss = next % DAILY_ROOMS === 0;
   return `
   <section class="bar-top">
-    <div class="who">${img(heroSprite(), 'px sm')}<b>${h(name)}</b></div>
+    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}</span></div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
     <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
   </section>
@@ -252,7 +217,7 @@ function htmlShop() {
     <div id="detail" class="detail"></div>
   </section>
   <section class="cols">
-    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips">${extras(s, run)}</div></div>
+    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips"><span class="chip cls-chip">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
     <div class="card next ${boss ? 'boss' : ''}">
       <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
       <ul class="foes">${nf.map(f => `<li><b>${h(f.boss ? f.name : f.name)}</b><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>
@@ -286,7 +251,7 @@ function htmlChoice() {
     ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
     ${card('skip', 2, img(starSprite(), 'px big'), `+${skipBonus(n).toLocaleString()} score`, 'Take nothing and bank the points.', 'best for lean builds')}
   </section>
-  <p class="mute small center">HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
+  <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP and MP after each room. HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
 }
 function pick(c: Choice) {
   choose(run, c);
@@ -297,52 +262,62 @@ function pick(c: Choice) {
 
 // ---------- battle ----------
 interface Pop { i: number; text: string; c: string }
-interface Frame { intro?: boolean; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean }
-const HERO_X = 10, HERO_BASE = 13;
-const SLOTS: [number, number][] = [[46, 9], [46, 14], [64, 9], [64, 14]];
-const BOSS_SLOTS: [number, number][] = [[58, 14], [42, 14]];
+interface Frame { intro?: boolean; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean }
 let gone = new Set<number>();
 let shownKills = 0;
+let bFoes: Foe[] = [];
+const byId = (id: string) => document.getElementById(id);
 
-function drawBattle(foes: Foe[], ev: Ev, f: Frame, log: string[]) {
-  clear(); hits = [];
-  const pos = (i: number) => (foes[0].boss ? BOSS_SLOTS : SLOTS)[i];
-  put(0, 0, ev.msg.slice(0, 62), 'w');
-  const tag = (watching ? 'REPLAY ' : '') + (ev.room > DAILY_ROOMS ? `ROOM ${ev.room} INF` : `ROOM ${ev.room}/${DAILY_ROOMS}`);
-  put(W - tag.length, 0, tag, foes[0].boss ? 'boss' : 'y');
-  for (let y = 2; y <= 4; y++) put(0, y, (y % 2 ? '__|___|' : '_|___|_').repeat(12).slice(0, W), 'wall');
-  put(0, 5, '~'.repeat(W), 'floor');
-  for (let y = 15; y <= 16; y++) put(0, y, (y === 15 ? '. . ' : ' . .').repeat(20), 'floor');
-
-  foes.forEach((fo, i) => {
-    if (gone.has(i) || f.intro) return;
-    const [x, base] = pos(i);
-    const c = f.dying === i ? 'd' : f.flash?.includes(i) ? 'flash' : fo.boss ? 'boss' : 'm';
-    sprite(x - (f.lunge === i ? 5 : 0), base, mirror(fo.art), c);
+function controls() {
+  return `<div class="ctl">${[1, 2, 4, 8].map((v, i) => `<button data-bact="speed:${v}" class="${speed === v ? 'on' : ''}" title="key ${i + 1}">${v}x</button>`).join('')}
+    <span class="sp"></span><button data-bact="skip">Skip ▸▸</button>${watching ? '<button data-bact="stop">Stop replay</button>' : ''}</div>`;
+}
+function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed:"]').forEach(b => b.classList.toggle('on', b.dataset.bact === `speed:${speed}`)); screen.style.setProperty('--t', `${Math.round(160 / speed)}ms`); }
+function setupArena(foes: Foe[], ev: Ev) {
+  bFoes = foes;
+  const boss = foes[0].boss;
+  const tag = (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
+  screen.className = 'arena' + (boss ? ' bossfight' : '');
+  screen.innerHTML = `
+  <div class="a-top"><span class="a-tag">${h(tag)}</span><span class="a-kills">kills <b id="a-k">${shownKills}</b></span></div>
+  <div class="stage" id="a-stage" data-bact="skip">
+    <div class="torch l"></div><div class="torch r"></div>
+    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div></div>
+    <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}" id="u${i}">
+      <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div></div><img class="spr" src="${monsterSprite(fo.kind)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
+    <div class="banner" id="a-ban"></div>
+  </div>
+  <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span></div>
+    <div id="a-hp" class="m"></div><div id="a-mp" class="m"></div></div>
+  <div class="log" id="a-log"></div>
+  ${controls()}`;
+  refreshCtl();
+}
+function popAt(p: Pop) {
+  if (skip) return;
+  const u = byId(p.i === -1 ? 'u-1' : 'u' + p.i); if (!u) return;
+  const el = document.createElement('span'); el.className = 'pop ' + p.c; el.textContent = p.text;
+  const ms = Math.max(260, 900 / speed);
+  el.style.animationDuration = `${ms}ms`;
+  u.appendChild(el); setTimeout(() => el.remove(), ms + 30);
+}
+function drawBattle(ev: Ev, f: Frame, log: string[]) {
+  const stage = byId('a-stage'); if (!stage) return;
+  stage.classList.toggle('intro', !!f.intro);
+  const hero = byId('u-1')!;
+  hero.className = ['unit', f.lunge === -1 ? 'lunge' : '', f.cast ? 'cast' : '', f.flash?.includes(-1) ? 'hit' : '', f.heroDead ? 'dead' : ''].join(' ');
+  bFoes.forEach((fo, i) => {
+    const u = byId('u' + i); if (!u) return;
+    u.className = ['unit foe', fo.boss ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.lunge === i ? 'lunge' : '', f.flash?.includes(i) ? 'hit' : ''].join(' ');
+    (u.querySelector('.bar i') as HTMLElement).style.width = `${Math.max(0, (ev.foes[i] / fo.maxHp) * 100)}%`;
   });
-  if (f.heroDead) sprite(HERO_X, HERO_BASE, ['', '', 'x_x\\__'], 'r');
-  else sprite(HERO_X + (f.lunge === -1 ? 6 : 0), HERO_BASE, HERO, f.flash?.includes(-1) ? 'flash' : 'y');
-
-  f.pops?.forEach(p => {
-    if (p.i === -1) put(HERO_X + 1, HERO_BASE - HERO.length, p.text, p.c);
-    else { const [x, base] = pos(p.i); put(x + 1, base - foes[p.i].art.length, p.text, p.c); }
-  });
-  if (f.banner) center(7, f.banner[0], f.banner[1]);
-
-  box(0, 17, 38, 6, 'wall', view.name.slice(0, 16).toUpperCase());
-  put(2, 18, `HP ${String(ev.hp).padStart(3)}/${String(ev.maxHp).padEnd(3)} ${bar(ev.hp, ev.maxHp, 16)}`, ev.hp < ev.maxHp * 0.3 ? 'r' : 'g');
-  put(2, 19, `MP ${String(ev.mp).padStart(3)}/${String(ev.maxMp).padEnd(3)} ${bar(ev.mp, Math.max(1, ev.maxMp), 16)}`, 'c');
-  const { stats: st } = heroStats(view.run.day, view.run.owned);
-  put(2, 20, `ATK ${st.atk} DEF ${st.def} MAG ${st.mag} RES ${st.res} SPD ${st.spd}`.slice(0, 35), 'w');
-  put(2, 21, `Kills ${shownKills}`, 'y');
-  box(40, 17, 40, 6, 'wall', 'ENEMIES');
-  foes.forEach((fo, i) => {
-    const hp = ev.foes[i];
-    put(42, 18 + i, `${fo.ch} ${fo.name.slice(0, 14).padEnd(14)} ${String(hp).padStart(4)}/${String(fo.maxHp).padEnd(4)}${bar(hp, fo.maxHp, 8)}`.slice(0, 37), hp > 0 ? (fo.boss ? 'boss' : 'm') : 'd');
-  });
-  log.slice(-2).forEach((l, i, a) => put(0, 23 + i, l.slice(0, W), i === a.length - 1 ? 'w' : 'd'));
-  put(0, 25, `[1-4] speed ${speed}x   [space] skip battle${watching ? '   [esc] stop replay' : ''}`, 'd');
-  flush();
+  byId('a-hp')!.innerHTML = meter('HP', ev.hp, ev.maxHp, 'hp' + (ev.hp < ev.maxHp * 0.3 ? ' low' : ''));
+  byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
+  byId('a-k')!.textContent = String(shownKills);
+  const ban = byId('a-ban')!;
+  ban.textContent = f.banner?.[0] ?? ''; ban.className = 'banner ' + (f.banner ? 'on ' + f.banner[1] : '');
+  byId('a-log')!.innerHTML = log.slice(-3).map((l, i, a) => `<div class="${i === a.length - 1 ? '' : 'old'}">${h(l)}</div>`).join('');
+  f.pops?.forEach(popAt);
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, skip ? 0 : ms / speed));
@@ -352,42 +327,45 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
   skip = false; gone = new Set();
   shownKills = view.run.kills - events.filter(e => e.kind === 'kill').length;
   const log: string[] = [];
-  const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(foes, ev, f, log); };
+  const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
   for (const ev of events) {
     if (my !== token) return false;
     if (ev.msg) log.push(ev.msg);
     switch (ev.kind) {
       case 'room':
-        show(ev, { intro: true, banner: [foes[0].boss ? `=== ${foes[0].name.toUpperCase()} ===` : `=== ROOM ${ev.room} ===`, foes[0].boss ? 'boss' : 'y'] });
-        await sleep(900); show(ev); await sleep(250); break;
+        setupArena(foes, ev);
+        show(ev, { intro: true, banner: [foes[0].boss ? foes[0].name : `Room ${ev.room}`, foes[0].boss ? 'bs' : 'y'] });
+        await sleep(900); show(ev); await sleep(300); break;
       case 'hit': case 'crit': case 'cast': {
-        const crit = ev.kind === 'crit';
-        const pop: Pop = { i: ev.target, text: `-${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
-        show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, flash: [ev.target], pops: [pop] }); await sleep(crit || ev.kind === 'cast' ? 380 : 260);
-        show(ev, { pops: [pop] }); await sleep(140); break;
+        const crit = ev.kind === 'crit', spell = ev.kind === 'cast';
+        const pop: Pop = { i: ev.target, text: `${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
+        const self = ev.actor === ev.target;
+        show(ev, { lunge: self || (spell && ev.actor === -1) ? undefined : ev.actor, cast: spell && ev.actor === -1, flash: [ev.target], pops: [pop] });
+        await sleep(crit || spell ? 380 : 270);
+        show(ev); await sleep(140); break;
       }
       case 'spell': {
         const idx = ev.foes.map((_, i) => i).filter(i => !gone.has(i));
-        show(ev, { lunge: -1, flash: idx, pops: idx.map(i => ({ i, text: `*-${ev.amt}*`, c: ev.magic ? 'p' : 'c' })) }); await sleep(450); break;
+        show(ev, { cast: true, flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c' })) }); await sleep(480); show(ev); await sleep(120); break;
       }
       case 'fheal':
         show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
       case 'shield':
-        show(ev, { pops: [{ i: -1, text: `(${ev.amt})`, c: 'c' }] }); await sleep(400); break;
+        show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
       case 'miss': case 'block':
-        show(ev, { lunge: ev.actor, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(260); show(ev); await sleep(100); break;
+        show(ev, { lunge: ev.actor, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
       case 'heal':
         if (!ev.msg) { show(ev); break; }
         show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
       case 'revive':
-        show(ev, { banner: ['*** REVIVED ***', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
+        show(ev, { banner: ['Revived', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
       case 'kill':
         shownKills++;
-        show(ev, { dying: ev.target }); await sleep(220); gone.add(ev.target); show(ev); await sleep(120); break;
+        show(ev, { dying: ev.target }); await sleep(260); gone.add(ev.target); show(ev); await sleep(120); break;
       case 'clear':
-        show(ev, { banner: ['~ VICTORY ~', 'g'] }); await sleep(900); break;
+        show(ev, { banner: ['Victory', 'g'] }); await sleep(1000); break;
       case 'death':
-        show(ev, { heroDead: true, banner: ['YOU DIED', 'r'] }); await sleep(1500); break;
+        show(ev, { heroDead: true, banner: ['You died', 'r'] }); await sleep(1600); break;
     }
   }
   return my === token;
@@ -404,12 +382,11 @@ async function playRoom() {
 }
 
 // ---------- watch a recorded run ----------
-function interlude(lines: [string, string][], footer = '[space] skip   [esc] stop replay') {
-  clear(); hits = [];
-  put(0, 0, `REPLAY: ${watching?.name ?? ''}  ${watching?.score ?? ''} pts`, 'y');
-  lines.forEach(([t, c], i) => center(8 + i * 2, t.slice(0, W), c));
-  put(0, 25, footer, 'd');
-  flush();
+function interlude(lines: [string, string][]) {
+  screen.className = 'arena';
+  screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
+    <div class="stage inter" data-bact="skip"><div class="torch l"></div><div class="torch r"></div>${lines.map(([t, c]) => `<p class="${c}">${h(t)}</p>`).join('')}</div>${controls()}`;
+  refreshCtl();
 }
 async function watch(e: Entry) {
   const my = ++token;
@@ -437,7 +414,7 @@ async function watch(e: Entry) {
   const f = finalScore(r);
   skip = false;
   interlude([[r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
-    [`Final score ${f.total}`, 'y']], 'returning...');
+    [`Final score ${f.total.toLocaleString()}`, 'y']]);
   await sleep(2000);
   if (my === token) stopWatching();
 }
@@ -547,7 +524,7 @@ document.addEventListener('keydown', e => {
     else if (k === 'ArrowLeft') { cursor = (cursor + 2) % 3; render(); }
     else if (k === 'Enter') pick(CHOICES[cursor]);
   } else if (mode === 'battle') {
-    if (k >= '1' && k <= '4') speed = [1, 2, 4, 8][+k - 1];
+    if (k >= '1' && k <= '4') { speed = [1, 2, 4, 8][+k - 1]; refreshCtl(); }
     if (k === ' ') { skip = true; e.preventDefault(); }
     if (k === 'Escape' && watching) stopWatching();
   } else if (mode === 'victory') {
@@ -555,7 +532,12 @@ document.addEventListener('keydown', e => {
     if (k === 'f') finish();
   }
 });
-screen.addEventListener('click', () => { if (mode === 'battle') skip = true; });
+screen.addEventListener('click', e => {
+  const t = (e.target as HTMLElement).closest('[data-bact]') as HTMLElement | null;
+  if (!t || mode !== 'battle') return;
+  const [k, v] = t.dataset.bact!.split(':');
+  if (k === 'speed') { speed = +v; refreshCtl(); } else if (k === 'skip') skip = true; else if (k === 'stop') stopWatching();
+});
 
 document.getElementById('date')!.textContent = DATE;
 render();

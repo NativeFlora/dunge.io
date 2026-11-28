@@ -862,3 +862,370 @@ export function heroSprite(): string {
   drawMask(ctx, grid(HERO_PIX, 10), 3, 2, ch => ({ a: '#3f6fcf', b: '#f0c8a0', d: '#1a1a2a', c: '#e0e8f0', e: '#8a5a32', f: '#5a3a20' } as Record<string, string>)[ch]);
   const url = c.toDataURL(); cache.set('hero', url); return url;
 }
+
+// ---------- minimalist characters ----------
+// Flat colours, 1px outline, 1px depth. Letters: h hood/head, f face, e eyes, b body, p metal, w wood, g glow, a monster body, c accent.
+const SKIN = '#d9b99b';
+const CLASS_PIX: Record<string, string> = {
+  knight: `
+....hhhh....
+...hhhhhh...
+...heeeeh...
+...hhhhhh...
+....hhhh...p
+..pbbbbbb..p
+.ppbbbbbb..p
+.ppbbbbbbbbw
+.pp.bbbb....
+....b..b....
+....b..b....
+...bb..bb...`,
+  rogue: `
+....hhhh....
+...hhhhhh...
+..hhffffhh..
+..hhefefhh..
+...hhffhh...
+...bbbbbb...
+..bbbbbbbb..
+..b.bbbb.bp.
+....bbbb..p.
+....b..b..w.
+....b..b....
+...bb..bb...`,
+  mage: `
+.....hh.....
+....hhhh....
+...hhhhhh..g
+.hhhhhhhhhgg
+...ffffff..w
+...fefffe..w
+...ffffff..w
+...bbbbbb..w
+..bbbbbbbbbw
+..bbbbbbbb.w
+..bbbbbbbb.w
+..bbbbbbbb..`,
+  cleric: `
+....hhhh....
+...hhhhhh...
+..hhffffhh..
+..hhefefhh..
+...hhffhh.g.
+...bbbbbbggg
+..bbbggbbbg.
+..bbggggbbw.
+..bbbggbbbw.
+..bbbbbbbbw.
+...b....b...
+...bb..bb...`,
+  ranger: `
+....hhhh..w.
+...hhhhhh.pw
+..hhffffhhp.w
+..hhefefhhp.w
+...hhffhh.p.w
+...bbbbbbbbbw
+..bbbbbbbbp.w
+..b.bbbb..p.w
+....bbbb..pw.
+....b..b..w..
+....b..b....
+...bb..bb...`,
+  berserker: `
+.p........p.
+.pp.hhhh.pp.
+..phhhhhhp..
+...hffffh...
+...hefefh...
+...bbffbb..p
+..bbbbbbbbpp
+..bbbbbbbbwp
+..b.bbbb.w..
+....b..b.w..
+....b..b....
+...bb..bb...`,
+  monk: `
+....ffff....
+...ffffff...
+...fefeff...
+...ffffff...
+....ffff....
+..hhbbbbhh..
+.ff.bbbb.ff.
+.ff.bbbb.ff.
+....hhhh....
+....b..b....
+....b..b....
+...bb..bb...`,
+  warlock: `
+....hhhh....
+...hhhhhh...
+..hhhhhhhh..
+..hhegeghh..
+...hhhhhh.g.
+...bbbbbbggg
+..bbbbbbbbg.
+..bbbbbbbb..
+..bbbbbbbb..
+..bbbbbbbb..
+..bbbbbbbb..
+..bbbbbbbb..`,
+};
+
+const MON_PIX: Record<string, [string, string, string?]> = {
+  rat: [`
+..........
+..........
+..........
+..........
+.aa.......
+aaaa......
+aeaaaaaa..
+.aaaaaaaa.
+..aaaaaaaac
+..a.a.a.a.c`, '#8a8f9a', '#f0a0a0'],
+  kobold: [`
+..a....a..
+..aaaaaa..
+..aeaaea..
+..aaaaaa..
+...aaaa...
+..aaaaaa..
+.aaaaaaaa.
+.a.aaaa.a.
+...a..a...
+...a..a...`, '#c0864a'],
+  bat: [`
+..........
+a........a
+aa..aa..aa
+aaa.aa.aaa
+aaaaeeaaaa
+aaaaaaaaaa
+a..aaaa..a
+....aa....`, '#6a5a8a'],
+  jackal: [`
+..........
+.......a.a
+.......aaa
+......aaea
+a.....aaaa
+.aaaaaaaa.
+.aaaaaaaa.
+.a.a..a.a.
+.a.a..a.a.`, '#b08a5a'],
+  hobgoblin: [`
+..aaaaaa..
+.caeaaeac.
+..aaaaaa..
+..aaccaa..
+.aaaaaaaa.
+aaaaaaaaaa
+a.aaaaaa.a
+..aa..aa..
+..aa..aa..`, '#d07a3a', '#f0e0c0'],
+  'goblin shaman': [`
+...cccc...
+..cccccc..
+..aeaaea..
+..aaaaaa.c
+...aaaa.ccc
+..cccccc.c.
+.cccccccc..
+...cccc....
+...a..a....
+...a..a....`, '#7ab04a', '#6a4ab0'],
+  snake: [`
+......aaa.
+.....aeaa.
+.....aaa..
+......aa..
+.....aa...
+...aaa....
+..aa......
+.aa..aaa..
+.aaaaa.aa.
+..aaa....c`, '#5ab06a', '#e05050'],
+  orc: [`
+..aaaaaa..
+.aaeaaeaa.
+.aaaaaaaa.
+.acaaaaca.
+..aaaaaa..
+cccccccccc
+c.cccccc.c
+a.cccccc.a
+..aa..aa..
+..aa..aa..`, '#6a9a4a', '#5a5a6a'],
+  zombie: [`
+..aaaaa...
+..aeaae...
+..aaaaa...
+...aaa....
+.cccccc...
+aacccccaaa
+...cccc...
+...cccc...
+...a..a...
+..aa..a...`, '#8ab08a', '#5a6a8a'],
+  centaur: [`
+...aa.....
+...ea.....
+..aaa.....
+..aaa.....
+..aaacccc.
+...cccccccc
+...cccccccc
+...c.c..c.c
+...c.c..c.c`, '#d9b99b', '#9a6a3a'],
+  troll: [`
+...aaaa...
+..aeaaea..
+..aaaaaa..
+..aacaca..
+.aaaaaaaa.
+aaaaaaaaaa
+aa.aaaa.aa
+a..aaaa..a
+...aa.aa..
+..aaa.aaa.`, '#6a8a8a', '#f0e0c0'],
+  wraith: [`
+...aaaa...
+..aaaaaa..
+..aeaaea..
+..aaaaaa..
+.aaaaaaaa.
+.aaaaaaaa.
+aaaaaaaaaa
+aa.aa.aa.a
+a..a..a...`, '#8aa0d0'],
+  vampire: [`
+...aaaa...
+..aeaaea..
+..aaaaaa..
+...acca...
+cccccccccc
+.cccccccc.
+..cccccc..
+..cccccc..
+...c..c...
+...c..c...`, '#e0d8e8', '#7a1a2a'],
+};
+const BOSS_PIX: Record<string, [string, string, string?]> = {
+  'goblin king': [`
+..c.c.c.c...
+..ccccccc...
+...aaaaa....
+..aeaaaea...
+..aaaaaaa...
+...aacaa....
+.ccccccccc..
+ccccccccccc.
+a.ccccccc.a.
+..ccccccc...
+...aa..aa...
+...aa..aa...`, '#7ab04a', '#e0b030'],
+  ogre: [`
+...aaaaaa...
+..aaeaaeaa..
+..aaaaaaaa..
+..aaccccaa..
+.aaaaaaaaaa.
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aa.aaaaaa.aa
+aa.aaaaaa.aa
+...aaaaaa...
+...aa..aa...
+..aaa..aaa..`, '#b0905a', '#f0e0c0'],
+  xorn: [`
+....aaaa....
+..aaaaaaaa..
+.aeaaeaaeaa.
+.aaaaaaaaaa.
+aaaccccccaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+.aaaaaaaaaa.
+..aaaaaaaa..
+.aa.aa.aa.aa
+.a..a..a..a.`, '#9a8a7a', '#3a2a2a'],
+  minotaur: [`
+c..........c
+cc..aaaa..cc
+.cc.aaaa.cc.
+...aeaaea...
+...aaaaaa...
+...aaccaa...
+.aaaaaaaaaa.
+aaaaaaaaaaaa
+aa.aaaaaa.aa
+...aaaaaa...
+...aa..aa...
+..aaa..aaa..`, '#8a5a3a', '#e8e0d0'],
+  lich: [`
+...c.c.c....
+...ccccc....
+...aaaaa....
+...eaaae....
+...aaaaa....
+....aaa.....
+.ccccccccc..
+cccccccccccc
+.ccccccccc.c
+.ccccccccc..
+.ccccccccc..
+cccccccccccc`, '#e8e0d0', '#5a3aa0'],
+  dragon: [`
+........aaa.
+.......aaeaa
+c.....aaaaa.
+cc....aaa...
+ccc..aaaa...
+.cccaaaaaa..
+..aaaaaaaaa.
+.aaaaaaaaaaa
+aaaaaaaaaaa.
+aaa.aa.aa...
+aa..a..a....`, '#c04a3a', '#e0a040'],
+};
+
+function charCanvas(rows: string[], color: (ch: string) => string | undefined, size = 16) {
+  const c = document.createElement('canvas'); c.width = size; c.height = size;
+  const ctx = c.getContext('2d')!;
+  const H = rows.length, W = rows[0].length;
+  drawFlat(ctx, rows, Math.floor((size - W) / 2), size - H - 2, color);
+  return c.toDataURL();
+}
+/** Minimal style: flat fills, outline, 1px depth under the shape. */
+function drawFlat(ctx: CanvasRenderingContext2D, rows: string[], ox: number, oy: number, color: (ch: string) => string | undefined) {
+  const H = rows.length, W = rows[0].length;
+  const at = (x: number, y: number) => (y >= 0 && y < H && x >= 0 && x < W ? rows[y][x] : '.');
+  const px = (x: number, y: number, c: string) => { ctx.fillStyle = c; ctx.fillRect(ox + x, oy + y, 1, 1); };
+  for (let y = -1; y <= H + 1; y++) for (let x = -1; x <= W; x++) {
+    if (at(x, y) !== '.' || at(x, y - 1) !== '.') continue;
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) !== '.' || at(x + dx, y + dy - 1) !== '.')) px(x, y, OUTLINE);
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = color(at(x, y)); if (c && at(x, y + 1) === '.') px(x, y + 1, shade(c, -0.5)); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = color(at(x, y)); if (c) px(x, y, c); }
+}
+
+export function classSprite(id: string, color: string): string {
+  const k = 'c:' + id;
+  if (cache.has(k)) return cache.get(k)!;
+  const pal: Record<string, string> = { h: color, b: shade(color, -0.35), f: SKIN, e: '#141a2a', p: '#d8dee8', w: '#8a6040', g: '#fff3a0' };
+  const url = charCanvas(grid(CLASS_PIX[id] ?? CLASS_PIX.rogue, 12), ch => pal[ch]);
+  cache.set(k, url); return url;
+}
+
+export function monsterSprite(name: string): string {
+  const k = 'm:' + name;
+  if (cache.has(k)) return cache.get(k)!;
+  const boss = BOSS_PIX[name];
+  const [mask, body, acc] = boss ?? MON_PIX[name] ?? MON_PIX.kobold;
+  const w = boss ? 12 : 10;
+  const pal: Record<string, string> = { a: body, c: acc ?? shade(body, -0.3), e: '#ffe066' };
+  const url = charCanvas(grid(mask, w), ch => pal[ch], boss ? 16 : 14);
+  cache.set(k, url); return url;
+}

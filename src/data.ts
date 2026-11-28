@@ -11,7 +11,7 @@ export interface Stats {
   thorns: number;    // fraction of damage taken reflected
   regen: number;     // hp per hero turn
   mpRegen: number;   // mp per hero turn
-  restHeal: number;  // fraction of maxHp (and 2x of maxMp) restored between rooms
+  rest: number;      // HP and MP restored after each cleared room (HP never refills on its own)
   potions: number;   // heal 50% when below 30%
   revives: number;   // come back at 50% hp
   opener: number;    // flat damage to all foes at battle start
@@ -36,6 +36,19 @@ export const SPELLS: Record<Spell, { name: string; mp: number }> = {
   shield: { name: 'Arcane Shield', mp: 6 },
 };
 
+export type ClassId = 'knight' | 'rogue' | 'mage' | 'cleric' | 'ranger' | 'berserker' | 'monk' | 'warlock';
+export interface HeroClass { id: ClassId; name: string; ability: string; desc: string; color: string; stats: Partial<Stats> }
+export const CLASSES: HeroClass[] = [
+  { id: 'knight', name: 'Knight', ability: 'Bulwark', desc: 'Take 30% less physical damage.', color: '#8fb3d9', stats: { maxHp: 10, def: 3 } },
+  { id: 'rogue', name: 'Rogue', ability: 'Backstab', desc: 'Your first attack in each room deals 4x damage.', color: '#7cc47f', stats: { spd: 3, crit: 1 } },
+  { id: 'mage', name: 'Mage', ability: 'Arcane Flow', desc: 'Knows Magic Missile. Spells cost half MP.', color: '#a58cf0', stats: { maxMp: 15, mag: 4 } },
+  { id: 'cleric', name: 'Cleric', ability: 'Devotion', desc: 'Heal 6 HP whenever a foe falls.', color: '#f0d27a', stats: { res: 3, maxHp: 5, rest: 6 } },
+  { id: 'ranger', name: 'Ranger', ability: 'Volley', desc: 'Each battle opens with a shot at every foe for your ATK.', color: '#6fcfb5', stats: { atk: 2, spd: 2 } },
+  { id: 'berserker', name: 'Berserker', ability: 'Frenzy', desc: 'Every hit you land adds +1 ATK until the room ends.', color: '#e0705f', stats: { atk: 3, maxHp: 5 } },
+  { id: 'monk', name: 'Monk', ability: 'Flow', desc: 'Every 2nd attack strikes twice.', color: '#e8a25a', stats: { spd: 2, evade: 1 } },
+  { id: 'warlock', name: 'Warlock', ability: 'Siphon', desc: 'Heal 20% of all damage you deal.', color: '#c46fd6', stats: { mag: 3, maxMp: 5 } },
+];
+
 export interface Mod {
   id: string; name: string; glyph: string; cost: number; desc: string;
   stats?: Partial<Stats>; flags?: Flag[];
@@ -43,7 +56,7 @@ export interface Mod {
 
 export const BASE: Stats = {
   maxHp: 40, maxMp: 15, atk: 6, def: 0, mag: 5, res: 0, spd: 10, crit: 0, critMult: 2, evade: 0, double: 0,
-  lifesteal: 0, thorns: 0, regen: 0, mpRegen: 0, restHeal: 0.15, potions: 0, revives: 0, opener: 0, splash: 0, execute: 0, rage: 0,
+  lifesteal: 0, thorns: 0, regen: 0, mpRegen: 0, rest: 0, potions: 0, revives: 0, opener: 0, splash: 0, execute: 0, rage: 0,
 };
 
 export const BUDGET = { gold: 120, xp: 40 };
@@ -73,12 +86,12 @@ const m = (id: string, name: string, glyph: string, cost: number, desc: string, 
 // 40 items, gold 15..90: few, expensive, powerful
 export const ITEMS: Mod[] = [
   m('dagger', 'Dagger', ')', 15, '+5 ATK', { atk: 5 }),
-  m('ration', 'Food Ration', ':', 15, '+25% rest heal', { restHeal: 0.25 }),
+  m('ration', 'Food Ration', ':', 15, '+12 Rest', { rest: 12 }),
   m('warding', 'Charm of Warding', '"', 15, '+7 RES', { res: 7 }),
   m('hood', 'Hood of Wisdom', ']', 15, '+20 MP, +2 RES', { maxMp: 20, res: 2 }),
   m('leather', 'Leather Armor', ']', 18, '+5 DEF', { def: 5 }),
   m('wand0', 'Apprentice Wand', '/', 18, '+5 MAG, +12 MP', { mag: 5, maxMp: 12 }),
-  m('herbs', 'Healing Herbs', ',', 21, '+3 HP per turn', { regen: 3 }),
+  m('herbs', 'Healing Herbs', ',', 21, '+3 HP per turn, +5 Rest', { regen: 3, rest: 5 }),
   m('potion', 'Healing Potion', '!', 24, '1 potion: heal 50% below 30%', { potions: 1 }),
   m('charm', 'Lucky Charm', '*', 27, 'Crit +2 (every 5th hit)', { crit: 2 }),
   m('mace', 'Mace', ')', 27, '+8 ATK, +8 HP', { atk: 8, maxHp: 8 }),
@@ -123,7 +136,7 @@ export const SKILLS: Mod[] = [
   m('manaflow', 'Mana Flow', '+', 9, '+2 MP per turn', { mpRegen: 2 }),
   m('brawler', 'Brawler', '+', 9, '+5 ATK', { atk: 5 }),
   m('quick', 'Quickness', '+', 12, '+5 SPD', { spd: 5 }),
-  m('meditate', 'Meditation', '+', 12, '+35% rest (HP and MP)', { restHeal: 0.35 }),
+  m('meditate', 'Meditation', '+', 12, '+15 Rest', { rest: 15 }),
   m('hide', 'Thick Hide', '+', 12, '+45 HP', { maxHp: 45 }),
   m('training', 'Weapon Training', '+', 12, '+8 ATK', { atk: 8 }),
   m('ironskin', 'Iron Skin', '+', 15, '+8 DEF', { def: 8 }),

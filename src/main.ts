@@ -1,5 +1,5 @@
-import { DAILY_ROOMS, HERO_ART, HERO_NAMES, ITEMS, SKILL_ICON, Mod } from './data';
-import { newRun, buy, sell, fight, heroStats, hpOf, Run, Ev, Foe } from './sim';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_ART, HERO_NAMES, ITEMS, SKILL_ICON, Mod } from './data';
+import { newRun, buy, sell, fight, heroStats, hpOf, mpOf, roomFoes, Run, Ev, Foe } from './sim';
 import { hashStr, utcDate } from './rng';
 
 const W = 80, H = 26;
@@ -101,8 +101,8 @@ const LOGO = [
 ];
 function statLines(s: ReturnType<typeof heroStats>['stats']) {
   return [
-    ['HP', `${s.maxHp}`], ['ATK', `${s.atk}`], ['DEF', `${s.def}`], ['SPD', `${s.spd}`],
-    ['CRIT', pct(s.crit)], ['DODGE', pct(s.dodge)],
+    ['HP', `${s.maxHp}`], ['MP', `${s.maxMp}`], ['ATK', `${s.atk}`], ['DEF', `${s.def}`], ['MAG', `${s.mag}`],
+    ['RES', `${s.res}`], ['SPD', `${s.spd}`], ['CRIT', pct(s.crit)], ['DODGE', pct(s.dodge)],
   ];
 }
 function drawTitle() {
@@ -114,18 +114,19 @@ function drawTitle() {
   hits.push({ x: 22, y: 9, w: 17, h: 1, id: 'name', act: () => {} });
   put(41, 9, '(type to rename)', 'd');
 
-  box(4, 11, 34, 10, 'wall', "TODAY'S HERO");
+  box(4, 11, 34, 11, 'wall', "TODAY'S HERO");
   sprite(8, 18, HERO, 'y');
-  statLines(run.day.base).forEach(([k, v], i) => put(18, 13 + i, `${k.padEnd(6)}${v.padStart(4)}`, 'w'));
+  statLines(run.day.base).forEach(([k, v], i) => put(20, 12 + i, `${k.padEnd(6)}${v.padStart(4)}`, 'w'));
 
   const boss = run.day.boss;
-  box(42, 11, 34, 10, 'wall', 'ROOM 5 BOSS');
-  sprite(46, 18, mirror(boss.art), 'boss');
-  put(59, 13, run.day.bossName.split(' ')[0], 'boss');
-  put(59, 14, run.day.bossName.split(' ').slice(1).join(' '), 'boss');
-  put(59, 16, `the ${boss.name}`, 'm');
+  box(42, 11, 34, 11, 'wall', 'ROOM 5 BOSS');
+  sprite(45, 18, mirror(boss.art), 'boss');
+  put(58, 13, run.day.bossName.split(' ')[0], 'boss');
+  put(58, 14, run.day.bossName.split(' ').slice(1).join(' '), 'boss');
+  put(58, 15, `the ${boss.name}`, 'm');
+  boss.abil.forEach((a, i) => put(58, 17 + i, `- ${ABILITY_DESC[a]}`, 'p'));
 
-  center(22, `Starting purse: ${run.gold} gold, ${run.xp} xp. Earn more after every room.`, 'd');
+  center(22, `Starting purse: ${run.gold} gold, ${run.xp} xp. Rooms drop only a little loot.`, 'd');
   const ranked = !store.board().some(e => e.ranked);
   const label = 'ENTER THE DUNGEON';
   button(Math.floor((W - label.length - 4) / 2), 24, label, 'start', startRun, true);
@@ -150,7 +151,8 @@ const iconClass = (m: Mod) => {
 };
 function owned(m: Mod) { return (isItem(m) ? run.owned.items : run.owned.skills).includes(m.id); }
 function boughtNow(m: Mod) { const st = run.stages[run.room]; return (isItem(m) ? st.items : st.skills).includes(m.id); }
-function afford(m: Mod) { return (isItem(m) ? run.gold : run.xp) >= m.cost; }
+const price = (m: Mod) => run.day.price[m.id];
+function afford(m: Mod) { return (isItem(m) ? run.gold : run.xp) >= price(m); }
 function toggleMod(m: Mod) { if (owned(m)) sell(run, m.id); else buy(run, m.id); render(); }
 
 function drawShop() {
@@ -161,7 +163,8 @@ function drawShop() {
   put(W - tag.length, 0, tag, next % DAILY_ROOMS === 0 ? 'boss' : 'y');
   put(0, 1, `${name}`, 'w');
   put(18, 1, `HP ${hpOf(run)}/${s.maxHp} ${bar(hpOf(run), s.maxHp, 10)}`, hpOf(run) < s.maxHp * 0.3 ? 'r' : 'g');
-  put(48, 1, `Score ${run.score}`, 'y');
+  put(42, 1, `MP ${mpOf(run)}/${s.maxMp} ${bar(mpOf(run), Math.max(1, s.maxMp), 6)}`, 'c');
+  put(66, 1, `Score ${run.score}`, 'y');
 
   const row = (mods: Mod[], y: number, label: string, purse: string, cls: string, off: number) => {
     put(1, y, label, 'b'); put(1 + label.length + 2, y, purse, cls);
@@ -173,7 +176,7 @@ function drawShop() {
       box(x, by, BW, 3, bc);
       const ic = iconOf(m);
       put(x + 1, by + 1, ic.length === 1 ? ` ${ic} ` : ic.padEnd(3), own ? 'sel' : afford(m) ? iconClass(m) : 'd');
-      put(x, by + 3, (own ? ' got' : `${m.cost}${isItem(m) ? 'g' : 'xp'}`.padStart(4)), own ? 'g' : afford(m) ? cls : 'd');
+      put(x, by + 3, (own ? ' got' : `${price(m)}${isItem(m) ? 'g' : 'xp'}`.padStart(4)), own ? 'g' : afford(m) ? cls : 'd');
       hits.push({ x, y: by, w: BW, h: 4, id, act: () => { cursor = off + i; toggleMod(m); } });
     });
   };
@@ -185,7 +188,9 @@ function drawShop() {
   const sel = mods.find(m => m.id === hover) ?? mods[cursor];
   box(0, 15, W, 5, 'wall', isItem(sel) ? 'ITEM' : 'SKILL');
   put(2, 16, `${iconOf(sel)}  ${sel.name}`, iconClass(sel) === 'x' ? 'c' : iconClass(sel));
-  put(40, 16, `${sel.cost} ${isItem(sel) ? 'gold' : 'xp'}`, isItem(sel) ? 'y' : 'c');
+  const pc = price(sel), dv = Math.round((pc / sel.cost - 1) * 100);
+  put(40, 16, `${pc} ${isItem(sel) ? 'gold' : 'xp'}`, isItem(sel) ? 'y' : 'c');
+  put(50, 16, dv === 0 ? 'standard price' : `${dv > 0 ? '+' : ''}${dv}% today (usually ${sel.cost})`, dv > 0 ? 'r' : dv < 0 ? 'g' : 'd');
   put(2, 17, sel.desc, 'w');
   const status = owned(sel)
     ? boughtNow(sel) ? 'Owned. Click again to sell back.' : 'Owned.'
@@ -195,7 +200,7 @@ function drawShop() {
   // stats
   put(0, 21, statLines(s).map(([k, v]) => `${k} ${v}`).join('  '), 'w');
   const extra = [
-    s.lifesteal && `steal ${pct(s.lifesteal)}`, s.thorns && `thorns ${pct(s.thorns)}`, s.regen && `regen ${s.regen}`,
+    s.mpRegen && `mp regen ${s.mpRegen}`, s.lifesteal && `steal ${pct(s.lifesteal)}`, s.thorns && `thorns ${pct(s.thorns)}`, s.regen && `regen ${s.regen}`,
     s.splash && `splash ${pct(s.splash)}`, s.double && `double ${pct(s.double)}`, s.opener && `volley ${s.opener}`,
     s.execute && `execute ${pct(s.execute)}`, s.rage && `rage ${pct(s.rage)}`,
     s.potions - run.potionsUsed > 0 && `potions ${s.potions - run.potionsUsed}`,
@@ -203,10 +208,11 @@ function drawShop() {
   ].filter(Boolean).join('  ');
   put(0, 22, extra.slice(0, W), 'd');
 
+  const nf = roomFoes(run.day, next);
+  put(0, 23, `Next: ${nf.map(f => f.name).join(', ')}`.slice(0, 44), 'm');
   const label = next % DAILY_ROOMS === 0 ? `FIGHT ${run.day.bossName.toUpperCase()}` : `FIGHT ROOM ${next}`;
   button(W - label.length - 4, 24, label, 'fight', () => playRoom(), true);
-  put(0, 24, '[arrows] browse  [enter] buy/sell', 'd');
-  put(0, 25, '[f] fight', 'd');
+  put(0, 25, '[arrows] browse  [enter] buy/sell  [f] fight', 'd');
 }
 
 // ---------- battle ----------
@@ -244,10 +250,11 @@ function drawBattle(foes: Foe[], ev: Ev, f: Frame, log: string[]) {
   if (f.banner) center(7, f.banner[0], f.banner[1]);
 
   box(0, 17, 38, 6, 'wall', name.slice(0, 16).toUpperCase());
-  put(2, 18, `HP ${String(ev.hp).padStart(3)}/${ev.maxHp}  ${bar(ev.hp, ev.maxHp, 16)}`, ev.hp < ev.maxHp * 0.3 ? 'r' : 'g');
+  put(2, 18, `HP ${String(ev.hp).padStart(3)}/${String(ev.maxHp).padEnd(3)} ${bar(ev.hp, ev.maxHp, 16)}`, ev.hp < ev.maxHp * 0.3 ? 'r' : 'g');
+  put(2, 19, `MP ${String(ev.mp).padStart(3)}/${String(ev.maxMp).padEnd(3)} ${bar(ev.mp, Math.max(1, ev.maxMp), 16)}`, 'c');
   const { stats: st } = heroStats(run.day, run.owned);
-  put(2, 19, `ATK ${st.atk}  DEF ${st.def}  SPD ${st.spd}  CRIT ${pct(st.crit)}`, 'w');
-  put(2, 20, `Kills ${shownKills}`, 'y');
+  put(2, 20, `ATK ${st.atk} DEF ${st.def} MAG ${st.mag} RES ${st.res} SPD ${st.spd}`, 'w');
+  put(2, 21, `Kills ${shownKills}`, 'y');
   box(40, 17, 40, 6, 'wall', 'ENEMIES');
   foes.forEach((fo, i) => {
     const hp = ev.foes[i];
@@ -276,16 +283,20 @@ async function playRoom() {
       case 'room':
         show(ev, { intro: true, banner: [foes[0].boss ? `=== ${foes[0].name.toUpperCase()} ===` : `=== ROOM ${ev.room} ===`, foes[0].boss ? 'boss' : 'y'] });
         await sleep(900); show(ev); await sleep(250); break;
-      case 'hit': case 'crit': {
+      case 'hit': case 'crit': case 'cast': {
         const crit = ev.kind === 'crit';
-        const pop: Pop = { i: ev.target, text: `-${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : 'r' };
-        show(ev, { lunge: ev.actor, flash: [ev.target], pops: [pop] }); await sleep(crit ? 380 : 260);
+        const pop: Pop = { i: ev.target, text: `-${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
+        show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, flash: [ev.target], pops: [pop] }); await sleep(crit || ev.kind === 'cast' ? 380 : 260);
         show(ev, { pops: [pop] }); await sleep(140); break;
       }
       case 'spell': {
         const idx = ev.foes.map((_, i) => i).filter(i => !gone.has(i));
-        show(ev, { lunge: -1, flash: idx, pops: idx.map(i => ({ i, text: `*-${ev.amt}*`, c: 'c' })) }); await sleep(450); break;
+        show(ev, { lunge: -1, flash: idx, pops: idx.map(i => ({ i, text: `*-${ev.amt}*`, c: ev.magic ? 'p' : 'c' })) }); await sleep(450); break;
       }
+      case 'fheal':
+        show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
+      case 'shield':
+        show(ev, { pops: [{ i: -1, text: `(${ev.amt})`, c: 'c' }] }); await sleep(400); break;
       case 'miss': case 'block':
         show(ev, { lunge: ev.actor, pops: [{ i: -1, text: ev.kind, c: 'c' }] }); await sleep(260); show(ev); await sleep(100); break;
       case 'heal':

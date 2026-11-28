@@ -5,12 +5,14 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p .",
-    "balance": "esbuild scripts/balance.ts --bundle --platform=node --outfile=/tmp/bal.js --log-level=warning && node /tmp/bal.js"
+    "balance": "esbuild scripts/balance.ts --bundle --platform=node --outfile=/tmp/bal.js --log-level=warning && node /tmp/bal.js",
+    "calibrate": "esbuild scripts/calibrate.ts --bundle --platform=node --outfile=/tmp/cal.js --log-level=warning && node /tmp/cal.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }

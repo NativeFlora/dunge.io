@@ -1,25 +1,29 @@
 // Calibrates each day's difficulty so ~1.5% of random builds clear the 5 daily rooms.
-// Usage: node calibrate.js 2026-11-01 2027-12-31  -> writes src/difficulty.ts
+// Usage: node calibrate.js 2026-11-01 2027-12-31 [capped]  -> writes src/difficulty.ts
+// With 'capped', only days stuck at an old ceiling (>= 3.99) are redone; the rest keep their values.
 import { writeFileSync } from 'fs';
 import { clearRate } from '../src/sim';
+import { DIFFICULTY } from '../src/difficulty';
 
 export const TARGET = 0.015, SAMPLES = 2000;
 
 export function calibrate(date: string): number {
-  let lo = 0.6, hi = 4;
-  for (let i = 0; i < 11; i++) {
+  let lo = 0.6, hi = 9;
+  for (let i = 0; i < 12; i++) {
     const mid = (lo + hi) / 2;
     if (clearRate(date, mid, SAMPLES) > TARGET) lo = mid; else hi = mid;
   }
   return Math.round(hi * 1000) / 1000;
 }
 
-const [from, to] = process.argv.slice(2);
+const [from, to, mode] = process.argv.slice(2);
 if (from) {
   const out: Record<string, number> = {};
   for (let t = Date.parse(from); t <= Date.parse(to ?? from); t += 864e5) {
     const date = new Date(t).toISOString().slice(0, 10);
-    out[date] = calibrate(date);
+    const old = DIFFICULTY[date];
+    out[date] = mode === 'capped' && old !== undefined && old < 3.99 ? old : calibrate(date);
+    if (out[date] === old && mode === 'capped') continue;
     process.stdout.write(`${date} ${out[date]} ${(clearRate(date, out[date], SAMPLES) * 100).toFixed(2)}%\n`);
   }
   const body = Object.entries(out).map(([k, v]) => `  '${k}': ${v},`).join('\n');

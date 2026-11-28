@@ -1,9 +1,11 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
 import {
-  newRun, buy, sell, fight, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
+  newRun, buy, sell, fight, rotationOf, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
+import { synergy } from './synergy';
+import { MOD_ELEM, ELEM_COLOR } from './content';
 import { DIFFICULTY } from './difficulty';
 import { itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite } from './sprites';
 
@@ -101,13 +103,8 @@ const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
 const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
 const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
 /** Spells cast in this order, one per turn, looping; with too little MP the hero attacks instead. */
-function rotation(r: Run): string[] {
-  const mage = r.day.cls.id === 'mage';
-  const sp = r.owned.skills.map(id => modById(id).flags?.find(f => f.startsWith('sp:'))?.slice(3)).filter((x): x is string => !!x && !(mage && x === 'missile'));
-  return [...(mage ? ['missile'] : []), ...sp];
-}
 function rotationHtml() {
-  const rot = rotation(run), mage = run.day.cls.id === 'mage';
+  const rot = rotationOf(run.day, run.owned), mage = run.day.cls.id === 'mage';
   if (!rot.length) return `<p class="mute small">No spells: every turn is a weapon attack.</p>`;
   return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${mage ? Math.ceil(SPELLS[sp as keyof typeof SPELLS].mp / 2) : SPELLS[sp as keyof typeof SPELLS].mp} MP</span></li>`).join('')}</ol>
     <p class="mute small">Cast in order, one per turn, then loop. Out of MP for the next one means a weapon attack.</p>`;
@@ -206,9 +203,18 @@ function toggleMod(m: Mod) { if (owned(m)) sell(run, m.id); else buy(run, m.id);
 
 function tile(m: Mod, i: number) {
   const own = owned(m), ok = afford(m);
-  const cls = ['tile', own ? 'own' : ok ? '' : 'poor', cursor === i ? 'cursor' : ''].join(' ');
-  return `<button class="${cls}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}">${img(spriteOf(m))}
+  const syn = !own && ownedMods().some(o => synergy(m, o));
+  const cls = ['tile', own ? 'own' : ok ? '' : 'poor', cursor === i ? 'cursor' : '', syn ? 'syn' : ''].join(' ');
+  return `<button class="${cls}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}">${syn ? '<i class="spark" title="Combos with your build">✦</i>' : ''}${img(spriteOf(m))}
     <span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓' : price(m)}</span></button>`;
+}
+const ownedMods = () => [...run.owned.items, ...run.owned.skills].map(modById);
+const ELEM_NAME: Record<string, string> = { fire: 'fire', frost: 'frost', storm: 'storm', poison: 'poison', blood: 'blood', water: 'water', oil: 'oil', hunt: 'hunt', pet: 'pet', guard: 'guard', odd: 'oddity', power: 'power', mana: 'mana', life: 'life', gold: 'gold' };
+const elemTag = (m: Mod) => { const e = MOD_ELEM[m.id]; return e ? `<span class="tag el" style="--ec:${ELEM_COLOR[e]}">${ELEM_NAME[e]}</span>` : ''; };
+function legend() {
+  return `<details class="legend"><summary>How statuses and reactions work</summary>
+    <div class="lg"><div>${(Object.keys(STATUS_INFO) as Status[]).map(k => `<p><b style="color:${STATUS_INFO[k].color}">${STATUS_INFO[k].icon} ${STATUS_INFO[k].name}</b> ${h(STATUS_INFO[k].desc)}</p>`).join('')}</div>
+    <div>${REACTIONS.map(([n, how, what]) => `<p><b>${n}</b> <span class="mute">${how}</span> ${h(what)}</p>`).join('')}</div></div></details>`;
 }
 function htmlShop() {
   const next = run.room + 1;
@@ -227,6 +233,7 @@ function htmlShop() {
     <div class="row-head"><h2>Skills</h2><div class="purse">${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="tiles">${run.day.shop.skills.map((m, i) => tile(m, i + 10)).join('')}</div>
     <div id="detail" class="detail"></div>
+    ${legend()}
   </section>
   <section class="cols">
     <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips"><span class="chip cls-chip">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
@@ -244,8 +251,11 @@ function showDetail(id: string) {
   const worth = pc * (item ? SCORE.gold : SCORE.xp);
   const status = owned(m) ? (boughtNow(m) ? 'Owned. Click again to sell it back.' : 'Owned.')
     : afford(m) ? `Click to buy. Keeping the ${item ? 'gold' : 'xp'} instead is worth ${worth.toLocaleString()} points.` : `Not enough ${item ? 'gold' : 'xp'}.`;
-  el.innerHTML = `${img(spriteOf(m), 'px big')}<div><div class="d-name">${h(m.name)} <span class="tag">${item ? 'item' : 'skill'}</span></div>
-    <div class="d-desc">${h(m.desc)}</div><div class="mute small">${h(status)}</div></div>
+  const mine = ownedMods().filter(o => o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
+  const shop = shopMods().filter(o => !owned(o) && o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
+  const combos = [...mine.map(([o, w]) => `<span class="cb own">${h(o.name)} <i>${h(w)}</i></span>`), ...shop.slice(0, 4).map(([o, w]) => `<span class="cb">${h(o.name)} <i>${h(w)}</i></span>`)];
+  el.innerHTML = `${img(spriteOf(m), 'px big')}<div><div class="d-name">${h(m.name)} <span class="tag">${item ? 'item' : 'skill'}</span>${elemTag(m)}</div>
+    <div class="d-desc">${h(m.desc)}</div>${combos.length ? `<div class="combos">✦ Combos: ${combos.join('')}</div>` : ''}<div class="mute small">${h(status)}</div></div>
     <div class="d-price"><b class="${item ? 'g' : 'x'}">${pc} ${item ? 'gold' : 'xp'}</b>
     <span class="${dv > 0 ? 'up' : dv < 0 ? 'down' : 'mute'}">${dv === 0 ? 'standard price' : `${dv > 0 ? '+' : ''}${dv}% today`}</span></div>`;
 }
@@ -273,7 +283,7 @@ function pick(c: Choice) {
 }
 
 // ---------- battle ----------
-interface Pop { i: number; text: string; c: string }
+interface Pop { i: number; text: string; c: string; col?: string; big?: boolean }
 interface Frame { intro?: boolean; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean }
 let gone = new Set<number>();
 let shownKills = 0;
@@ -296,7 +306,7 @@ function setupArena(foes: Foe[], ev: Ev) {
     <div class="torch l"></div><div class="torch r"></div>
     <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div></div>
     <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}" id="u${i}">
-      <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div></div><img class="spr" src="${monsterSprite(fo.kind)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
+      <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr" src="${monsterSprite(fo.kind)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
   </div>
   <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span></div>
@@ -308,7 +318,8 @@ function setupArena(foes: Foe[], ev: Ev) {
 function popAt(p: Pop) {
   if (skip) return;
   const u = byId(p.i === -1 ? 'u-1' : 'u' + p.i); if (!u) return;
-  const el = document.createElement('span'); el.className = 'pop ' + p.c; el.textContent = p.text;
+  const el = document.createElement('span'); el.className = 'pop ' + p.c + (p.big ? ' big' : ''); el.textContent = p.text;
+  if (p.col) el.style.color = p.col;
   const ms = Math.max(260, 900 / speed);
   el.style.animationDuration = `${ms}ms`;
   u.appendChild(el); setTimeout(() => el.remove(), ms + 30);
@@ -322,6 +333,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
     const u = byId('u' + i); if (!u) return;
     u.className = ['unit foe', fo.boss ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.lunge === i ? 'lunge' : '', f.flash?.includes(i) ? 'hit' : ''].join(' ');
     (u.querySelector('.bar i') as HTMLElement).style.width = `${Math.max(0, (ev.foes[i] / fo.maxHp) * 100)}%`;
+    const bd = byId('bd' + i); if (bd) bd.innerHTML = badgeHtml(ev.fs?.[i] ?? '');
   });
   byId('a-hp')!.innerHTML = meter('HP', ev.hp, ev.maxHp, 'hp' + (ev.hp < ev.maxHp * 0.3 ? ' low' : ''));
   byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
@@ -332,6 +344,15 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   f.pops?.forEach(popAt);
 }
 
+const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : undefined);
+function badgeHtml(fs: string) {
+  return fs.split(' ').filter(Boolean).map(t => {
+    if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff">🧊</b>';
+    if (t === 'blind') return '<b class="bdg" style="--bc:#c6addf">💨</b>';
+    const k = t.replace(/\d+$/, '') as Status, n = t.slice(k.length);
+    const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" title="${info.name}">${info.icon}${n}</b>` : '';
+  }).join('');
+}
 const sleep = (ms: number) => new Promise(r => setTimeout(r, skip ? 0 : ms / speed));
 
 /** Animate one battle. Returns false if interrupted. */
@@ -348,7 +369,10 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         setupArena(foes, ev);
         show(ev, { intro: true, banner: [foes[0].boss ? foes[0].name : `Room ${ev.room}`, foes[0].boss ? 'bs' : 'y'] });
         await sleep(900); show(ev); await sleep(300); break;
-      case 'hit': case 'crit': case 'cast': {
+      case 'cast':
+        if (ev.target < 0) { show(ev, { cast: true }); await sleep(260); break; }
+      // fall through
+      case 'hit': case 'crit': {
         const crit = ev.kind === 'crit', spell = ev.kind === 'cast';
         const pop: Pop = { i: ev.target, text: `${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
         const self = ev.actor === ev.target;
@@ -358,8 +382,19 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
       }
       case 'spell': {
         const idx = ev.foes.map((_, i) => i).filter(i => !gone.has(i));
-        show(ev, { cast: true, flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c' })) }); await sleep(480); show(ev); await sleep(120); break;
+        show(ev, { cast: ev.el !== 'react' && ev.el !== 'shock', flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
       }
+      case 'status': {
+        const idx = ev.target === -2 ? ev.foes.map((_, i) => i).filter(i => !gone.has(i)) : [ev.target];
+        const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : '↑';
+        show(ev, { pops: idx.map(i => ({ i, text: `${icon}${ev.amt || ''}`, c: 'st', col: elCol(ev.el) })) }); await sleep(230); break;
+      }
+      case 'dot':
+        show(ev, { flash: [ev.target], pops: [{ i: ev.target, text: `${ev.amt}`, c: 'st', col: elCol(ev.el) }] }); await sleep(240); show(ev); await sleep(60); break;
+      case 'react':
+        show(ev, { flash: ev.amt ? [ev.target] : [], pops: [{ i: ev.target, text: ev.msg.split('!')[0].split(' on ')[0] + (ev.amt ? ` ${ev.amt}` : ''), c: 'st', col: elCol(ev.el), big: true }] }); await sleep(520); show(ev); await sleep(80); break;
+      case 'gold':
+        show(ev, { pops: [{ i: -1, text: `+${ev.amt} gold`, c: 'st', col: '#ffd84a' }] }); await sleep(260); break;
       case 'fheal':
         show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
       case 'shield':

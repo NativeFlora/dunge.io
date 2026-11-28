@@ -1,6 +1,6 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
-  CLASSES, purse, skipBonus, every, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass,
+  CLASSES, purse, skipBonus, every, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
 } from './data';
 import { DIFFICULTY } from './difficulty';
 import { hashStr, mulberry32, rint, shuffle, Rng } from './rng';
@@ -13,7 +13,18 @@ export interface Day {
 }
 
 export const DEFAULT_DIFF = 1.6;
-export const modById = (id: string) => ITEMS.find(m => m.id === id) ?? SKILLS.find(m => m.id === id)!;
+const BY_ID = new Map<string, Mod>();
+export const modById = (id: string) => {
+  if (!BY_ID.size) [...ITEMS, ...SKILLS].forEach(m => BY_ID.set(m.id, m));
+  return BY_ID.get(id)!;
+};
+/** Spells cast in this order, one per turn, looping (mage's Missile first, then in the order bought). */
+export function rotationOf(d: Day, owned: Build): Spell[] {
+  const mage = d.cls.id === 'mage';
+  const sp = [...owned.skills, ...owned.items].map(id => modById(id).flags?.find(f => f.startsWith('sp:'))?.slice(3))
+    .filter((x): x is string => !!x && !(mage && x === 'missile'));
+  return [...(mage ? ['missile'] : []), ...sp];
+}
 
 export function day(date: string, diff?: number): Day {
   const r = mulberry32(hashStr(date + ':day'));
@@ -37,16 +48,23 @@ export function day(date: string, diff?: number): Day {
   return { date, shop: { items, skills }, price, base, boss, bossName, cls, diff: diff ?? DIFFICULTY[date] ?? DEFAULT_DIFF };
 }
 
-export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag> } {
+export interface HeroFx { fx: Fx; src: string; pet: boolean; count: number }
+export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag>; fx: HeroFx[]; spec: Set<Spec> } {
   const stats = { ...d.base };
   const flags = new Set<Flag>();
+  const fx: HeroFx[] = [];
+  const spec = new Set<Spec>();
   if (d.cls.id === 'mage') flags.add('sp:missile');
   for (const m of [...owned.items, ...owned.skills].map(modById)) {
     for (const [k, v] of Object.entries(m.stats ?? {})) (stats as any)[k] += v as number;
     m.flags?.forEach(f => flags.add(f));
+    m.fx?.forEach(f => fx.push({ fx: f, src: m.name, pet: !!f.say, count: 0 }));
+    m.spec?.forEach(x => spec.add(x));
   }
+  if (spec.has('glass')) stats.maxHp = Math.round(stats.maxHp * 0.6);
+  stats.maxHp = Math.max(5, stats.maxHp);
   stats.spd = Math.max(1, stats.spd);
-  return { stats, flags };
+  return { stats, flags, fx, spec };
 }
 
 export interface Foe {
@@ -84,7 +102,8 @@ export function roomFoes(d: Day, n: number): Foe[] {
   return foes;
 }
 
-export type EvKind = 'room' | 'hit' | 'crit' | 'miss' | 'heal' | 'kill' | 'clear' | 'death' | 'revive' | 'spell' | 'block' | 'cast' | 'fheal' | 'shield';
+export type EvKind = 'room' | 'hit' | 'crit' | 'miss' | 'heal' | 'kill' | 'clear' | 'death' | 'revive' | 'spell' | 'block' | 'cast' | 'fheal' | 'shield'
+  | 'status' | 'dot' | 'react' | 'gold';
 
 export interface Ev {
   kind: EvKind; msg: string; room: number;
@@ -93,6 +112,8 @@ export interface Ev {
   target: number;  // -1 hero, -2 all foes, else foe index
   amt: number;
   magic?: boolean;
+  el?: string;      // colour hint: a status name, 'react', 'gold', 'buff', 'cast'
+  fs?: string[];    // per-foe status badges, e.g. 'burn3 wet2'
 }
 
 export type Choice = 'loot' | 'purse' | 'skip';
@@ -156,96 +177,260 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 const MAX_TICKS = 4000;
 const has = (f: Foe, a: Ability) => f.abil.includes(a);
 
+const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'];
+const CAP: Record<Status, number> = { burn: 40, chill: 4, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 9, mark: 10 };
+type FoeSt = Record<Status, number> & { frozen: number; blind: number };
+
 export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const n = run.room + 1;
-  const { stats: s, flags } = heroStats(run.day, run.owned);
+  const { stats: s, flags, fx, spec } = heroStats(run.day, run.owned);
   if (run.pending || run.dead) throw new Error('fight: pick a reward first');
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
   const start = record ? foes.map(f => ({ ...f })) : foes;
+  const S: FoeSt[] = foes.map(() => ({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, frozen: 0, blind: 0 }));
   let hp = s.maxHp - run.lost, mp = Math.max(0, s.maxMp - run.mpLost), barrier = 0, poison = 0;
+  const badges = () => S.map((r, i) => (foes[i].hp > 0 ? [r.frozen ? 'frozen' : '', r.blind ? 'blind' : '', ...STATUSES.map(k => (r[k] > 0 ? k + r[k] : ''))].filter(Boolean).join(' ') : ''));
   const ev = record
-    ? (kind: EvKind, msg: string, actor = -1, target = -1, amt = 0, magic = false) => {
-      events.push({ kind, msg, room: n, hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, foes: foes.map(f => Math.max(0, f.hp)), actor, target, amt, magic });
+    ? (kind: EvKind, msg: string, actor = -1, target = -1, amt = 0, magic = false, el?: string) => {
+      events.push({ kind, msg, room: n, hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, foes: foes.map(f => Math.max(0, f.hp)), actor, target, amt, magic, el, fs: badges() });
     }
     : () => {};
   if (record) ev('room', foes[0].boss ? `Room ${n}. ${foes[0].name} the ${bossType(foes[0])} blocks your path!` : `Room ${n}. ${cap(list(foes.map(f => f.name)))} attack${foes.length > 1 ? '' : 's'}!`);
 
-  let wind = flags.has('secondWind'), stand = flags.has('lastStand'), ward = flags.has('ward') ? 3 : 0;
+  const cls = run.day.cls.id;
+  const sp = (x: Spec) => spec.has(x);
+  let wind = flags.has('secondWind'), stand = flags.has('lastStand'), ward = flags.has('ward') ? 3 : 0, low = false;
+  let depth = 0;
   const alive = () => { let c = 0; for (const f of foes) if (f.hp > 0) c++; return c; };
   const dead = new Set<number>();
-  const reap = () => foes.forEach((f, i) => {
-    if (f.hp <= 0 && !dead.has(i)) { dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1); ev('kill', `${cap(the(f))} is defeated!`, -1, i); if (run.day.cls.id === 'cleric') heroHeal(6, 'Devotion mends you.'); }
-  });
+  const lowest = () => { let ti = -1; foes.forEach((f, i) => { if (f.hp > 0 && (ti < 0 || f.hp < foes[ti].hp)) ti = i; }); return ti; };
+  const highest = () => { let ti = -1; foes.forEach((f, i) => { if (f.hp > 0 && (ti < 0 || f.hp > foes[ti].hp)) ti = i; }); return ti; };
+  const next = (i: number) => { for (let k = 1; k < foes.length; k++) { const j = (i + k) % foes.length; if (foes[j].hp > 0) return j; } return -1; };
+
   const heroHeal = (amt: number, why: string) => {
     const before = hp;
-    hp = Math.min(s.maxHp, hp + amt);
+    hp += amt;
+    if (hp > s.maxHp) { if (sp('overflow') && before > 0) barrier += Math.round(hp - s.maxHp); hp = s.maxHp; }
     const got = Math.round(hp - before);
     if (got > 0) ev('heal', why, -1, -1, got);
   };
-  const cls = run.day.cls.id;
-  // spells cast in a fixed rotation (mage's Missile first, then in the order learned)
-  const rotation: Spell[] = [
-    ...(cls === 'mage' ? ['missile' as Spell] : []),
-    ...run.owned.skills.map(id => modById(id).flags?.find(f => f.startsWith('sp:'))?.slice(3) as Spell | undefined).filter((x): x is Spell => !!x && !(cls === 'mage' && x === 'missile')),
-  ];
-  let spellIx = 0;
-  const cost = (sp: Spell) => (cls === 'mage' ? Math.ceil(SPELLS[sp].mp / 2) : SPELLS[sp].mp);
+
+  // ---------- damage to foes ----------
   let siphon = 0;
+  const dmgMul = sp('glass') ? 1.6 : 1;
   const dealt = (f: Foe, d: number) => {
     run.pts.damage += d * SCORE.damage; f.hp -= d;
     if (cls === 'warlock' && d > 0) siphon += d * 0.2;
   };
   const flushSiphon = () => { if (siphon >= 1) { const amt = Math.floor(siphon); siphon -= amt; heroHeal(amt, 'Siphon restores you.'); } };
-  const magicHit = (f: Foe, mult: number) => {
-    const d = Math.max(1, Math.round(s.mag * mult - f.res));
+  /** All hero-side damage to foe i. mode: phys (minus DEF), magic (minus RES), true, dot (no shock/shatter). */
+  const harm = (i: number, raw: number, mode: 'phys' | 'magic' | 'true' | 'dot'): number => {
+    const f = foes[i], R = S[i];
+    if (f.hp <= 0) return 0;
+    let base = mode === 'phys' ? raw - f.def : mode === 'magic' ? raw - f.res : raw;
+    base = Math.max(1, base);
+    let mult = dmgMul * (1 + 0.1 * R.mark);
+    if (sp('tidal') && R.wet > 0) mult *= 1.2;
+    if (mode !== 'dot') {
+      if (R.shock > 0) {
+        mult *= 1 + 0.15 * R.shock;
+        if (sp('chain')) { const j = next(i); if (j >= 0) S[j].shock = Math.min(CAP.shock, S[j].shock + Math.floor(R.shock / 2)); }
+        R.shock = 0;
+      }
+      if (R.frozen) { mult *= sp('frostbite') ? 2.5 : 1.5; R.frozen = 0; }
+    }
+    const d = Math.max(1, Math.round(base * mult));
     dealt(f, d);
     if (s.execute > 0 && f.hp > 0 && f.hp < f.maxHp * s.execute) f.hp = 0;
+    if (sp('domino') && f.hp < 0 && depth < 4) { const over = -f.hp, j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
     return d;
   };
+
+  const reap = () => foes.forEach((f, i) => {
+    if (f.hp <= 0 && !dead.has(i)) {
+      dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1);
+      ev('kill', `${cap(the(f))} is defeated!`, -1, i);
+      if (cls === 'cleric') heroHeal(6, 'Devotion mends you.');
+      if (sp('contagion')) {
+        const R = S[i];
+        const got = STATUSES.filter(k => R[k] > 0);
+        if (got.length && alive()) { foes.forEach((o, j) => { if (o.hp > 0) got.forEach(k => apply(j, k, R[k], true)); }); ev('status', `The contagion spreads ${got.join(', ')}!`, -1, -2, 0, false, got[0]); }
+      }
+      trig('kill', i);
+    }
+  });
+
+  // ---------- statuses & reactions ----------
+  const react = (i: number, name: string, d: number, splash = false) => {
+    if (sp('alchemy')) d *= 2;
+    const t = foes[i];
+    if (d > 0) {
+      const got = harm(i, d, 'true');
+      if (splash) foes.forEach((o, j) => { if (j !== i && o.hp > 0) harm(j, Math.round(d / 2), 'true'); });
+      ev(splash ? 'spell' : 'react', `${name}! ${cap(the(t))} takes ${got}${splash ? `, others ${Math.round(d / 2)}` : ''}.`, -1, splash ? -2 : i, got, true, 'react');
+    } else ev('react', `${name} on ${the(t)}!`, -1, i, 0, true, 'react');
+    trig('react', i);
+  };
+  /** Add n stacks of a status to foe i, resolving reactions. */
+  const apply = (i: number, k: Status, n: number, quiet = false) => {
+    const R = S[i];
+    if (foes[i].hp <= 0 || n <= 0) return;
+    if (!quiet && sp('sage')) n += 1;
+    if (k === 'burn' && sp('kiln')) n *= 2;
+    const add = (x: Status, v: number) => { R[x] = Math.min(CAP[x], R[x] + v); };
+    const smoke = () => {
+      const share = Math.floor(R.poison / 2);
+      if (share > 0) { foes.forEach((o, j) => { if (j !== i && o.hp > 0) S[j].poison = Math.min(CAP.poison, S[j].poison + share); }); react(i, 'Toxic smoke', 0); }
+    };
+    switch (k) {
+      case 'burn':
+        if (R.wet > 0) { R.wet = 0; R.blind = 1; react(i, 'Steam', 0); return; }
+        if (R.oil > 0) { const d = 5 * (R.oil + n); R.oil = 0; add('burn', n); react(i, 'Explosion', d, true); }
+        else if (R.chill > 0) { const d = 3 * R.chill + n; R.chill = 0; add('burn', n); react(i, 'Thaw', d); }
+        else add('burn', n);
+        if (R.poison > 0) smoke();
+        return;
+      case 'chill':
+        if (R.wet > 0) { R.wet = 0; R.frozen = 1; react(i, 'Freeze', 0); return; }
+        if (R.burn > 0) { const d = 3 * n + R.burn; R.burn = 0; react(i, 'Thaw', d); return; }
+        R.chill += n;
+        if (R.chill >= 5) { R.chill = 0; R.frozen = 1; ev('react', `${cap(the(foes[i]))} is frozen solid!`, -1, i, 0, true, 'chill'); }
+        return;
+      case 'shock':
+        if (R.wet > 0) {
+          const d = 4 * n * (sp('alchemy') ? 2 : 1);
+          let any = 0;
+          foes.forEach((o, j) => { if (o.hp > 0 && (j === i || S[j].wet > 0 || sp('stormheart'))) { harm(j, d, 'true'); any++; } });
+          ev('spell', `Conduct! Lightning arcs through ${any} foe${any > 1 ? 's' : ''} for ${d}.`, -1, -2, d, true, 'shock');
+          trig('react', i);
+          return;
+        }
+        add('shock', n); return;
+      case 'wet':
+        if (R.burn > 0) { R.burn = 0; R.blind = 1; react(i, 'Steam', 0); return; }
+        add('wet', n); return;
+      case 'poison': add('poison', n); if (R.burn > 0) smoke(); return;
+      default: add(k, n);
+    }
+  };
+
+  // ---------- triggers ----------
+  const srcVal = (src: Src, amt: number): number => {
+    switch (src) {
+      case 'flat': return 1; case 'atk': return s.atk; case 'mag': return s.mag; case 'def': return s.def; case 'res': return s.res;
+      case 'maxHp': return s.maxHp; case 'spd': return s.spd; case 'amt': return amt; case 'gold': return run.gold; case 'xp': return run.xp;
+      case 'barrier': return barrier; case 'missing': return s.maxHp - hp; case 'mp': return mp;
+    }
+  };
+  const targets = (who: Who | undefined, ti: number): number[] => {
+    const ok = (i: number) => i >= 0 && foes[i].hp > 0;
+    switch (who ?? 'target') {
+      case 'target': return ok(ti) ? [ti] : ok(lowest()) ? [lowest()] : [];
+      case 'all': return foes.map((_, i) => i).filter(ok);
+      case 'others': return foes.map((_, i) => i).filter(i => i !== ti && ok(i));
+      case 'lowest': return ok(lowest()) ? [lowest()] : [];
+      case 'highest': return ok(highest()) ? [highest()] : [];
+    }
+  };
+  const doActs = (acts: Act[], ti: number, amt: number, who: string, isPet = false) => {
+    for (const a of acts) {
+      if (!alive() && (a.k === 'st' || a.k === 'dmg')) continue;
+      switch (a.k) {
+        case 'st': {
+          const ts = targets(a.to, ti);
+          ts.forEach(i => apply(i, a.s, a.n));
+          if (ts.length) ev('status', isPet ? '' : `${who}: ${STATUS_LABEL[a.s]} ${a.n}${ts.length > 1 ? ' to all' : ` on ${the(foes[ts[0]])}`}.`, -1, ts.length > 1 ? -2 : ts[0], a.n, false, a.s);
+          break;
+        }
+        case 'dmg': {
+          const ts = targets(a.to, ti);
+          const raw = Math.round(srcVal(a.src, amt) * a.x);
+          if (raw <= 0 || !ts.length) break;
+          const mode = a.magic ? 'magic' : a.src === 'atk' ? 'phys' : 'true';
+          const got = ts.map(i => harm(i, raw, mode));
+          if (ts.length > 1) ev('spell', `${who}: ${Math.max(...got)} to all.`, -1, -2, Math.max(...got), !!a.magic);
+          else ev('cast', isPet ? `${who} ${the(foes[ts[0]])} for ${got[0]}.` : `${who} hits ${the(foes[ts[0]])} for ${got[0]}.`, -1, ts[0], got[0], !!a.magic);
+          break;
+        }
+        case 'heal': heroHeal(Math.round(srcVal(a.src, amt) * a.x), `${who} heals you.`); break;
+        case 'bar': { const b = Math.round(srcVal(a.src, amt) * a.x); barrier += b; ev('shield', `${who}: +${b} barrier.`, -1, -1, b, true); break; }
+        case 'mp': mp = Math.min(s.maxMp, mp + a.n); break;
+        case 'buff': s[a.stat] += a.n; ev('status', `${who}: +${a.n} ${a.stat.toUpperCase()}.`, -1, -1, a.n, false, 'buff'); break;
+        case 'gold': run.gold += a.n; ev('gold', `${who}: +${a.n} gold.`, -1, -1, a.n, false, 'gold'); break;
+      }
+    }
+    reap();
+  };
+  const trig = (t: Fx['on'], ti = -1, amt = 0) => {
+    if (depth > 3) return;
+    depth++;
+    for (const h of fx) {
+      if (h.fx.on !== t) continue;
+      if (h.fx.if && !(ti >= 0 && S[ti][h.fx.if] > 0)) continue;
+      if (h.fx.n && ++h.count % h.fx.n !== 0) continue;
+      const reps = h.pet && sp('pack') ? 2 : 1;
+      for (let r = 0; r < reps; r++) doActs(h.fx.do, ti, amt, h.fx.say ?? h.src, h.pet);
+    }
+    depth--;
+  };
+
+  // ---------- spells ----------
+  const rotation = rotationOf(run.day, run.owned);
+  let spellIx = 0, casts = 0;
+  const cost = (x: Spell) => (cls === 'mage' ? Math.ceil(SPELLS[x].mp / 2) : SPELLS[x].mp);
+  const magicHit = (i: number, mult: number) => harm(i, s.mag * mult, 'magic');
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
   const critN = every(s.crit), evadeN = every(s.evade), doubleN = every(s.double);
   let hits = 0, blows = 0, actions = 0, frenzy = 0;
 
-  // battle start
-  if (s.opener > 0) {
-    foes.forEach(f => { if (f.hp > 0) dealt(f, Math.max(1, s.opener - f.def)); });
-    ev('spell', `Opening volley! (${s.opener} to all)`, -1, -2, s.opener);
+  const cast = (x: Spell) => {
+    const def = SPELLS[x];
+    let ti = lowest();
+    if (def.acts) {
+      const first = def.acts.find(a => a.k === 'dmg' || a.k === 'st') as { to?: Who } | undefined;
+      if (first?.to === 'highest') ti = highest();
+      ev('cast', `You cast ${def.name}.`, -1, -1, 0, true, 'cast');
+      doActs(def.acts, ti, 0, def.name);
+    } else {
+      const t = foes[ti];
+      switch (x) {
+        case 'heal': heroHeal(s.mag * 3 + 10, 'You cast Heal.'); break;
+        case 'shield': { const b = Math.round(s.mag * 4); barrier += b; ev('shield', `You cast Arcane Shield (${barrier}).`, -1, -1, b, true); break; }
+        case 'frost': {
+          const hs = foes.map((f, i) => (f.hp > 0 ? (fg[i] -= 50, magicHit(i, 1)) : 0));
+          ev('spell', `You cast Frost Nova! (${Math.max(...hs)} to all, slowed)`, -1, -2, Math.max(...hs), true);
+          foes.forEach((f, i) => apply(i, 'chill', 2)); break;
+        }
+        case 'fireball': {
+          const hs = foes.map((f, i) => (f.hp > 0 ? magicHit(i, 1.6) : 0));
+          ev('spell', `You cast Fireball! (${Math.max(...hs)} to all)`, -1, -2, Math.max(...hs), true);
+          foes.forEach((f, i) => apply(i, 'burn', 3)); break;
+        }
+        case 'bolt': { const d = magicHit(ti, 2.6); ev('cast', `Lightning Bolt hits ${the(t)} for ${d}.`, -1, ti, d, true); apply(ti, 'shock', 3); break; }
+        case 'drain': { const d = magicHit(ti, 1.6); ev('cast', `You drain ${the(t)} for ${d}.`, -1, ti, d, true); heroHeal(d, ''); break; }
+        case 'missile': { const d = magicHit(ti, 1.3); ev('cast', `Magic Missile hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
+      }
+    }
     reap();
-  }
-  if (cls === 'ranger') {
-    foes.forEach(f => { if (f.hp > 0) dealt(f, Math.max(1, s.atk - f.def)); });
-    ev('spell', `Volley! Arrows strike every foe.`, -1, -2, s.atk);
-    reap();
-  }
-
-  const lowest = () => { let ti = -1; foes.forEach((f, i) => { if (f.hp > 0 && (ti < 0 || f.hp < foes[ti].hp)) ti = i; }); return ti; };
-
+    casts++;
+    if (sp('prism') && alive()) { const k = (['burn', 'chill', 'shock'] as Status[])[(casts - 1) % 3]; const j = ti >= 0 && foes[ti].hp > 0 ? ti : lowest(); if (j >= 0) { apply(j, k, 2); ev('status', `Prism: ${STATUS_LABEL[k]} 2 on ${the(foes[j])}.`, -1, j, 2, false, k); } }
+    trig('cast', ti >= 0 && foes[ti].hp > 0 ? ti : lowest());
+    flushSiphon();
+  };
   const castSpell = (): boolean => {
     if (!rotation.length) return false;
-    const sp = rotation[spellIx % rotation.length];
-    if (mp < cost(sp)) return false; // not enough mana for the next spell: plain attack
-    mp -= cost(sp); spellIx++;
-    const ti = lowest();
-    const t = foes[ti];
-    switch (sp) {
-      case 'heal': heroHeal(s.mag * 3 + 10, 'You cast Heal.'); break;
-      case 'shield': barrier += Math.round(s.mag * 4); ev('shield', `You cast Arcane Shield (${barrier}).`, -1, -1, barrier, true); break;
-      case 'frost': {
-        const hits = foes.map((f, i) => (f.hp > 0 ? (fg[i] -= 50, magicHit(f, 1)) : 0));
-        ev('spell', `You cast Frost Nova! (${Math.max(...hits)} to all, slowed)`, -1, -2, Math.max(...hits), true); break;
-      }
-      case 'fireball': {
-        const hits = foes.map(f => (f.hp > 0 ? magicHit(f, 1.6) : 0));
-        ev('spell', `You cast Fireball! (${Math.max(...hits)} to all)`, -1, -2, Math.max(...hits), true); break;
-      }
-      case 'bolt': { const d = magicHit(t, 2.6); ev('cast', `Lightning Bolt hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
-      case 'drain': { const d = magicHit(t, 1.6); ev('cast', `You drain ${the(t)} for ${d}.`, -1, ti, d, true); heroHeal(d, ''); break; }
-      case 'missile': { const d = magicHit(t, 1.3); ev('cast', `Magic Missile hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
-    }
-    reap(); flushSiphon();
+    const x = rotation[spellIx % rotation.length];
+    const c = cost(x);
+    if (mp >= c) mp -= c;
+    else if (sp('bloodmagic') && hp > c * 2 + 1) { hp -= c * 2; ev('hit', `You pay ${c * 2} HP in blood.`, -1, -1, c * 2, true, 'bleed'); }
+    else return false; // not enough mana for the next spell: plain attack
+    spellIx++;
+    cast(x);
+    if (sp('echo') && casts % 3 === 0 && alive()) { ev('cast', 'Spellweave: the spell echoes!', -1, -1, 0, true, 'cast'); cast(x); }
+    if (spellIx % rotation.length === 0) { if (sp('ouro')) { mp = Math.min(s.maxMp, mp + Math.round(s.maxMp / 2)); ev('status', 'Ouroboros: the rotation loops, MP flows back.', -1, -1, 0, true, 'buff'); } trig('loop'); }
     return true;
   };
 
@@ -264,36 +449,71 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (power) dmg *= 3;
     const backstab = cls === 'rogue' && hits === 1;
     if (backstab) dmg *= 4;
+    if (sp('snowball')) dmg += 3 * S[ti].chill;
     if (cls === 'berserker') frenzy++;
-    dmg = Math.max(1, Math.round(dmg - f.def));
-    dealt(f, dmg);
-    if (s.execute > 0 && f.hp > 0 && f.hp < f.maxHp * s.execute) f.hp = 0;
-    ev(crit || power || backstab ? 'crit' : 'hit', `${backstab ? 'Backstab! ' : ''}${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
+    const shatter = S[ti].frozen > 0;
+    dmg = harm(ti, dmg, 'phys');
+    ev(crit || power || backstab || shatter ? 'crit' : 'hit', `${shatter ? 'Shatter! ' : ''}${backstab ? 'Backstab! ' : ''}${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
+    if (shatter) trig('react', ti);
     if (s.splash > 0) {
-      const sp = Math.max(1, Math.round(dmg * s.splash));
+      const spl = Math.max(1, Math.round(dmg * s.splash));
       let any = false;
-      foes.forEach((o, i) => { if (i !== ti && o.hp > 0) { dealt(o, sp); any = true; } });
-      if (any) ev('spell', `The blow carries! (${sp} to others)`, -1, -2, sp);
+      foes.forEach((o, i) => { if (i !== ti && o.hp > 0) { dealt(o, spl); any = true; } });
+      if (any) ev('spell', `The blow carries! (${spl} to others)`, -1, -2, spl);
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'You drain life.');
+    trig('hit', ti, dmg);
+    if (crit) trig('crit', ti, dmg);
     reap(); flushSiphon();
   };
+  const act = () => {
+    actions++;
+    trig('turn', lowest());
+    if (!alive()) return;
+    if (!castSpell()) {
+      strike();
+      if (doubleN > 0 && actions % doubleN === 0 && alive()) strike();
+      else if (cls === 'monk' && actions % 2 === 0 && alive()) strike();
+    }
+    if (s.regen > 0) heroHeal(s.regen, '');
+    if (s.mpRegen > 0) mp = Math.min(s.maxMp, mp + s.mpRegen);
+  };
+
+  // ---------- battle start ----------
+  if (sp('piggy')) { const b = Math.floor(run.gold / 6); if (b) { s.atk += b; ev('status', `Piggy Bank: +${b} ATK from your savings.`, -1, -1, b, false, 'gold'); } }
+  if (sp('tome')) { const b = Math.floor(run.xp / 3); if (b) { s.mag += b; ev('status', `Scholar: +${b} MAG from unspent xp.`, -1, -1, b, false, 'buff'); } }
+  if (s.opener > 0) {
+    foes.forEach((f, i) => harm(i, s.opener, 'phys'));
+    ev('spell', `Opening volley! (${s.opener} to all)`, -1, -2, s.opener);
+    reap();
+  }
+  if (cls === 'ranger') {
+    foes.forEach((f, i) => harm(i, s.atk, 'phys'));
+    ev('spell', `Volley! Arrows strike every foe.`, -1, -2, s.atk);
+    reap();
+  }
+  trig('start', highest());
+  if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
     let dmg = Math.max(1, Math.round(raw - (magic ? s.res : s.def)));
     if (cls === 'knight' && !magic) dmg = Math.max(1, Math.round(dmg * 0.7));
+    if (magic && sp('mirror')) { const d = harm(i, dmg, 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); barrier -= ab; dmg -= ab;
-      if (dmg === 0) { ev('block', `Your shield absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); return 0; }
+      if (sp('bash') && f.hp > 0) { const d = harm(i, ab, 'true'); ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reap(); }
+      if (dmg === 0) { ev('block', `Your barrier absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); trig('block', i); return 0; }
     }
     hp -= dmg;
     const saved = hp <= 0 && stand;
     if (saved) { stand = false; hp = 1; }
     ev('hit', `${cap(the(f))} ${verb} you for ${dmg}.${saved ? ' You refuse to fall!' : ''}`, i, -1, dmg, magic);
+    if (hp > 0) trig('hurt', i, dmg);
     return dmg;
   };
 
   const afterHit = () => {
+    if (hp > 0 && hp < s.maxHp * 0.5 && !low) { low = true; trig('low', lowest()); }
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
     if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
     if (hp <= 0 && run.revivesUsed < s.revives) {
@@ -303,8 +523,19 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   };
 
   const foeTurn = (i: number) => {
-    const f = foes[i];
+    const f = foes[i], R = S[i];
     const t = ++turns[i];
+    if (R.burn > 0) {
+      const d = harm(i, R.burn, 'dot'); ev('dot', `${cap(the(f))} burns for ${d}.`, i, i, d, true, 'burn');
+      if (!sp('pyro')) R.burn = Math.floor(R.burn / 2);
+    }
+    if (R.poison > 0 && f.hp > 0) {
+      const d = harm(i, R.poison * (sp('venomblood') ? 2 : 1), 'dot'); ev('dot', `Poison eats at ${the(f)} for ${d}.`, i, i, d, true, 'poison');
+      if (sp('hydra')) heroHeal(Math.floor(d / 2), 'The hydra fang drinks.');
+    }
+    reap();
+    if (f.hp <= 0) return;
+    if (R.frozen) { R.frozen = 0; ev('miss', `${cap(the(f))} is frozen and can't move!`, i, i, 0, false, 'chill'); return; }
     if (has(f, 'regen') && f.hp < f.maxHp) { const h = Math.max(1, Math.round(f.maxHp * 0.04)); f.hp = Math.min(f.maxHp, f.hp + h); ev('fheal', `${cap(the(f))} regenerates.`, i, i, h); }
     if (has(f, 'heal') && t % 3 === 0) {
       let wi = -1;
@@ -314,22 +545,27 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         ev('fheal', `${cap(the(f))} heals ${wi === i ? 'itself' : the(foes[wi])} (+${h}).`, i, wi, h, true); return;
       }
     }
+    if (R.bleed > 0) {
+      const d = harm(i, R.bleed, 'dot'); ev('dot', `${cap(the(f))} bleeds for ${d}.`, i, i, d, false, 'bleed');
+      if (sp('leech')) heroHeal(d, 'The leeches feed you.');
+      R.bleed--; reap(); if (f.hp <= 0) return;
+    }
+    if (R.blind) { R.blind = 0; ev('miss', `${cap(the(f))} swings blindly through the steam.`, i, -1, 0, false, 'wet'); return; }
     if (has(f, 'breath') && t % 4 === 0) { hurt(f, i, f.mag * 2.2, true, 'breathes fire on'); afterHit(); return; }
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
-    if (ward > 0) { ward--; ev('block', `Your ward absorbs ${the(f)}'s blow.`, i, -1); return; }
+    if (ward > 0) { ward--; ev('block', `Your ward absorbs ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
     const ethereal = has(f, 'ethereal');
-    if (!ethereal && evadeN > 0 && ++blows % evadeN === 0) { ev('miss', `You evade ${the(f)}.`, i, -1); return; }
+    if (!ethereal && evadeN > 0 && ++blows % evadeN === 0) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
     if (d > 0 && has(f, 'poison')) poison = Math.min(10, poison + 2);
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
-      const th = Math.max(1, Math.round(d * s.thorns));
-      dealt(f, th);
+      const th = harm(i, Math.max(1, Math.round(d * s.thorns)), 'true');
       ev('hit', `Thorns strike ${the(f)} for ${th}.`, -1, i, th);
-      reap();
     }
+    reap();
     afterHit();
   };
 
@@ -337,21 +573,14 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   let ticks = 0;
   while (hp > 0 && alive() > 0 && ticks++ < MAX_TICKS) {
     hg += s.spd;
-    foes.forEach((f, i) => { if (f.hp > 0) fg[i] += f.spd; });
+    foes.forEach((f, i) => { if (f.hp > 0) fg[i] += f.spd * (1 - 0.1 * S[i].chill); });
     while (hg >= 100 && hp > 0 && alive() > 0) {
       hg -= 100;
       if (poison > 0) {
         hp -= poison; ev('hit', `Poison burns you for ${poison}.`, -1, -1, poison, true); poison--;
         afterHit(); if (hp <= 0) break;
       }
-      actions++;
-      if (!castSpell()) {
-        strike();
-        if (doubleN > 0 && actions % doubleN === 0 && alive()) strike();
-        else if (cls === 'monk' && actions % 2 === 0 && alive()) strike();
-      }
-      if (s.regen > 0) heroHeal(s.regen, '');
-      if (s.mpRegen > 0) mp = Math.min(s.maxMp, mp + s.mpRegen);
+      act();
     }
     for (let i = 0; i < foes.length && hp > 0; i++) {
       while (foes[i].hp > 0 && fg[i] >= 100 && hp > 0) { fg[i] -= 100; foeTurn(i); }
@@ -371,13 +600,16 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     run.pts.pace += Math.max(0, SCORE.pacePar - actions) * SCORE.pace;
     run.pts.vitality += Math.round(hp) * SCORE.vitality;
     ev('clear', `Victory! Room ${n} cleared in ${actions} actions.`);
+    trig('clear');
     if (s.rest > 0) heroHeal(s.rest, `You rest (+${s.rest}).`);
     mp = s.maxMp; // MP fully regenerates between rooms; HP only via Rest
   }
-  run.lost = Math.round(s.maxHp - hp);
-  run.mpLost = Math.round(s.maxMp - mp);
+  const base = heroStats(run.day, run.owned).stats; // battle buffs end with the battle
+  run.lost = Math.round(base.maxHp - Math.min(hp, base.maxHp));
+  run.mpLost = Math.round(base.maxMp - Math.min(mp, base.maxMp));
   return { events, foes: start };
 }
+const STATUS_LABEL: Record<Status, string> = { burn: 'Burn', chill: 'Chill', shock: 'Shock', poison: 'Poison', bleed: 'Bleed', wet: 'Wet', oil: 'Oil', mark: 'Mark' };
 
 /** The free item offered after clearing room n (never one you own). */
 export function lootFor(run: Run, n = run.room): Mod {

@@ -1,3 +1,4 @@
+import { NEW_ITEMS, NEW_SKILLS, NEW_SPELLS } from './content';
 export interface Stats {
   maxHp: number; maxMp: number;
   atk: number; def: number;   // physical
@@ -23,10 +24,55 @@ export interface Stats {
 /** Rating -> "every Nth" (0 = never). Deterministic replacement for chance stats. */
 export const every = (rating: number) => (rating > 0 ? Math.max(2, 7 - rating) : 0);
 
-export type Spell = 'missile' | 'bolt' | 'fireball' | 'frost' | 'heal' | 'drain' | 'shield';
-export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 'ward' | `sp:${Spell}`;
+export type Spell = string;
+export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 'ward' | `sp:${string}`;
 
-export const SPELLS: Record<Spell, { name: string; mp: number }> = {
+// ---------- interactions ----------
+/** Statuses on foes. They react with each other (see REACTIONS) and with keystone specs. */
+export type Status = 'burn' | 'chill' | 'shock' | 'poison' | 'bleed' | 'wet' | 'oil' | 'mark';
+export const STATUS_INFO: Record<Status, { name: string; icon: string; color: string; desc: string }> = {
+  burn: { name: 'Burn', icon: '🔥', color: '#ff8a3c', desc: 'Takes its stacks as damage each turn, then halves.' },
+  chill: { name: 'Chill', icon: '❄', color: '#8ae0ff', desc: '-10% speed per stack. 5 stacks: Frozen (skips a turn, takes +50% from hits).' },
+  shock: { name: 'Shock', icon: '⚡', color: '#ffe14a', desc: 'Next hit it takes deals +15% per stack.' },
+  poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Takes its stacks as damage each turn. Never fades.' },
+  bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'Takes its stacks as damage whenever it attacks, then loses one.' },
+  wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Primes Chill (instant freeze), Shock (arcs to every wet foe) and puts out Burn (steam blinds).' },
+  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Burn on an oiled foe explodes for 5x (oil + burn), splashing half to the others.' },
+  mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: 'Takes +10% damage from everything per stack (max 10).' },
+};
+export const REACTIONS = [
+  ['Explosion', 'Burn + Oil', 'Big blast on the target, half to every other foe.'],
+  ['Steam', 'Burn + Wet', 'Puts the fire out and blinds: its next attack misses.'],
+  ['Thaw', 'Burn + Chill', 'Melts the chill for a burst of 3x chill + burn damage.'],
+  ['Freeze', 'Chill + Wet', 'Frozen at once: skips its next turn.'],
+  ['Conduct', 'Shock + Wet', 'Arcs 4x shock damage to every wet foe.'],
+  ['Toxic smoke', 'Poison + Burn', 'Half its poison spreads to every other foe.'],
+  ['Shatter', 'Hit on Frozen', 'Hits deal +50% and break the ice.'],
+] as const;
+
+export type Src = 'flat' | 'atk' | 'mag' | 'def' | 'res' | 'maxHp' | 'spd' | 'amt' | 'gold' | 'xp' | 'barrier' | 'missing' | 'mp';
+export type Who = 'target' | 'all' | 'others' | 'lowest' | 'highest';
+export type Act =
+  | { k: 'st'; s: Status; n: number; to?: Who }
+  | { k: 'dmg'; src: Src; x: number; to?: Who; magic?: boolean }
+  | { k: 'heal'; src: Src; x: number }
+  | { k: 'bar'; src: Src; x: number }
+  | { k: 'mp'; n: number }
+  | { k: 'buff'; stat: 'atk' | 'mag' | 'def' | 'res' | 'spd'; n: number }
+  | { k: 'gold'; n: number };
+/** start: battle begins; turn: each hero turn; hit/crit: weapon hits; cast: after a spell; kill: a foe falls;
+ *  hurt: you take damage; block: a blow is fully absorbed; evade: you dodge; react: any reaction fires;
+ *  low: first time each battle you drop under 50% HP; clear: room cleared; loop: spell rotation restarts. */
+export type Trig = 'start' | 'turn' | 'hit' | 'crit' | 'cast' | 'kill' | 'hurt' | 'block' | 'evade' | 'react' | 'low' | 'clear' | 'loop';
+export interface Fx { on: Trig; n?: number; if?: Status; do: Act[]; say?: string }
+/** Keystones: rule-bending effects handled directly by the sim. */
+export type Spec =
+  | 'piggy' | 'tome' | 'glass' | 'bloodmagic' | 'overflow' | 'bash' | 'echo' | 'pyro' | 'hydra' | 'domino' | 'snowball'
+  | 'luckycat' | 'ouro' | 'prism' | 'hourglass' | 'contagion' | 'alchemy' | 'mirror' | 'frostbite' | 'chain' | 'venomblood'
+  | 'stormheart' | 'leech' | 'tidal' | 'hoard' | 'martyr' | 'pack' | 'kiln' | 'grudge' | 'focus' | 'spite' | 'sage';
+
+export interface SpellDef { name: string; mp: number; acts?: Act[]; desc?: string }
+export const SPELLS: Record<Spell, SpellDef> = {
   missile: { name: 'Magic Missile', mp: 4 },
   bolt: { name: 'Lightning Bolt', mp: 8 },
   fireball: { name: 'Fireball', mp: 12 },
@@ -51,7 +97,7 @@ export const CLASSES: HeroClass[] = [
 
 export interface Mod {
   id: string; name: string; glyph: string; cost: number; desc: string;
-  stats?: Partial<Stats>; flags?: Flag[];
+  stats?: Partial<Stats>; flags?: Flag[]; fx?: Fx[]; spec?: Spec[];
 }
 
 export const BASE: Stats = {
@@ -80,8 +126,8 @@ export const SCORE = {
   gold: 41, xp: 113, hp: 29, mp: 17, // leftovers at the end of the run
 };
 
-const m = (id: string, name: string, glyph: string, cost: number, desc: string, stats?: Partial<Stats>, flags?: Flag[]): Mod =>
-  ({ id, name, glyph, cost, desc, stats, flags });
+const m = (id: string, name: string, glyph: string, cost: number, desc: string, stats?: Partial<Stats>, flags?: Flag[], fx?: Fx[]): Mod =>
+  ({ id, name, glyph, cost, desc, stats, flags, fx });
 
 // 40 items, gold 15..90: few, expensive, powerful
 export const ITEMS: Mod[] = [
@@ -97,7 +143,7 @@ export const ITEMS: Mod[] = [
   m('mace', 'Mace', ')', 27, '+8 ATK, +8 HP', { atk: 8, maxHp: 8 }),
   m('ring', 'Ring of Vigor', '=', 30, '+50 HP', { maxHp: 50 }),
   m('robe', 'Mage Robe', ']', 30, '+7 RES, +25 MP, +2 DEF', { res: 7, maxMp: 25, def: 2 }),
-  m('knives', 'Throwing Knives', ')', 33, 'Battle start: 15 dmg to all', { opener: 15 }),
+  m('knives', 'Throwing Knives', ')', 33, 'Battle start: 15 dmg + Bleed 2 to all', { opener: 15 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'bleed', n: 2, to: 'all' }] }]),
   m('sword', 'Long Sword', ')', 36, '+13 ATK', { atk: 13 }),
   m('gauntlet', 'Spiked Gauntlets', '[', 36, '+5 ATK, reflect 35%', { atk: 5, thorns: 0.35 }),
   m('bandolier', 'Potion Bandolier', '!', 42, '2 potions', { potions: 2 }),
@@ -106,15 +152,15 @@ export const ITEMS: Mod[] = [
   m('elixir', 'Elixir of Life', '!', 45, '+5 HP per turn, +25 HP', { regen: 5, maxHp: 25 }),
   m('cloak', 'Elven Cloak', '[', 48, 'Evade +2 (every 5th blow)', { evade: 2 }),
   m('rapier', 'Rapier', ')', 48, '+8 ATK, +4 SPD, crit +1', { atk: 8, spd: 4, crit: 1 }),
-  m('crossbow', 'Crossbow', '}', 51, 'Battle start: 35 dmg to all', { opener: 35 }),
+  m('crossbow', 'Crossbow', '}', 51, 'Battle start: 35 dmg + Mark 1 to all', { opener: 35 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'mark', n: 1, to: 'all' }] }]),
   m('thorn', 'Thorned Shield', ']', 54, '+5 DEF, reflect 100%', { def: 5, thorns: 1 }),
   m('sorcery', 'Ring of Sorcery', '=', 54, '+10 MAG, +2 MP per turn', { mag: 10, mpRegen: 2 }),
   m('pendant', 'Ruby Pendant', '"', 57, '+150% crit damage, crit +1', { critMult: 1.5, crit: 1 }),
-  m('fang', 'Vampire Fang', '/', 60, '45% lifesteal', { lifesteal: 0.45 }),
+  m('fang', 'Vampire Fang', '/', 60, '45% lifesteal. Hits Bleed 1', { lifesteal: 0.45 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'bleed', n: 1 }] }]),
   m('tower', 'Tower Shield', ']', 60, '+15 DEF, +25 HP, -2 SPD', { def: 15, maxHp: 25, spd: -2 }),
   m('axe', 'Battle Axe', ')', 66, '+25 ATK, -3 SPD', { atk: 25, spd: -3 }),
-  m('brand', 'Flame Brand', ')', 66, '+8 ATK, 70% splash', { atk: 8, splash: 0.7 }),
-  m('wand', 'Wand of Lightning', '/', 69, 'Battle start: 55 dmg to all', { opener: 55 }),
+  m('brand', 'Flame Brand', ')', 66, '+8 ATK, 70% splash. Hits Burn 2', { atk: 8, splash: 0.7 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'burn', n: 2 }] }]),
+  m('wand', 'Wand of Lightning', '/', 69, 'Battle start: 55 dmg + Shock 2 to all', { opener: 55 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'shock', n: 2, to: 'all' }] }]),
   m('helm', 'Berserker Helm', ']', 72, '+5 ATK, +100% ATK below 50% HP', { atk: 5, rage: 1 }),
   m('shadow', 'Cloak of Shadows', '[', 72, 'Evade +3 (every 4th), act first', { evade: 3 }, ['firstStrike']),
   m('plate', 'Plate Armor', ']', 75, '+20 DEF, -2 SPD', { def: 20, spd: -2 }),
@@ -154,22 +200,26 @@ export const SKILLS: Mod[] = [
   m('cleave', 'Cleave', '+', 21, '80% splash', { splash: 0.8 }),
   m('wind', 'Second Wind', '+', 24, 'Each battle: heal 50% once below 25%', {}, ['secondWind']),
   m('evade', 'Evasion', '+', 24, 'Evade +2 (every 5th blow)', { evade: 2 }),
-  m('frost', 'Frost Nova', '+', 24, 'Spell (9 MP): 1x MAG to all, slows them', {}, ['sp:frost']),
+  m('frost', 'Frost Nova', '+', 24, 'Spell (9 MP): 1x MAG + Chill 2 to all, slows them', {}, ['sp:frost']),
   m('drain', 'Drain Life', '+', 24, 'Spell (7 MP): 1.6x MAG, heals you', {}, ['sp:drain']),
   m('ambush', 'Ambush', '+', 27, 'Always act first, +3 SPD', { spd: 3 }, ['firstStrike']),
   m('flurry', 'Flurry', '+', 27, 'Double +3 (every 4th attack twice)', { double: 3 }),
   m('assassin', 'Assassinate', '+', 27, 'Kill foes below 25%', { execute: 0.25 }),
-  m('bolt', 'Lightning Bolt', '+', 27, 'Spell (8 MP): 2.6x MAG to one foe', {}, ['sp:bolt']),
+  m('bolt', 'Lightning Bolt', '+', 27, 'Spell (8 MP): 2.6x MAG + Shock 3 to one foe', {}, ['sp:bolt']),
   m('berserk', 'Berserk', '+', 30, '+150% ATK below 50% HP', { rage: 1.5 }),
   m('laststand', 'Last Stand', '+', 30, 'Each battle: survive a lethal hit at 1 HP', {}, ['lastStand']),
   m('vamp', 'Vampirism', '+', 30, '45% lifesteal', { lifesteal: 0.45 }),
   m('shield', 'Arcane Shield', '+', 30, 'Spell (6 MP): battle start, absorb 4x MAG', {}, ['sp:shield']),
   m('giant', "Giant's Strength", '+', 33, '+20 ATK', { atk: 20 }),
-  m('fireball', 'Fireball', '+', 36, 'Spell (12 MP): 1.6x MAG to all', {}, ['sp:fireball']),
+  m('fireball', 'Fireball', '+', 36, 'Spell (12 MP): 1.6x MAG + Burn 3 to all', {}, ['sp:fireball']),
   m('trance', 'Battle Trance', '+', 36, '+10 SPD, crit +2', { spd: 10, crit: 2 }),
   m('ward', 'Holy Ward', '+', 36, 'Each battle: block first 3 hits, +8 DEF', { def: 8 }, ['ward']),
   m('phoenix', 'Phoenix Soul', '+', 36, 'Revive once at 50% HP', { revives: 1 }),
 ];
+
+ITEMS.push(...NEW_ITEMS);
+SKILLS.push(...NEW_SKILLS);
+Object.assign(SPELLS, NEW_SPELLS);
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored';
 export const ABILITY_DESC: Record<Ability, string> = {

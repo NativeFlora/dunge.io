@@ -1,3 +1,6 @@
+import { NEW_SHAPES, NEW_SYMS } from './shapes';
+import { CHIBI_CLASS, CHIBI_MON, CHIBI_BOSS } from './chibi';
+import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
 
@@ -770,6 +773,10 @@ function drawMask(ctx: CanvasRenderingContext2D, rows: string[], ox: number, oy:
   }
 }
 
+Object.assign(S, NEW_SHAPES);
+Object.assign(SYM, NEW_SYMS);
+Object.assign(ITEM_ART, NEW_ITEM_ART);
+Object.assign(SKILL_ART, NEW_SKILL_ART);
 const cache = new Map<string, string>();
 const canvas = () => { const c = document.createElement('canvas'); c.width = 16; c.height = 16; return c; };
 
@@ -1203,29 +1210,34 @@ function drawFlat(ctx: CanvasRenderingContext2D, rows: string[], ox: number, oy:
   const H = rows.length, W = rows[0].length;
   const at = (x: number, y: number) => (y >= 0 && y < H && x >= 0 && x < W ? rows[y][x] : '.');
   const px = (x: number, y: number, c: string) => { ctx.fillStyle = c; ctx.fillRect(ox + x, oy + y, 1, 1); };
+  const INK = '#2a1530';
   for (let y = -1; y <= H + 1; y++) for (let x = -1; x <= W; x++) {
     if (at(x, y) !== '.' || at(x, y - 1) !== '.') continue;
-    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) !== '.' || at(x + dx, y + dy - 1) !== '.')) px(x, y, OUTLINE);
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) !== '.' || at(x + dx, y + dy - 1) !== '.')) px(x, y, INK);
   }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = color(at(x, y)); if (c && at(x, y + 1) === '.') px(x, y + 1, shade(c, -0.5)); }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = color(at(x, y)); if (c) px(x, y, c); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = color(at(x, y)); if (c && at(x, y + 1) === '.') px(x, y + 1, shade(c, -0.45)); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const ch = at(x, y), c = color(ch); if (!c) continue;
+    const soft = 'eik'.includes(ch);
+    px(x, y, !soft && at(x, y - 1) === '.' ? shade(c, 0.25) : c);
+  }
 }
 
 export function classSprite(id: string, color: string): string {
   const k = 'c:' + id;
   if (cache.has(k)) return cache.get(k)!;
-  const pal: Record<string, string> = { h: color, b: shade(color, -0.35), f: SKIN, e: '#141a2a', p: '#d8dee8', w: '#8a6040', g: '#fff3a0' };
-  const url = charCanvas(grid(CLASS_PIX[id] ?? CLASS_PIX.rogue, 12), ch => pal[ch]);
+  const pal: Record<string, string> = { h: color, b: shade(color, -0.3), f: '#ffd9c0', e: '#2a1a2e', i: '#ffffff', k: '#ff9ab0', p: '#e8eef8', w: '#b07a4a', g: '#fff27a' };
+  const url = charCanvas(grid(CHIBI_CLASS[id] ?? CHIBI_CLASS.rogue, 12), ch => pal[ch]);
   cache.set(k, url); return url;
 }
 
 export function monsterSprite(name: string): string {
   const k = 'm:' + name;
   if (cache.has(k)) return cache.get(k)!;
-  const boss = BOSS_PIX[name];
-  const [mask, body, acc] = boss ?? MON_PIX[name] ?? MON_PIX.kobold;
+  const boss = CHIBI_BOSS[name];
+  const [mask, body, acc] = boss ?? CHIBI_MON[name] ?? CHIBI_MON.kobold;
   const w = boss ? 12 : 10;
-  const pal: Record<string, string> = { a: body, c: acc ?? shade(body, -0.3), e: '#ffe066' };
+  const pal: Record<string, string> = { a: body, c: acc ?? shade(body, -0.3), e: '#2a1a2e', i: '#ffffff', k: '#ff9ab0' };
   const url = charCanvas(grid(mask, w), ch => pal[ch], boss ? 16 : 14);
   cache.set(k, url); return url;
 }

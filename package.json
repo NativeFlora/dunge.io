@@ -1,0 +1,17 @@
+{
+  "name": "dunge.io",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p .",
+    "balance": "esbuild scripts/balance.ts --bundle --platform=node --outfile=/tmp/bal.js --log-level=warning && node /tmp/bal.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,12 +1,14 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_ART, HERO_NAMES, ITEMS, SKILL_ICON, SCORE, Mod, every, purse, skipBonus } from './data';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_ART, HERO_NAMES, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
 import {
-  newRun, buy, sell, fight, choose, lootFor, liveScore, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
+  newRun, buy, sell, fight, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
+import { itemSprite, skillSprite, coinSprite, starSprite, heroSprite } from './sprites';
 
 const W = 80, H = 26;
 const screen = document.getElementById('screen') as HTMLPreElement;
+const ui = document.getElementById('ui') as HTMLDivElement;
 const DATE = new URLSearchParams(location.search).get('date') ?? utcDate();
 
 // ---------- grid ----------
@@ -131,7 +133,6 @@ type Mode = 'title' | 'shop' | 'battle' | 'choice' | 'victory' | 'end';
 let mode: Mode = 'title';
 let run: Run = newRun(DATE);
 let name = store.name;
-let nameFresh = true;
 let infinite = false;
 let hover = '';
 let cursor = 0;
@@ -139,165 +140,153 @@ let speed = 1, skip = false, token = 0;
 let lastAt = 0;
 let lastFinal = finalScore(run);
 let watching: Entry | null = null;
-let view = { run, name };        // who the battle screen is showing (you, or a replayed top run)
+let view = { run, name };
 const shopMods = () => [...run.day.shop.items, ...run.day.shop.skills];
 const isItem = (m: Mod) => ITEMS.includes(m);
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const nth = (rating: number) => { const n = every(rating); return n ? `every ${n}${n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}` : '-'; };
+const nth = (rating: number) => { const n = every(rating); return n ? `every ${n}${n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}` : '—'; };
+const h = (s: unknown) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
+const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
 
 function render() {
-  clear(); hits = [];
-  ({ title: drawTitle, shop: drawShop, battle: () => {}, choice: drawChoice, victory: drawVictory, end: drawEnd } as Record<Mode, () => void>)[mode]();
-  flush();
+  const pre = mode === 'battle';
+  screen.style.display = pre ? '' : 'none';
+  ui.style.display = pre ? 'none' : '';
+  if (pre) return;
+  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, choice: htmlChoice, victory: htmlVictory, end: htmlEnd } as Record<string, () => string>)[mode]();
+  ui.dataset.mode = mode;
+  if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
+  if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
 }
+
+function statGrid(s: ReturnType<typeof heroStats>['stats']) {
+  const cells: [string, string, string][] = [
+    ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
+    ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', nth(s.crit), ''], ['EVADE', nth(s.evade), ''],
+  ];
+  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+}
+function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
+  return [
+    s.double && `double ${nth(s.double)}`, s.mpRegen && `+${s.mpRegen} MP/turn`, s.lifesteal && `lifesteal ${pct(s.lifesteal)}`,
+    s.thorns && `thorns ${pct(s.thorns)}`, s.regen && `+${s.regen} HP/turn`, s.splash && `splash ${pct(s.splash)}`,
+    s.opener && `volley ${s.opener}`, s.execute && `execute <${pct(s.execute)}`, s.rage && `rage +${pct(s.rage)}`,
+    s.critMult > 2 && `crit x${s.critMult}`,
+    s.potions - r.potionsUsed > 0 && `${s.potions - r.potionsUsed} potion${s.potions - r.potionsUsed > 1 ? 's' : ''}`,
+    s.revives - r.revivesUsed > 0 && `${s.revives - r.revivesUsed} revive`, `rest ${pct(s.restHeal)}`,
+  ].filter(Boolean).map(t => `<span class="chip">${t}</span>`).join('');
+}
+const meter = (label: string, v: number, max: number, cls: string) =>
+  `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
 
 // ---------- title ----------
-const LOGO = [
-  '     _                                  _',
-  '  __| |_   _ _ __   __ _  ___     (_) ___',
-  ' / _` | | | | \'_ \\ / _` |/ _ \\    | |/ _ \\',
-  '| (_| | |_| | | | | (_| |  __/  _ | | (_) |',
-  ' \\__,_|\\__,_|_| |_|\\__, |\\___| (_)|_|\\___/',
-  '                   |___/',
-];
-function statLines(s: ReturnType<typeof heroStats>['stats']) {
-  return [
-    ['HP', `${s.maxHp}`], ['MP', `${s.maxMp}`], ['ATK', `${s.atk}`], ['DEF', `${s.def}`], ['MAG', `${s.mag}`],
-    ['RES', `${s.res}`], ['SPD', `${s.spd}`], ['CRIT', nth(s.crit)], ['EVADE', nth(s.evade)],
-  ];
-}
-function drawTitle() {
-  LOGO.forEach((l, i) => put(18, i, l, 'y'));
-  center(7, `daily dungeon  ${DATE}  -  ${DAILY_ROOMS} rooms, then infinite`, 'd');
-  put(6, 9, 'Name your hero:', 'w');
-  put(22, 9, (name + (Date.now() % 1000 < 500 ? '_' : ' ')).padEnd(17), nameFresh ? 'inputsel' : 'input');
-  hits.push({ x: 22, y: 9, w: 17, h: 1, id: 'name', act: () => {} });
-  put(41, 9, '(type to rename)', 'd');
-
-  box(4, 11, 34, 11, 'wall', "TODAY'S HERO");
-  sprite(7, 18, HERO, 'y');
-  statLines(run.day.base).forEach(([k, v], i) => put(17, 12 + i, `${k.padEnd(6)}${v.padStart(10)}`, 'w'));
-
-  const boss = run.day.boss;
-  box(42, 11, 34, 11, 'wall', 'ROOM 5 BOSS');
-  sprite(45, 18, mirror(boss.art), 'boss');
-  put(58, 13, run.day.bossName.split(' ')[0], 'boss');
-  put(58, 14, run.day.bossName.split(' ').slice(1).join(' '), 'boss');
-  put(58, 15, `the ${boss.name}`, 'm');
-  boss.abil.forEach((a, i) => put(58, 17 + i, `- ${ABILITY_DESC[a]}`, 'p'));
-
-  center(22, `Purse: ${run.gold} gold, ${run.xp} xp. Unspent gold and xp score points.`, 'd');
-  const label = 'ENTER THE DUNGEON';
-  button(Math.floor((W - label.length - 4) / 2), 24, label, 'start', startRun, true);
+function htmlTitle() {
+  const d = run.day, boss = d.boss;
   const ranked = !store.board().some(e => e.ranked);
-  put(0, 25, ranked ? 'ranked run available' : 'ranked run used today: this is practice', ranked ? 'g' : 'd');
   const top = boardEntries()[0];
-  if (top) put(W - 30, 25, `today's best: ${top.score}`.padStart(30), 'y');
+  return `
+  <section class="hero-band">
+    <h1>Today's dive</h1>
+    <p class="lede">${DAILY_ROOMS} rooms. One boss. Same dungeon for everyone. Unspent gold and xp count toward your score.</p>
+  </section>
+  <section class="cols">
+    <div class="card">
+      <h2>Your hero</h2>
+      <div class="hero-row">${img(heroSprite(), 'px big')}
+        <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      </div>
+      ${statGrid(d.base)}
+    </div>
+    <div class="card boss">
+      <h2>Room ${DAILY_ROOMS} boss</h2>
+      <div class="boss-row"><pre class="ascii">${h(mirror(boss.art).join('\n'))}</pre>
+        <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
+        <ul class="abil">${boss.abil.map(a => `<li>${h(ABILITY_DESC[a])}</li>`).join('')}</ul></div>
+      </div>
+    </div>
+  </section>
+  <section class="cta">
+    <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
+    <button class="primary" data-act="start">Enter the dungeon</button>
+    <div class="mute small">${ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top ? ` Today's best: <b>${top.score.toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
+  </section>`;
 }
 function startRun() {
-  nameFresh = true;
-  name = name.trim() || store.name; store.name = name;
+  const n = document.getElementById('name') as HTMLInputElement | null;
+  if (n) name = n.value;
+  name = name.trim().slice(0, 16) || store.name; store.name = name;
   run = newRun(DATE); view = { run, name }; infinite = false; cursor = 0; hover = '';
   mode = 'shop'; render();
 }
 
 // ---------- shop ----------
-const BX = 5, BW = 5, GAP = 2;
-const iconOf = (m: Mod) => (isItem(m) ? m.glyph : SKILL_ICON[m.id]);
-const iconClass = (m: Mod) => {
-  if (!isItem(m)) return 'x';
-  if (')}/'.includes(m.glyph)) return 'y';
-  if ('[]'.includes(m.glyph)) return 'c';
-  if ('!,:'.includes(m.glyph)) return 'g';
-  return 'p';
-};
 function owned(m: Mod) { return (isItem(m) ? run.owned.items : run.owned.skills).includes(m.id); }
 function boughtNow(m: Mod) { const st = run.stages[run.room]; return (isItem(m) ? st.items : st.skills).includes(m.id); }
 const price = (m: Mod) => run.day.price[m.id];
 function afford(m: Mod) { return (isItem(m) ? run.gold : run.xp) >= price(m); }
 function toggleMod(m: Mod) { if (owned(m)) sell(run, m.id); else buy(run, m.id); render(); }
-function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
-  return [
-    s.double && `double ${nth(s.double)}`, s.mpRegen && `mp regen ${s.mpRegen}`, s.lifesteal && `steal ${pct(s.lifesteal)}`,
-    s.thorns && `thorns ${pct(s.thorns)}`, s.regen && `regen ${s.regen}`, s.splash && `splash ${pct(s.splash)}`,
-    s.opener && `volley ${s.opener}`, s.execute && `execute ${pct(s.execute)}`, s.rage && `rage ${pct(s.rage)}`,
-    s.critMult > 2 && `crit x${s.critMult}`,
-    s.potions - r.potionsUsed > 0 && `potions ${s.potions - r.potionsUsed}`,
-    s.revives - r.revivesUsed > 0 && `revives ${s.revives - r.revivesUsed}`, `rest ${pct(s.restHeal)}`,
-  ].filter(Boolean).join('  ');
-}
 
-function drawShop() {
+function tile(m: Mod, i: number) {
+  const own = owned(m), ok = afford(m);
+  const cls = ['tile', own ? 'own' : ok ? '' : 'poor', cursor === i ? 'cursor' : ''].join(' ');
+  return `<button class="${cls}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}">${img(spriteOf(m))}
+    <span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓' : price(m)}</span></button>`;
+}
+function htmlShop() {
   const next = run.room + 1;
   const { stats: s } = heroStats(run.day, run.owned);
-  put(0, 0, 'dunge.io', 'y'); put(9, 0, DATE, 'd');
-  const tag = next > DAILY_ROOMS ? `NEXT: ROOM ${next}  (INFINITE)` : `NEXT: ROOM ${next} / ${DAILY_ROOMS}`;
-  put(W - tag.length, 0, tag, next % DAILY_ROOMS === 0 ? 'boss' : 'y');
-  put(0, 1, `${name}`, 'w');
-  put(18, 1, `HP ${hpOf(run)}/${s.maxHp} ${bar(hpOf(run), s.maxHp, 10)}`, hpOf(run) < s.maxHp * 0.3 ? 'r' : 'g');
-  put(42, 1, `MP ${mpOf(run)}/${s.maxMp} ${bar(mpOf(run), Math.max(1, s.maxMp), 6)}`, 'c');
-  const sc = `Score ${finalScore(run).total}`;
-  put(W - sc.length, 1, sc, 'y');
-
-  const row = (mods: Mod[], y: number, label: string, purseTxt: string, cls: string, off: number) => {
-    put(1, y, label, 'b'); put(1 + label.length + 2, y, purseTxt, cls);
-    mods.forEach((m, i) => {
-      const x = BX + i * (BW + GAP), id = m.id, by = y + 1;
-      const isHover = hover === id || (hover === '' && cursor === off + i);
-      const own = owned(m);
-      box(x, by, BW, 3, isHover ? 'y' : own ? 'g' : afford(m) ? 'wall' : 'd');
-      const ic = iconOf(m);
-      put(x + 1, by + 1, ic.length === 1 ? ` ${ic} ` : ic.padEnd(3), own ? 'sel' : afford(m) ? iconClass(m) : 'd');
-      put(x, by + 3, (own ? ' got' : `${price(m)}${isItem(m) ? 'g' : 'xp'}`.padStart(5)), own ? 'g' : afford(m) ? cls : 'd');
-      hits.push({ x, y: by, w: BW, h: 4, id, act: () => { cursor = off + i; toggleMod(m); } });
-    });
-  };
-  row(run.day.shop.items, 3, 'ITEMS', `gold ${run.gold}`, 'y', 0);
-  row(run.day.shop.skills, 9, 'SKILLS', `xp ${run.xp}`, 'c', 10);
-
-  const mods = shopMods();
-  const sel = mods.find(m => m.id === hover) ?? mods[cursor];
-  box(0, 15, W, 5, 'wall', isItem(sel) ? 'ITEM' : 'SKILL');
-  put(2, 16, `${iconOf(sel)}  ${sel.name}`, iconClass(sel) === 'x' ? 'c' : iconClass(sel));
-  const pc = price(sel), dv = Math.round((pc / sel.cost - 1) * 100);
-  put(36, 16, `${pc} ${isItem(sel) ? 'gold' : 'xp'}`, isItem(sel) ? 'y' : 'c');
-  put(46, 16, dv === 0 ? 'standard price' : `${dv > 0 ? '+' : ''}${dv}% today (usually ${sel.cost})`, dv > 0 ? 'r' : dv < 0 ? 'g' : 'd');
-  put(2, 17, sel.desc, 'w');
-  const worth = isItem(sel) ? pc * SCORE.gold : pc * SCORE.xp;
-  const status = owned(sel)
-    ? boughtNow(sel) ? 'Owned. Click again to sell back.' : 'Owned.'
-    : afford(sel) ? `Click to buy. Costs ${worth} points if you'd kept it.` : `Not enough ${isItem(sel) ? 'gold' : 'xp'}.`;
-  put(2, 18, status, owned(sel) ? 'g' : afford(sel) ? 'd' : 'r');
-
-  put(0, 21, statLines(s).map(([k, v]) => `${k} ${v}`).join('  ').slice(0, W), 'w');
-  put(0, 22, extras(s, run).slice(0, W), 'd');
   const nf = roomFoes(run.day, next);
-  put(0, 23, `Next: ${nf.map(f => f.name).join(', ')}`.slice(0, 44), 'm');
-  const label = next % DAILY_ROOMS === 0 ? `FIGHT ${run.day.bossName.toUpperCase()}` : `FIGHT ROOM ${next}`;
-  button(W - label.length - 4, 24, label, 'fight', () => playRoom(), true);
-  put(0, 25, '[arrows] browse  [enter] buy/sell  [f] fight', 'd');
+  const boss = next % DAILY_ROOMS === 0;
+  return `
+  <section class="bar-top">
+    <div class="who">${img(heroSprite(), 'px sm')}<b>${h(name)}</b></div>
+    ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
+    <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
+  </section>
+  <section class="card">
+    <div class="row-head"><h2>Items</h2><div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold</div></div>
+    <div class="tiles">${run.day.shop.items.map((m, i) => tile(m, i)).join('')}</div>
+    <div class="row-head"><h2>Skills</h2><div class="purse">${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
+    <div class="tiles">${run.day.shop.skills.map((m, i) => tile(m, i + 10)).join('')}</div>
+    <div id="detail" class="detail"></div>
+  </section>
+  <section class="cols">
+    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips">${extras(s, run)}</div></div>
+    <div class="card next ${boss ? 'boss' : ''}">
+      <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
+      <ul class="foes">${nf.map(f => `<li><b>${h(f.boss ? f.name : f.name)}</b><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>
+      <button class="primary" data-act="fight">${boss ? `Fight ${h(run.day.bossName)}` : `Fight room ${next}`}</button>
+    </div>
+  </section>`;
+}
+function showDetail(id: string) {
+  const el = document.getElementById('detail'); if (!el) return;
+  const m = shopMods().find(x => x.id === id); if (!m) return;
+  const pc = price(m), dv = Math.round((pc / m.cost - 1) * 100), item = isItem(m);
+  const worth = pc * (item ? SCORE.gold : SCORE.xp);
+  const status = owned(m) ? (boughtNow(m) ? 'Owned. Click again to sell it back.' : 'Owned.')
+    : afford(m) ? `Click to buy. Keeping the ${item ? 'gold' : 'xp'} instead is worth ${worth.toLocaleString()} points.` : `Not enough ${item ? 'gold' : 'xp'}.`;
+  el.innerHTML = `${img(spriteOf(m), 'px big')}<div><div class="d-name">${h(m.name)} <span class="tag">${item ? 'item' : 'skill'}</span></div>
+    <div class="d-desc">${h(m.desc)}</div><div class="mute small">${h(status)}</div></div>
+    <div class="d-price"><b class="${item ? 'g' : 'x'}">${pc} ${item ? 'gold' : 'xp'}</b>
+    <span class="${dv > 0 ? 'up' : dv < 0 ? 'down' : 'mute'}">${dv === 0 ? 'standard price' : `${dv > 0 ? '+' : ''}${dv}% today`}</span></div>`;
 }
 
 // ---------- reward choice ----------
 const CHOICES: Choice[] = ['loot', 'purse', 'skip'];
-function drawChoice() {
-  const n = run.room;
-  center(1, `Room ${n} cleared!  Choose your reward:`, 'g');
-  const loot = lootFor(run), p = purse(n);
-  const cards: [Choice, string, string[], string][] = [
-    ['loot', 'LOOT', [`${loot.glyph}  ${loot.name}`, loot.desc, '', `(worth ${loot.cost} gold)`], 'y'],
-    ['purse', 'PURSE', [`+${p.gold} gold`, `+${p.xp} xp`, '', `${p.gold * SCORE.gold + p.xp * SCORE.xp} pts if unspent`], 'c'],
-    ['skip', 'SKIP', [`+${skipBonus(n)} score`, 'Take nothing,', 'bank the points.', ''], 'p'],
-  ];
-  cards.forEach(([id, title, lines, cls], i) => {
-    const x = 1 + i * 26, y = 4, isHot = hover === id || (hover === '' && cursor === i);
-    box(x, y, 25, 10, isHot ? 'y' : 'wall', `${i + 1}. ${title}`);
-    lines.forEach((l, k) => put(x + 2, y + 2 + k, l.slice(0, 21), k === 0 ? cls : 'w'));
-    hits.push({ x, y, w: 25, h: 10, id, act: () => pick(id) });
-  });
-  const { stats: s } = heroStats(run.day, run.owned);
-  put(0, 16, `HP ${hpOf(run)}/${s.maxHp}   MP ${mpOf(run)}/${s.maxMp}   gold ${run.gold}   xp ${run.xp}   score ${finalScore(run).total}`, 'w');
-  put(0, 25, '[1-3] or click to choose', 'd');
+function htmlChoice() {
+  const n = run.room, loot = lootFor(run), p = purse(n);
+  const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string) =>
+    `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
+  return `
+  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. The shop opens after.</p></section>
+  <section class="choices">
+    ${card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`)}
+    ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
+    ${card('skip', 2, img(starSprite(), 'px big'), `+${skipBonus(n).toLocaleString()} score`, 'Take nothing and bank the points.', 'best for lean builds')}
+  </section>
+  <p class="mute small center">HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
 }
 function pick(c: Choice) {
   choose(run, c);
@@ -407,7 +396,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
 async function playRoom() {
   if (mode !== 'shop') return;
   const my = ++token;
-  mode = 'battle'; hover = ''; view = { run, name };
+  mode = 'battle'; hover = ''; view = { run, name }; render(); window.scrollTo(0, 0);
   const { events, foes } = fight(run);
   if (!(await animate(my, events, foes))) return;
   if (run.dead) finish();
@@ -424,7 +413,7 @@ function interlude(lines: [string, string][], footer = '[space] skip   [esc] sto
 }
 async function watch(e: Entry) {
   const my = ++token;
-  watching = e; mode = 'battle';
+  watching = e; mode = 'battle'; render(); window.scrollTo(0, 0);
   const r = newRun(DATE);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
@@ -455,19 +444,15 @@ async function watch(e: Entry) {
 function stopWatching() { token++; watching = null; view = { run, name }; mode = 'end'; render(); }
 
 // ---------- victory / end ----------
-const TROPHY = ['  ___________', " '._==_==_=_.'", ' .-\\:      /-.', '| (|:.     |) |', " '-|:.     |-'", '   \\::.    /', "    '::. .'", '      ) (', "    _.' '._", '   `"""""""`'];
-function drawVictory() {
-  sprite(4, 12, TROPHY, 'y');
-  put(26, 2, `${run.day.bossName} is slain!`, 'boss');
-  put(26, 4, `${name} conquered today's dungeon.`, 'w');
-  put(26, 6, `Score so far: ${finalScore(run).total}`, 'y');
-  put(26, 8, 'Finish now to bank your score, or push on into', 'd');
-  put(26, 9, 'infinite mode: rooms keep getting harder and the', 'd');
-  put(26, 10, 'shop stays open. Death ends the run, but rooms', 'd');
-  put(26, 11, 'cleared still count (leftover HP does not).', 'd');
-  const w = button(26, 14, 'CONTINUE: INFINITE MODE', 'inf', () => { infinite = true; mode = 'shop'; cursor = 0; render(); }, true);
-  button(26 + w + 2, 14, 'FINISH RUN', 'fin', finish);
-  put(26, 16, '[c] continue   [f] finish', 'd');
+function htmlVictory() {
+  return `
+  <section class="hero-band win"><h1>${h(run.day.bossName)} is slain</h1>
+  <p class="lede">${h(name)} conquered today's dungeon. Score so far: <b>${finalScore(run).total.toLocaleString()}</b></p></section>
+  <section class="card center">
+    <p>Finish now to bank your score, or push on into infinite mode. Rooms keep getting harder and the shop stays open.
+    Death ends the run, but cleared rooms still count. Leftover HP only counts if you survive.</p>
+    <div class="btns"><button class="primary" data-act="inf">Continue: infinite mode</button><button data-act="fin">Finish run</button></div>
+  </section>`;
 }
 
 function finish() {
@@ -480,116 +465,98 @@ function finish() {
   mode = 'end'; render();
 }
 
-const fit = (s: string, n: number) => { s = s.slice(0, n); const l = Math.floor((n - s.length) / 2); return ' '.repeat(l) + s + ' '.repeat(n - s.length - l); };
-function drawEnd() {
-  if (run.dead) {
-    const art = [
-      '           __________', '          /          \\', '         /    REST    \\', '        /      IN      \\', '       /     PEACE      \\',
-      `      |${fit(name, 18)}|`, `      |${fit('slain by', 18)}|`, `      |${fit(run.killer, 18)}|`, `      |${fit('in room ' + (run.room + 1), 18)}|`,
-      '     *|     *  *  *      | *', '_____)/\\\\_//(\\/(/\\)/\\//\\/|_)____',
-    ];
-    art.forEach((l, i) => put(0, 1 + i, l, i < 9 ? 'w' : 'g'));
-  } else {
-    sprite(8, 10, TROPHY, 'y');
-    put(2, 11, `${name} retired victorious`.slice(0, 32), 'w');
-  }
-  // score breakdown
+function htmlEnd() {
   const p = run.pts, f = lastFinal;
   const rows: [string, number][] = [
     ['Rooms', p.rooms], ['Bosses', p.boss], ['Kills', p.kills], ['Damage', p.damage], ['Pace', p.pace],
-    ['Vitality', p.vitality], ['Skips', p.skips], ['Gold left', f.gold], ['XP left', f.xp],
-    ['HP left', f.hp], ['MP left', f.mp],
+    ['Vitality', p.vitality], ['Skipped rewards', p.skips], ['Gold left', f.gold], ['XP left', f.xp], ['HP left', f.hp], ['MP left', f.mp],
   ];
-  put(0, 13, 'SCORE', 'b');
-  rows.forEach(([k, v], i) => { const c = i % 2 ? 18 : 0; put(c, 14 + Math.floor(i / 2), `${k.padEnd(10).slice(0, 10)} ${String(v).padStart(6)}`, v ? 'w' : 'd'); });
-  put(0, 20, `TOTAL ${f.total}`, 'y');
-
   const board = boardEntries();
-  put(40, 1, sharedState === 'ok' ? "TODAY'S BOARD" : "TODAY'S RUNS (this browser)", 'b');
-  if (sharedState === 'loading') put(56, 1, 'loading...', 'd');
-  board.slice(0, 14).forEach((e, i) =>
-    put(40, 3 + i, `${String(i + 1).padStart(2)}. ${e.name.slice(0, 12).padEnd(12)} ${String(e.score).padStart(7)} R${String(e.rooms).padEnd(3)}${e.dead ? '' : '*'}${e.ranked === false ? 'p' : ''}`,
-      e.at === lastAt ? 'y' : 'w'));
-  put(40, 18, '* survived   p = practice', 'd');
-
-  let x = 0;
-  x += button(x, 23, 'NEW RUN', 'again', () => { mode = 'title'; render(); }) + 2;
-  x += button(x, 23, 'COPY RESULT', 'copy', copyShare) + 2;
   const top = board[0];
-  if (top) button(x, 23, `WATCH TOP RUN (${top.name.slice(0, 10)})`, 'watch', () => watch(top), true);
-  put(0, 25, '[n] new run  [s] copy  [w] watch top run', 'd');
+  const build = [...run.owned.items, ...run.owned.skills].map(id => modById(id));
+  return `
+  <section class="hero-band ${run.dead ? 'lose' : 'win'}">
+    <h1>${run.dead ? `Slain by ${h(run.killer)}` : `${h(name)} retired victorious`}</h1>
+    <p class="lede">${run.dead ? `Fell in room ${run.room + 1}.` : `Cleared ${run.room} rooms.`} Final score <b>${f.total.toLocaleString()}</b></p>
+  </section>
+  <section class="cols">
+    <div class="card"><h2>Score</h2>
+      <table class="score-table">${rows.map(([k, v]) => `<tr class="${v ? '' : 'zero'}"><td>${k}</td><td>${v.toLocaleString()}</td></tr>`).join('')}
+      <tr class="total"><td>Total</td><td>${f.total.toLocaleString()}</td></tr></table>
+      <h3>Build</h3><div class="build">${build.length ? build.map(m => `<span title="${h(m.name)}">${img(spriteOf(m))}</span>`).join('') : '<span class="mute">bare hands</span>'}</div>
+    </div>
+    <div class="card"><h2>${sharedState === 'ok' ? "Today's board" : "Today's runs (this browser)"}${sharedState === 'loading' ? ' <span class="mute small">loading…</span>' : ''}</h2>
+      <ol class="board">${board.slice(0, 12).map(e => `<li class="${e.at === lastAt ? 'me' : ''}"><span>${h(e.name)}</span><span class="mute">${e.dead ? `room ${e.rooms + 1}` : `${e.rooms} rooms ✓`}${e.ranked === false ? ' · practice' : ''}</span><b>${e.score.toLocaleString()}</b></li>`).join('')}</ol>
+      ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
+    </div>
+  </section>
+  <section class="btns center"><button data-act="new">New run</button><button data-act="copy">Copy result</button><span id="copied" class="mute small"></span></section>`;
 }
 function shareText() {
   const path = Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
-    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? 'B' : (run.choices[i] ?? '#')[0].toUpperCase() : i === run.room && run.dead ? 'x' : '.').join('');
-  return `dunge.io ${DATE}\n${lastFinal.total} pts | ${run.room} rooms${run.room >= DAILY_ROOMS ? ' | boss slain' : ''}\n@${path}`;
+    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : run.choices[i] === 'loot' ? '🗡️' : run.choices[i] === 'purse' ? '🪙' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
+  return `dunge.io ${DATE}\n${lastFinal.total.toLocaleString()} pts · ${run.room} rooms\n${path}`;
 }
 function copyShare() {
-  const done = (ok: boolean) => {
-    put(0, 21, ok ? 'Copied to clipboard.'.padEnd(38) : 'Clipboard blocked:'.padEnd(38), 'g');
-    if (!ok) shareText().split('\n').forEach((l, i) => put(18, 20 + i, l.slice(0, 22), 'w'));
-    flush();
-  };
+  const out = document.getElementById('copied');
+  const done = (ok: boolean) => { if (out) out.textContent = ok ? 'Copied.' : shareText(); };
   try { navigator.clipboard.writeText(shareText()).then(() => done(true), () => done(false)); } catch { done(false); }
 }
 
 // ---------- input ----------
+function act(a: string) {
+  const [k, v] = a.split(':');
+  if (k === 'start') startRun();
+  else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }
+  else if (k === 'fight') playRoom();
+  else if (k === 'choose') pick(v as Choice);
+  else if (k === 'inf') { infinite = true; mode = 'shop'; cursor = 0; render(); }
+  else if (k === 'fin') finish();
+  else if (k === 'new') { mode = 'title'; render(); }
+  else if (k === 'copy') copyShare();
+  else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
+}
+ui.addEventListener('click', e => {
+  const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+  if (t) act(t.dataset.act!);
+});
+ui.addEventListener('mouseover', e => {
+  const t = (e.target as HTMLElement).closest('[data-hover]') as HTMLElement | null;
+  if (t && mode === 'shop' && t.dataset.hover !== hover) { hover = t.dataset.hover!; showDetail(hover); }
+});
+ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') name = (e.target as HTMLInputElement).value; });
+
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
-  if (mode === 'title') {
-    if (k === 'Enter') startRun();
-    else if (k === 'Backspace') { name = nameFresh ? '' : name.slice(0, -1); nameFresh = false; }
-    else if (k.length === 1 && /[\w .'-]/.test(k)) { if (nameFresh) name = ''; nameFresh = false; if (name.length < 16) name += k; }
-    else return;
-    e.preventDefault(); render();
-  } else if (mode === 'shop') {
+  const tag = (e.target as HTMLElement).tagName;
+  if (mode === 'title') { if (k === 'Enter' && tag !== 'BUTTON') startRun(); return; }
+  if (tag === 'INPUT' || (tag === 'BUTTON' && (k === 'Enter' || k === ' '))) return; // let the focused button click itself
+  if (mode === 'shop') {
     const n = shopMods().length;
     if (k === 'ArrowRight') cursor = (cursor + 1) % n;
     else if (k === 'ArrowLeft') cursor = (cursor + n - 1) % n;
     else if (k === 'ArrowDown' || k === 'ArrowUp') cursor = (cursor + 10) % n;
-    else if (k === 'Enter' || k === ' ') toggleMod(shopMods()[cursor]);
+    else if (k === 'Enter' || k === ' ') { toggleMod(shopMods()[cursor]); e.preventDefault(); return; }
     else if (k === 'f') { playRoom(); return; }
     else return;
     e.preventDefault(); hover = ''; render();
   } else if (mode === 'choice') {
     if (k >= '1' && k <= '3') pick(CHOICES[+k - 1]);
-    else if (k === 'ArrowRight') { cursor = (cursor + 1) % 3; hover = ''; render(); }
-    else if (k === 'ArrowLeft') { cursor = (cursor + 2) % 3; hover = ''; render(); }
+    else if (k === 'ArrowRight') { cursor = (cursor + 1) % 3; render(); }
+    else if (k === 'ArrowLeft') { cursor = (cursor + 2) % 3; render(); }
     else if (k === 'Enter') pick(CHOICES[cursor]);
   } else if (mode === 'battle') {
     if (k >= '1' && k <= '4') speed = [1, 2, 4, 8][+k - 1];
     if (k === ' ') { skip = true; e.preventDefault(); }
     if (k === 'Escape' && watching) stopWatching();
   } else if (mode === 'victory') {
-    if (k === 'c') { infinite = true; mode = 'shop'; cursor = 0; render(); }
+    if (k === 'c') act('inf');
     if (k === 'f') finish();
-  } else if (mode === 'end') {
-    if (k === 'n') { mode = 'title'; render(); }
-    if (k === 's') copyShare();
-    if (k === 'w') { const top = boardEntries()[0]; if (top) watch(top); }
   }
 });
-const cellOf = (e: MouseEvent) => {
-  const r = screen.getBoundingClientRect();
-  return [Math.floor(((e.clientX - r.left) / r.width) * W), Math.floor(((e.clientY - r.top) / r.height) * H)];
-};
-screen.addEventListener('mousemove', e => {
-  if (mode === 'battle') return;
-  const [x, y] = cellOf(e);
-  const id = hitAt(x, y)?.id ?? '';
-  screen.style.cursor = id && id !== 'name' ? 'pointer' : 'default';
-  if (id !== hover) {
-    if (mode === 'shop' && !id && shopMods().some(m => m.id === hover)) return;
-    hover = id; render();
-  }
-});
-screen.addEventListener('click', e => {
-  if (mode === 'battle') { skip = true; return; }
-  const [x, y] = cellOf(e);
-  hitAt(x, y)?.act();
-});
-setInterval(() => { if (mode === 'title') render(); }, 500);
+screen.addEventListener('click', () => { if (mode === 'battle') skip = true; });
 
+document.getElementById('date')!.textContent = DATE;
 render();
 setTimeout(connect, 0);

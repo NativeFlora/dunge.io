@@ -27,4 +27,5 @@ npm run calibrate -- 2028-01-01 2028-12-31   # regenerate src/difficulty.ts
 | `src/data.ts` | Items, skills, monsters, ASCII sprites |
 | `src/sim.ts` | Pure deterministic sim (`newRun`, `buy`, `sell`, `fight`, `replay`); will be shared with the leaderboard server for re-verification |
 | `src/difficulty.ts` | Generated per-day difficulty so ~1.5% of random builds clear room 5 (dates outside fall back to 1.6) |
+| `src/sprites.ts` | Pixel sprites with voxel shading for all 40 items and 40 skills (12x12 masks + palettes, drawn to canvas) |
 | `src/main.ts` | ASCII renderer (title, box shop, battle scene, victory, tombstone) and input |

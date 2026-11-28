@@ -1,13 +1,14 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
 import {
-  newRun, buy, sell, fight, rotationOf, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
+  newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { DIFFICULTY } from './difficulty';
-import { itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite } from './sprites';
+import { itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
+import { BOONS, boonIcon, Offer } from './npc';
 
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
@@ -20,7 +21,7 @@ const ls = {
   set(k: string, v: string) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} },
 };
 interface Entry {
-  name: string; date: string; score: number; rooms: number; dead: boolean; killer: string;
+  name: string; date: string; cls: string; score: number; rooms: number; dead: boolean; killer: string;
   stages: Build[]; choices: Choice[]; at: number; ranked?: boolean; mine?: boolean; shared?: boolean;
 }
 const store = {
@@ -49,7 +50,7 @@ async function connect() {
 function verified(e: any): Entry | null {
   try {
     if (!e || e.date !== DATE || !Array.isArray(e.stages) || !Array.isArray(e.choices)) return null;
-    const r = replay(DATE, e.stages, e.choices, !e.dead);
+    const r = replay(DATE, String(e.cls), e.stages, e.choices, !e.dead);
     if (typeof r === 'string' || r.dead !== !!e.dead || finalScore(r).total !== e.score) return null;
     return { ...e, name: String(e.name ?? '???').slice(0, 16), rooms: r.room, killer: r.killer };
   } catch { return null; }
@@ -70,7 +71,7 @@ async function submitShared(e: Entry) {
     const ref = db.collection('runs').doc(uid);
     const cur = await ref.get();
     if (cur.exists && cur.data()?.date === DATE) return; // one ranked run per player per day
-    await ref.set({ name: e.name, date: e.date, score: e.score, rooms: e.rooms, dead: e.dead, stages: e.stages, choices: e.choices, at: e.at });
+    await ref.set({ name: e.name, date: e.date, cls: e.cls, score: e.score, rooms: e.rooms, dead: e.dead, stages: e.stages, choices: e.choices, at: e.at });
     await loadShared();
   } catch {}
 }
@@ -82,7 +83,7 @@ function boardEntries(): Entry[] {
 }
 
 // ---------- state ----------
-type Mode = 'title' | 'shop' | 'battle' | 'choice' | 'victory' | 'end';
+type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'end';
 let mode: Mode = 'title';
 let run: Run = newRun(DATE);
 let name = store.name;
@@ -105,9 +106,9 @@ const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
 /** Spells cast in this order, one per turn, looping; with too little MP the hero attacks instead. */
 function rotationHtml() {
   const rot = rotationOf(run.day, run.owned), mage = run.day.cls.id === 'mage';
-  if (!rot.length) return `<p class="mute small">No spells: every turn is a weapon attack.</p>`;
+  if (!rot.length) return `<p class="mute small">No spells yet: each turn is a weapon attack.</p>`;
   return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${mage ? Math.ceil(SPELLS[sp as keyof typeof SPELLS].mp / 2) : SPELLS[sp as keyof typeof SPELLS].mp} MP</span></li>`).join('')}</ol>
-    <p class="mute small">Cast in order, one per turn, then loop. Out of MP for the next one means a weapon attack.</p>`;
+    <p class="mute small">Each turn: cast the next spell in this order (if you have the MP), then attack with your weapon. Loops forever.</p>`;
 }
 
 function render() {
@@ -115,19 +116,30 @@ function render() {
   screen.style.display = pre ? '' : 'none';
   ui.style.display = pre ? 'none' : '';
   if (pre) return;
-  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, choice: htmlChoice, victory: htmlVictory, end: htmlEnd } as Record<string, () => string>)[mode]();
+  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
+  typeTalk();
 }
 
-function statGrid(s: ReturnType<typeof heroStats>['stats']) {
+const STAT_TIP: Record<string, string> = {
+  HP: 'Health. At 0 the run ends. HP does NOT refill between rooms: only Rest, healing and NPCs restore it.',
+  MP: 'Mana for spells. Refills completely after every room.',
+  ATK: 'Weapon damage per hit, minus the foe\'s DEF.', DEF: 'Reduces physical damage you take.',
+  MAG: 'Spell power. Spells deal a multiple of MAG, minus the foe\'s RES.', RES: 'Reduces magic damage you take.',
+  SPD: 'How often you act. Foes act on their own speed.', CRIT: 'Every Nth weapon hit is a critical (x2 damage). No luck involved.',
+  EVADE: 'Every Nth physical blow aimed at you misses.', REST: 'HP you recover after clearing each room.',
+};
+function statGrid(s: ReturnType<typeof heroStats>['stats'], base?: ReturnType<typeof heroStats>['stats']) {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
     ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', nth(s.crit), ''], ['EVADE', nth(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
   ];
-  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+  const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', RES: 'res', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
+  const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
+  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}" data-tip="${h(STAT_TIP[k])}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -143,14 +155,21 @@ const meter = (label: string, v: number, max: number, cls: string) =>
   `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
 
 // ---------- title ----------
+function classCard(c: HeroClass) {
+  const on = run.day.cls.id === c.id;
+  const lean = Object.entries(c.stats).map(([k, v]) => `+${v} ${({ maxHp: 'HP', maxMp: 'MP', atk: 'ATK', def: 'DEF', mag: 'MAG', res: 'RES', spd: 'SPD', crit: 'CRIT', evade: 'EVADE', rest: 'REST' } as Record<string, string>)[k] ?? k}`).join(', ');
+  return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(`${c.ability}: ${c.desc} Also ${lean}.`)}">
+    ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${h(c.desc)}</span><span class="lean">${h(lean)}</span></button>`;
+}
 function htmlTitle() {
   const d = run.day, boss = d.boss;
   const ranked = !store.board().some(e => e.ranked);
   const top = boardEntries()[0];
+  const plain = withClassStats();
   return `
   <section class="hero-band">
-    <h1>Today's delve</h1>
-    <p class="lede">${DAILY_ROOMS} rooms. One boss. Same dungeon for everyone. HP carries between rooms and only Rest restores it; MP refills after every room. Unspent gold and xp count toward your score.</p>
+    <h1>${isRandom() ? 'Random delve' : "Today's delve"}</h1>
+    <p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Unspent gold and xp count toward your score.</p>
   </section>
   <section class="cols">
     <div class="card">
@@ -158,24 +177,36 @@ function htmlTitle() {
       <div class="hero-row">${img(heroImg(), 'px big char')}
         <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
       </div>
-      ${statGrid(d.base)}
-      <div class="cls" style="--cc:${d.cls.color}"><div><b>${h(d.cls.name)}</b> <span class="tag">today's class</span></div>
-        <div class="cls-ab">${h(d.cls.ability)}</div><div class="mute small">${h(d.cls.desc)}</div></div>
+      ${statGrid(heroStats(d, run.owned).stats, plain)}
+      <p class="mute small">Today's stat spread, plus your class's lean (highlighted). Hover any stat for what it does.</p>
     </div>
     <div class="card boss">
       <h2>Room ${DAILY_ROOMS} boss</h2>
       <div class="boss-row">${img(monsterSprite(boss.name), 'px big char boss-spr')}
         <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
-        <ul class="abil">${boss.abil.map(a => `<li>${h(ABILITY_DESC[a])}</li>`).join('')}</ul></div>
+        <ul class="abil">${boss.abil.map(a => `<li data-tip="${h(ABILITY_TIP[a])}">${h(ABILITY_DESC[a])}</li>`).join('')}</ul></div>
       </div>
+      <p class="mute small">Rooms 1 to 4 are built to wear you down. The boss is built to finish the job.</p>
     </div>
+  </section>
+  <section class="card" style="margin-top:16px">
+    <h2>Choose your class</h2>
+    <div class="classes">${d.classes.map(classCard).join('')}</div>
   </section>
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
-    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter the dungeon</button><button data-act="random" title="A random dungeon, unranked">Random delve</button></div>
-    <div class="mute small">${ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top ? ` Today's best: <b>${top.score.toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
+    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
+    <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${top.score.toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
+/** The day's base spread without the class lean, for highlighting. */
+function withClassStats() { const b = { ...run.day.base }; for (const [k, v] of Object.entries(run.day.cls.stats)) (b as any)[k] -= v as number; return b; }
+const ABILITY_TIP: Record<string, string> = {
+  swift: 'Dodges every 6th weapon hit.', poison: 'Its hits poison you: damage at the start of your turns.', drain: 'Heals itself for half the damage it deals.',
+  regen: 'Heals 4% of its HP every turn.', enrage: 'Hits 50% harder below half HP.', bolt: 'Every 3rd turn casts a bolt (magic damage, uses your RES).',
+  heal: 'Every 3rd turn heals the most hurt foe.', breath: 'Every 4th turn breathes fire for heavy magic damage.', ethereal: 'Attacks with magic (uses your RES) and can\'t be evaded.',
+  armored: 'Very high DEF: magic and statuses work better.',
+};
 /** Random delve: a random calibrated day other than today, unranked and kept off the board. */
 let runDate = DATE;
 const isRandom = () => runDate !== DATE;
@@ -185,13 +216,16 @@ function randomDate() {
   const t = new Date(Date.UTC(2020, 0, 1) + Math.floor(Math.random() * 3000) * 864e5);
   return t.toISOString().slice(0, 10);
 }
-function startRun(random = false) {
+function keepName() {
   const n = document.getElementById('name') as HTMLInputElement | null;
   if (n) name = n.value;
   name = name.trim().slice(0, 16) || store.name; store.name = name;
-  runDate = random ? randomDate() : DATE;
-  run = newRun(runDate); view = { run, name }; infinite = false; cursor = 0; hover = '';
-  mode = 'shop'; render();
+}
+function preview(date: string, cls?: string) { keepName(); runDate = date; run = newRun(runDate, cls); view = { run, name }; mode = 'title'; render(); }
+function startRun() {
+  keepName();
+  run = newRun(runDate, run.cls); view = { run, name }; infinite = false; cursor = 0; hover = '';
+  mode = 'shop'; say = ''; render();
 }
 
 // ---------- shop ----------
@@ -199,7 +233,30 @@ function owned(m: Mod) { return (isItem(m) ? run.owned.items : run.owned.skills)
 function boughtNow(m: Mod) { const st = run.stages[run.room]; return (isItem(m) ? st.items : st.skills).includes(m.id); }
 const price = (m: Mod) => run.day.price[m.id];
 function afford(m: Mod) { return (isItem(m) ? run.gold : run.xp) >= price(m); }
-function toggleMod(m: Mod) { if (owned(m)) sell(run, m.id); else buy(run, m.id); render(); }
+const oneOf = (a: string[]) => a[Math.floor(Math.random() * a.length)];
+let say = '';
+const SHOP_HELLO = ["Welcome, welcome! Buy now. Once you're down those stairs, I don't deliver.", "Fresh stock! Well. Fresh-ish. Everything must go!", "Ooh, an adventurer! Spend wisely, or don't. I'm not your mum."];
+const SHOP_BUY = ['Excellent choice!', 'Pleasure doing business!', "That one's my favourite. Don't tell the others.", 'Use it well! Or at all!', 'Ka-ching!'];
+const SHOP_SELL = ['Changed your mind? Full refund. I am very generous.', 'Back on the shelf it goes.'];
+const SHOP_POOR = ["You can't afford that, friend.", 'Bit short there, hero.', 'Window shopping is free!'];
+const NPC_BUY = ['Thank you kindly!', 'Pleasure!', 'Good luck down there!', 'Come back alive, alright?'];
+function toggleMod(m: Mod) {
+  if (owned(m)) { if (sell(run, m.id)) say = oneOf(SHOP_SELL); }
+  else say = buy(run, m.id) ? oneOf(SHOP_BUY) : oneOf(SHOP_POOR);
+  render();
+}
+/** Jump King-style speech bubble; the text types itself out once. */
+const talk = (text: string, tail: 'left' | 'down' = 'left') => `<div class="talk ${tail}" data-say="${h(text)}"><span></span></div>`;
+let typed = '';
+function typeTalk() {
+  document.querySelectorAll<HTMLElement>('.talk').forEach(el => {
+    const text = el.dataset.say ?? '', out = el.querySelector('span')!;
+    if (text === typed) { out.textContent = text; return; }
+    typed = text; let k = 0;
+    const tick = () => { if (!el.isConnected) return; out.textContent = text.slice(0, ++k); if (k < text.length) setTimeout(tick, 22); };
+    tick();
+  });
+}
 
 function tile(m: Mod, i: number) {
   const own = owned(m), ok = afford(m);
@@ -221,7 +278,9 @@ function htmlShop() {
   const { stats: s } = heroStats(run.day, run.owned);
   const nf = roomFoes(run.day, next);
   const boss = next % DAILY_ROOMS === 0;
+  if (!say) say = oneOf(SHOP_HELLO);
   return `
+  <section class="keeper">${img(classSprite('rogue', '#ffb84a'), 'px big char')}<div><div class="npc-name">Mumble, the shopkeeper</div>${talk(say)}</div></section>
   <section class="bar-top">
     <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span></div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
@@ -236,11 +295,12 @@ function htmlShop() {
     ${legend()}
   </section>
   <section class="cols">
-    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips"><span class="chip cls-chip">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
+    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
     <div class="card next ${boss ? 'boss' : ''}">
       <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
-      <ul class="foes">${nf.map(f => `<li><b>${h(f.boss ? f.name : f.name)}</b><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>
-      <button class="primary" data-act="fight">${boss ? `Fight ${h(run.day.bossName)}` : `Fight room ${next}`}</button>
+      ${foeList(nf)}
+      ${run.room === 0 ? '<p class="mute small">This shop closes for good once you enter. Between rooms you will meet traders, teachers, healers and stranger folk instead.</p>' : ''}
+      <button class="primary" data-act="fight">${boss ? `Fight ${h(run.day.bossName)}` : run.room === 0 ? 'Enter room 1' : `Fight room ${next}`}</button>
     </div>
   </section>`;
 }
@@ -260,6 +320,50 @@ function showDetail(id: string) {
     <span class="${dv > 0 ? 'up' : dv < 0 ? 'down' : 'mute'}">${dv === 0 ? 'standard price' : `${dv > 0 ? '+' : ''}${dv}% today`}</span></div>`;
 }
 
+// ---------- NPC between rooms ----------
+function offerIcon(o: Offer) {
+  const [k, id] = o.icon.split(':');
+  if (k === 'i') return itemSprite(id);
+  if (k === 's') return skillSprite(id);
+  if (k === 'b') return shapeSprite(boonIcon(modById(id)), id);
+  return o.icon === 'coin' ? coinSprite() : starSprite();
+}
+function htmlNpc() {
+  const npc = npcAt(run.day.date, run.room);
+  const next = run.room + 1, boss = next % DAILY_ROOMS === 0;
+  const { stats: s } = heroStats(run.day, run.owned);
+  const cost = (o: Offer) => [o.gold ? `${o.gold} gold` : '', o.xp ? `${o.xp} xp` : ''].filter(Boolean).join(' + ') || 'free';
+  const offers = run.offers.map(o => {
+    const used = run.used.includes(o.key), ok = run.gold >= o.gold && run.xp >= o.xp;
+    const m = o.key.startsWith('item:') || o.key.startsWith('skill:') ? modById(o.key.split(':')[1]) : null;
+    const syn = m && ownedMods().some(x => synergy(m, x));
+    return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(o.desc)}">${img(offerIcon(o))}
+      <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50% because nobody else sells down here.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${h(o.desc)}</div></div>
+      <button class="${used ? '' : 'buy'}" data-act="npc:${o.key}" ${used || !ok ? 'disabled' : ''}>${used ? 'Done' : o.gain ? `${o.gold || o.xp ? cost(o) + ' → ' : ''}+${o.gain.gold ? o.gain.gold + ' gold' : o.gain.xp + ' xp'}` : cost(o)}</button></div>`;
+  }).join('');
+  return `
+  <section class="bar-top">
+    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}</span></div>
+    ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
+    <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
+  </section>
+  <section class="card npc">
+    <div class="npc-head">${img(classSprite(npc.look[0], npc.look[1]), 'px big char npc-spr')}
+      <div><h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
+      <div class="purse col">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold<span class="sep"></span>${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
+    <div class="offers">${offers || '<p class="mute">Nothing for you here today. Maybe next time.</p>'}</div>
+    <p class="mute small">Each offer once. Unspent gold and xp still score at the end.</p>
+  </section>
+  <section class="cols">
+    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
+    <div class="card next ${boss ? 'boss' : ''}">
+      <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
+      ${foeList(roomFoes(run.day, next))}
+      <button class="primary" data-act="fight">${boss ? `Fight ${h(next === DAILY_ROOMS ? run.day.bossName : roomFoes(run.day, next)[0].name)}` : `Fight room ${next}`}</button>
+    </div>
+  </section>`;
+}
+
 // ---------- reward choice ----------
 const CHOICES: Choice[] = ['loot', 'purse', 'skip'];
 function htmlChoice() {
@@ -267,7 +371,7 @@ function htmlChoice() {
   const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string) =>
     `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
   return `
-  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. The shop opens after.</p></section>
+  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p></section>
   <section class="choices">
     ${card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`)}
     ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
@@ -275,16 +379,19 @@ function htmlChoice() {
   </section>
   <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully. HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
 }
+function foeList(nf: ReturnType<typeof roomFoes>) {
+  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.')}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
+}
 function pick(c: Choice) {
   choose(run, c);
   cursor = 0; hover = '';
-  mode = run.room === DAILY_ROOMS && !infinite ? 'victory' : 'shop';
+  mode = run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc'; say = '';
   render();
 }
 
 // ---------- battle ----------
 interface Pop { i: number; text: string; c: string; col?: string; big?: boolean }
-interface Frame { intro?: boolean; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean }
+interface Frame { intro?: boolean; aim?: number; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean }
 let gone = new Set<number>();
 let shownKills = 0;
 let bFoes: Foe[] = [];
@@ -328,13 +435,24 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   const stage = byId('a-stage'); if (!stage) return;
   stage.classList.toggle('intro', !!f.intro);
   const hero = byId('u-1')!;
-  hero.className = ['unit', f.lunge === -1 ? 'lunge' : '', f.cast ? 'cast' : '', f.flash?.includes(-1) ? 'hit' : '', f.heroDead ? 'dead' : ''].join(' ');
+  hero.className = ['unit', f.cast ? 'cast' : '', f.flash?.includes(-1) ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined ? 'aimed' : ''].join(' ');
   bFoes.forEach((fo, i) => {
     const u = byId('u' + i); if (!u) return;
-    u.className = ['unit foe', fo.boss ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.lunge === i ? 'lunge' : '', f.flash?.includes(i) ? 'hit' : ''].join(' ');
+    u.className = ['unit foe', fo.boss ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.flash?.includes(i) ? 'hit' : '', f.aim === i && f.lunge !== undefined ? 'aimed' : ''].join(' ');
     (u.querySelector('.bar i') as HTMLElement).style.width = `${Math.max(0, (ev.foes[i] / fo.maxHp) * 100)}%`;
     const bd = byId('bd' + i); if (bd) bd.innerHTML = badgeHtml(ev.fs?.[i] ?? '');
   });
+  // the attacker leaps most of the way to its target, so it's obvious who is hit
+  [-1, ...bFoes.map((_, i) => i)].forEach(i => { const u = byId(i === -1 ? 'u-1' : 'u' + i); if (u) u.style.transform = ''; });
+  if (f.lunge !== undefined && f.aim !== undefined && f.aim !== f.lunge) {
+    const a = byId(f.lunge === -1 ? 'u-1' : 'u' + f.lunge), t = byId(f.aim === -1 ? 'u-1' : 'u' + f.aim);
+    if (a && t) {
+      const ra = a.querySelector('.spr')!.getBoundingClientRect(), rt = t.querySelector('.spr')!.getBoundingClientRect();
+      const dx = (rt.left + rt.width / 2) - (ra.left + ra.width / 2), dy = (rt.bottom - ra.bottom);
+      a.style.transform = `translate(${Math.round(dx * 0.62)}px, ${Math.round(dy * 0.62)}px)`;
+      if (!skip) { const sl = document.createElement('span'); sl.className = 'slash'; t.appendChild(sl); setTimeout(() => sl.remove(), Math.max(200, 450 / speed)); }
+    }
+  }
   byId('a-hp')!.innerHTML = meter('HP', ev.hp, ev.maxHp, 'hp' + (ev.hp < ev.maxHp * 0.3 ? ' low' : ''));
   byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
   byId('a-k')!.textContent = String(shownKills);
@@ -347,10 +465,10 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
 const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : undefined);
 function badgeHtml(fs: string) {
   return fs.split(' ').filter(Boolean).map(t => {
-    if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff">🧊</b>';
-    if (t === 'blind') return '<b class="bdg" style="--bc:#c6addf">💨</b>';
+    if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff" data-tip="Frozen: skips its next turn; your next hit deals +50%.">🧊</b>';
+    if (t === 'blind') return '<b class="bdg" style="--bc:#c6addf" data-tip="Blinded by steam: its next attack misses.">💨</b>';
     const k = t.replace(/\d+$/, '') as Status, n = t.slice(k.length);
-    const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" title="${info.name}">${info.icon}${n}</b>` : '';
+    const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" data-tip="${info.name} ${n}: ${h(info.desc)}">${info.icon}${n}</b>` : '';
   }).join('');
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, skip ? 0 : ms / speed));
@@ -376,7 +494,8 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         const crit = ev.kind === 'crit', spell = ev.kind === 'cast';
         const pop: Pop = { i: ev.target, text: `${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
         const self = ev.actor === ev.target;
-        show(ev, { lunge: self || (spell && ev.actor === -1) ? undefined : ev.actor, cast: spell && ev.actor === -1, flash: [ev.target], pops: [pop] });
+        const melee = !(self || (spell && ev.actor === -1));
+        show(ev, { lunge: melee ? ev.actor : undefined, aim: ev.target, cast: spell && ev.actor === -1, flash: [ev.target], pops: [pop] });
         await sleep(crit || spell ? 380 : 270);
         show(ev); await sleep(140); break;
       }
@@ -400,7 +519,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
       case 'shield':
         show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
       case 'miss': case 'block':
-        show(ev, { lunge: ev.actor, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
+        show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, aim: ev.target, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
       case 'heal':
         if (!ev.msg) { show(ev); break; }
         show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
@@ -419,7 +538,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
 }
 
 async function playRoom() {
-  if (mode !== 'shop') return;
+  if (mode !== 'shop' && mode !== 'npc') return;
   const my = ++token;
   mode = 'battle'; hover = ''; view = { run, name }; render(); window.scrollTo(0, 0);
   const { events, foes } = fight(run);
@@ -438,16 +557,25 @@ function interlude(lines: [string, string][]) {
 async function watch(e: Entry) {
   const my = ++token;
   watching = e; mode = 'battle'; render(); window.scrollTo(0, 0);
-  const r = newRun(DATE);
+  const r = newRun(DATE, e.cls);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
-    const bought = [...e.stages[i].items, ...e.stages[i].skills];
-    bought.forEach(id => buy(r, id));
+    let lines: [string, string][];
+    if (i === 0) {
+      const bought = [...e.stages[0].items, ...e.stages[0].skills];
+      bought.forEach(id => buy(r, id));
+      lines = [[`${e.name} the ${r.day.cls.name}`, 'b'], [bought.length ? `Buys: ${bought.map(id => modById(id).name).join(', ')}` : 'Buys nothing', 'w']];
+    } else {
+      const npc = npcAt(DATE, r.room);
+      const keys = e.stages[i].npc ?? [];
+      const names = keys.map(k => r.offers.find(o => o.key === k)?.name ?? k);
+      keys.forEach(k => npcBuy(r, k));
+      lines = [[`Meets ${npc.name} the ${npc.role}`, 'b'], [names.length ? `Takes: ${names.join(', ')}` : 'Walks on by', 'w']];
+    }
     if (i === e.choices.length && !e.dead) break;
     skip = false;
-    interlude([[`Before room ${i + 1}`, 'b'], [bought.length ? `Buys: ${bought.map(id => modById(id).name).join(', ')}` : 'Buys nothing', 'w'],
-      [`gold ${r.gold}   xp ${r.xp}`, 'd']]);
-    await sleep(1600); if (my !== token) return;
+    interlude([...lines, [`gold ${r.gold}   xp ${r.xp}`, 'd']]);
+    await sleep(1700); if (my !== token) return;
     const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
     if (r.dead) break;
@@ -484,7 +612,7 @@ function finish() {
   const ranked = !store.board().some(e => e.ranked);
   lastAt = Date.now();
   lastFinal = finalScore(run);
-  const e: Entry = { name, date: DATE, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked };
+  const e: Entry = { name, date: DATE, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked };
   store.save(e);
   if (ranked) submitShared(e);
   mode = 'end'; render();
@@ -533,14 +661,16 @@ function copyShare() {
 // ---------- input ----------
 function act(a: string) {
   const [k, v] = a.split(':');
-  if (k === 'start') startRun(false);
+  if (k === 'start') startRun();
+  else if (k === 'cls') preview(runDate, v);
+  else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); say = ok ? (npcAt(run.day.date, run.room).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
   else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }
   else if (k === 'fight') playRoom();
   else if (k === 'choose') pick(v as Choice);
-  else if (k === 'inf') { infinite = true; mode = 'shop'; cursor = 0; render(); }
+  else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; render(); }
   else if (k === 'fin') finish();
-  else if (k === 'new') { runDate = DATE; run = newRun(DATE); view = { run, name }; mode = 'title'; render(); }
-  else if (k === 'random') startRun(true);
+  else if (k === 'new') preview(DATE);
+  else if (k === 'random') preview(randomDate());
   else if (k === 'copy') copyShare();
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
 }
@@ -560,6 +690,7 @@ document.addEventListener('keydown', e => {
   const tag = (e.target as HTMLElement).tagName;
   if (mode === 'title') { if (k === 'Enter' && tag !== 'BUTTON') startRun(); return; }
   if (tag === 'INPUT' || (tag === 'BUTTON' && (k === 'Enter' || k === ' '))) return; // let the focused button click itself
+  if (mode === 'npc') { if (k === 'f') playRoom(); return; }
   if (mode === 'shop') {
     const n = shopMods().length;
     if (k === 'ArrowRight') cursor = (cursor + 1) % n;

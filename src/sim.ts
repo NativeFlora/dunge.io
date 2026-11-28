@@ -3,19 +3,21 @@ import {
   CLASSES, purse, skipBonus, every, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
 } from './data';
 import { DIFFICULTY } from './difficulty';
+import { BOONS, Offer, offersAt, npcAt } from './npc';
 import { hashStr, mulberry32, rint, shuffle, Rng } from './rng';
 
-export interface Build { items: string[]; skills: string[] }
+export interface Build { items: string[]; skills: string[]; boons?: string[]; npc?: string[] }
 export interface Shop { items: Mod[]; skills: Mod[] }
 export interface Day {
   date: string; shop: Shop; price: Record<string, number>; base: Stats;
-  boss: MonsterType; bossName: string; diff: number; cls: HeroClass;
+  boss: MonsterType; bossName: string; diff: number[]; cls: HeroClass; classes: HeroClass[];
 }
 
-export const DEFAULT_DIFF = 1.6;
+/** Monster strength multiplier for rooms 1-5 (index 4 = boss), used when a day has no calibrated entry. */
+export const DEFAULT_DIFF = [6.25, 4.86, 3.09, 2.88, 5.45]; // median of the calibrated days
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
-  if (!BY_ID.size) [...ITEMS, ...SKILLS].forEach(m => BY_ID.set(m.id, m));
+  if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
   return BY_ID.get(id)!;
 };
 /** Spells cast in this order, one per turn, looping (mage's Missile first, then in the order bought). */
@@ -26,7 +28,7 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
   return [...(mage ? ['missile'] : []), ...sp];
 }
 
-export function day(date: string, diff?: number): Day {
+export function day(date: string, diff?: number[]): Day {
   const r = mulberry32(hashStr(date + ':day'));
   const items = shuffle(r, ITEMS).slice(0, SHOP_SIZE.items).sort((a, b) => a.cost - b.cost);
   const skills = shuffle(r, SKILLS).slice(0, SHOP_SIZE.skills).sort((a, b) => a.cost - b.cost);
@@ -42,10 +44,16 @@ export function day(date: string, diff?: number): Day {
   };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
-  const cls = CLASSES[rint(r, 0, CLASSES.length - 1)];
   base.rest = rint(r, 2, 6);
+  const classes = shuffle(r, CLASSES).slice(0, 3);
+  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: [...(diff ?? DIFFICULTY[date] ?? DEFAULT_DIFF)] };
+}
+/** The day as played by one class: the class's stat lean is added to the base spread. */
+export function withClass(d: Day, id?: string): Day {
+  const cls = CLASSES.find(c => c.id === id) ?? d.classes[0];
+  const base = { ...d.base };
   for (const [k, v] of Object.entries(cls.stats)) (base as any)[k] += v as number;
-  return { date, shop: { items, skills }, price, base, boss, bossName, cls, diff: diff ?? DIFFICULTY[date] ?? DEFAULT_DIFF };
+  return { ...d, cls, base };
 }
 
 export interface HeroFx { fx: Fx; src: string; pet: boolean; count: number }
@@ -55,7 +63,7 @@ export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag
   const fx: HeroFx[] = [];
   const spec = new Set<Spec>();
   if (d.cls.id === 'mage') flags.add('sp:missile');
-  for (const m of [...owned.items, ...owned.skills].map(modById)) {
+  for (const m of [...owned.items, ...owned.skills, ...(owned.boons ?? [])].map(modById)) {
     for (const [k, v] of Object.entries(m.stats ?? {})) (stats as any)[k] += v as number;
     m.flags?.forEach(f => flags.add(f));
     m.fx?.forEach(f => fx.push({ fx: f, src: m.name, pet: !!f.say, count: 0 }));
@@ -76,8 +84,9 @@ const BOSS_THREAT = 1250;
 
 export function roomFoes(d: Day, n: number): Foe[] {
   const r = mulberry32(hashStr(`${d.date}:room:${n}`));
-  const k = 1 + (d.diff - 1) * Math.min(1, n / DAILY_ROOMS);
-  const mult = (1 + 0.3 * (n - 1) + 0.006 * (n - 1) ** 2) * k;
+  // rooms 1-5 use the calibrated multipliers; infinite rooms keep climbing from rooms 4 and 5
+  const grow = 1 + 0.3 * Math.max(0, n - DAILY_ROOMS);
+  const mult = n <= DAILY_ROOMS ? d.diff[n - 1] : (n % DAILY_ROOMS === 0 ? d.diff[4] : d.diff[3] * 1.15) * grow;
   const mk = (t: MonsterType, boss: boolean, m: number, name = t.name): Foe => {
     const norm = boss ? Math.sqrt(BOSS_THREAT / (t.hp * t.atk)) : 1;
     const hp = Math.round(t.hp * m * norm);
@@ -96,7 +105,7 @@ export function roomFoes(d: Day, n: number): Foe[] {
     foes.push(mk(boss, true, mult * 0.62, n === DAILY_ROOMS ? d.bossName : `${boss.name} lord`));
     if (n > DAILY_ROOMS) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.5));
   } else {
-    const count = Math.min(4, (n <= 2 ? 1 : 2) + Math.floor(n / 8) + (r() < 0.4 ? 1 : 0));
+    const count = Math.min(4, 2 + Math.floor((n - 1) / 2) + (r() < 0.4 ? 1 : 0));
     for (let i = 0; i < count; i++) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.72));
   }
   return foes;
@@ -133,11 +142,16 @@ export interface Run {
   room: number; kills: number;
   dead: boolean; killer: string;
   attacks: number;
+  cls: string;
+  offers: Offer[];       // what the NPC after the last cleared room sells (fixed on arrival)
+  used: string[];        // offers already taken at this stop
 }
 
-export function newRun(date: string, d = day(date)): Run {
+export function newRun(date: string, cls?: string, d0 = day(date)): Run {
+  const d = withClass(d0, cls);
   return {
-    day: d, owned: { items: [], skills: [] }, stages: [{ items: [], skills: [] }], choices: [], pending: false,
+    day: d, cls: d.cls.id, offers: [], used: [],
+    owned: { items: [], skills: [], boons: [] }, stages: [{ items: [], skills: [] }], choices: [], pending: false,
     pts: { rooms: 0, boss: 0, kills: 0, damage: 0, pace: 0, vitality: 0, skips: 0 },
     gold: BUDGET.gold, xp: BUDGET.xp, lost: 0, mpLost: 0, potionsUsed: 0, revivesUsed: 0,
     room: 0, kills: 0, dead: false, killer: '', attacks: 0,
@@ -146,10 +160,11 @@ export function newRun(date: string, d = day(date)): Run {
 
 const kindOf = (id: string): 'items' | 'skills' => (ITEMS.some(m => m.id === id) ? 'items' : 'skills');
 
+/** Starting shop only: it can't be revisited once you enter the dungeon. */
 export function buy(run: Run, id: string): boolean {
   const k = kindOf(id), cost = run.day.price[id];
   const wallet = k === 'items' ? 'gold' : 'xp';
-  if (cost === undefined || run.owned[k].includes(id) || run[wallet] < cost || run.dead || run.pending) return false;
+  if (run.room > 0 || cost === undefined || run.owned[k].includes(id) || run[wallet] < cost || run.dead || run.pending) return false;
   run[wallet] -= cost;
   run.owned[k].push(id);
   run.stages[run.room][k].push(id);
@@ -159,7 +174,7 @@ export function buy(run: Run, id: string): boolean {
 export function sell(run: Run, id: string): boolean {
   const k = kindOf(id), m = modById(id);
   const stage = run.stages[run.room][k];
-  if (!stage.includes(id) || run.pending) return false;
+  if (run.room > 0 || !stage.includes(id) || run.pending) return false;
   const { stats } = heroStats(run.day, run.owned);
   if ((m.stats?.potions ?? 0) > stats.potions - run.potionsUsed || (m.stats?.revives ?? 0) > stats.revives - run.revivesUsed) return false;
   stage.splice(stage.indexOf(id), 1);
@@ -179,7 +194,7 @@ const has = (f: Foe, a: Ability) => f.abil.includes(a);
 
 const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'];
 const CAP: Record<Status, number> = { burn: 40, chill: 4, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 9, mark: 10 };
-type FoeSt = Record<Status, number> & { frozen: number; blind: number };
+type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: number };
 
 export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const n = run.room + 1;
@@ -188,7 +203,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
   const start = record ? foes.map(f => ({ ...f })) : foes;
-  const S: FoeSt[] = foes.map(() => ({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, frozen: 0, blind: 0 }));
+  const S: FoeSt[] = foes.map(() => ({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, frozen: 0, blind: 0, guard: 0 }));
   let hp = s.maxHp - run.lost, mp = Math.max(0, s.maxMp - run.mpLost), barrier = 0, poison = 0;
   const badges = () => S.map((r, i) => (foes[i].hp > 0 ? [r.frozen ? 'frozen' : '', r.blind ? 'blind' : '', ...STATUSES.map(k => (r[k] > 0 ? k + r[k] : ''))].filter(Boolean).join(' ') : ''));
   const ev = record
@@ -247,6 +262,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     return d;
   };
 
+  /** Reflected damage (thorns, mirror, spikes, martyr) is capped at 6% of the foe's max HP per blow, so huge foes can't kill themselves. */
+  const refl = (i: number, x: number) => Math.max(1, Math.min(Math.round(x), Math.round(foes[i].maxHp * 0.06)));
   const reap = () => foes.forEach((f, i) => {
     if (f.hp <= 0 && !dead.has(i)) {
       dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1);
@@ -272,6 +289,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     } else ev('react', `${name} on ${the(t)}!`, -1, i, 0, true, 'react');
     trig('react', i);
   };
+  const freeze = (i: number) => { if (S[i].guard > 0) { ev('react', `${cap(the(foes[i]))} shakes off the ice!`, -1, i, 0, true, 'chill'); return; } S[i].frozen = 1; };
+  const blind = (i: number) => { if (S[i].guard > 0) return; S[i].blind = 1; };
   /** Add n stacks of a status to foe i, resolving reactions. */
   const apply = (i: number, k: Status, n: number, quiet = false) => {
     const R = S[i];
@@ -285,17 +304,17 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     };
     switch (k) {
       case 'burn':
-        if (R.wet > 0) { R.wet = 0; R.blind = 1; react(i, 'Steam', 0); return; }
+        if (R.wet > 0) { R.wet = 0; blind(i); react(i, 'Steam', 0); return; }
         if (R.oil > 0) { const d = 5 * (R.oil + n); R.oil = 0; add('burn', n); react(i, 'Explosion', d, true); }
         else if (R.chill > 0) { const d = 3 * R.chill + n; R.chill = 0; add('burn', n); react(i, 'Thaw', d); }
         else add('burn', n);
         if (R.poison > 0) smoke();
         return;
       case 'chill':
-        if (R.wet > 0) { R.wet = 0; R.frozen = 1; react(i, 'Freeze', 0); return; }
+        if (R.wet > 0) { R.wet = 0; freeze(i); react(i, 'Freeze', 0); return; }
         if (R.burn > 0) { const d = 3 * n + R.burn; R.burn = 0; react(i, 'Thaw', d); return; }
         R.chill += n;
-        if (R.chill >= 5) { R.chill = 0; R.frozen = 1; ev('react', `${cap(the(foes[i]))} is frozen solid!`, -1, i, 0, true, 'chill'); }
+        if (R.chill >= 5) { R.chill = 0; if (R.guard > 0) freeze(i); else { R.frozen = 1; ev('react', `${cap(the(foes[i]))} is frozen solid!`, -1, i, 0, true, 'chill'); } }
         return;
       case 'shock':
         if (R.wet > 0) {
@@ -308,7 +327,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         }
         add('shock', n); return;
       case 'wet':
-        if (R.burn > 0) { R.burn = 0; R.blind = 1; react(i, 'Steam', 0); return; }
+        if (R.burn > 0) { R.burn = 0; blind(i); react(i, 'Steam', 0); return; }
         add('wet', n); return;
       case 'poison': add('poison', n); if (R.burn > 0) smoke(); return;
       default: add(k, n);
@@ -348,7 +367,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
           const raw = Math.round(srcVal(a.src, amt) * a.x);
           if (raw <= 0 || !ts.length) break;
           const mode = a.magic ? 'magic' : a.src === 'atk' ? 'phys' : 'true';
-          const got = ts.map(i => harm(i, raw, mode));
+          const got = ts.map(i => harm(i, a.src === 'amt' ? refl(i, raw) : raw, mode));
           if (ts.length > 1) ev('spell', `${who}: ${Math.max(...got)} to all.`, -1, -2, Math.max(...got), !!a.magic);
           else ev('cast', isPet ? `${who} ${the(foes[ts[0]])} for ${got[0]}.` : `${who} hits ${the(foes[ts[0]])} for ${got[0]}.`, -1, ts[0], got[0], !!a.magic);
           break;
@@ -470,7 +489,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     actions++;
     trig('turn', lowest());
     if (!alive()) return;
-    if (!castSpell()) {
+    castSpell(); // the next spell in the rotation, if there's MP for it...
+    if (alive()) { // ...then a weapon attack, every turn
       strike();
       if (doubleN > 0 && actions % doubleN === 0 && alive()) strike();
       else if (cls === 'monk' && actions % 2 === 0 && alive()) strike();
@@ -498,10 +518,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
     let dmg = Math.max(1, Math.round(raw - (magic ? s.res : s.def)));
     if (cls === 'knight' && !magic) dmg = Math.max(1, Math.round(dmg * 0.7));
-    if (magic && sp('mirror')) { const d = harm(i, dmg, 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
+    if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); barrier -= ab; dmg -= ab;
-      if (sp('bash') && f.hp > 0) { const d = harm(i, ab, 'true'); ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reap(); }
+      if (sp('bash') && f.hp > 0) { const d = harm(i, refl(i, ab), 'true'); ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reap(); }
       if (dmg === 0) { ev('block', `Your barrier absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); trig('block', i); return 0; }
     }
     hp -= dmg;
@@ -535,7 +555,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     }
     reap();
     if (f.hp <= 0) return;
-    if (R.frozen) { R.frozen = 0; ev('miss', `${cap(the(f))} is frozen and can't move!`, i, i, 0, false, 'chill'); return; }
+    if (R.guard > 0) R.guard--;
+    if (R.frozen) { R.frozen = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} is frozen and can't move!`, i, i, 0, false, 'chill'); return; }
     if (has(f, 'regen') && f.hp < f.maxHp) { const h = Math.max(1, Math.round(f.maxHp * 0.04)); f.hp = Math.min(f.maxHp, f.hp + h); ev('fheal', `${cap(the(f))} regenerates.`, i, i, h); }
     if (has(f, 'heal') && t % 3 === 0) {
       let wi = -1;
@@ -550,7 +571,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (sp('leech')) heroHeal(d, 'The leeches feed you.');
       R.bleed--; reap(); if (f.hp <= 0) return;
     }
-    if (R.blind) { R.blind = 0; ev('miss', `${cap(the(f))} swings blindly through the steam.`, i, -1, 0, false, 'wet'); return; }
+    if (R.blind) { R.blind = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} swings blindly through the steam.`, i, -1, 0, false, 'wet'); return; }
     if (has(f, 'breath') && t % 4 === 0) { hurt(f, i, f.mag * 2.2, true, 'breathes fire on'); afterHit(); return; }
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward absorbs ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
@@ -562,7 +583,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (d > 0 && has(f, 'poison')) poison = Math.min(10, poison + 2);
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
-      const th = harm(i, Math.max(1, Math.round(d * s.thorns)), 'true');
+      const th = harm(i, refl(i, d * s.thorns), 'true');
       ev('hit', `Thorns strike ${the(f)} for ${th}.`, -1, i, th);
     }
     reap();
@@ -629,7 +650,48 @@ export function choose(run: Run, c: Choice) {
   } else run.pts.skips += skipBonus(n);
   run.choices.push(c);
   run.pending = false;
-  run.stages.push({ items: [], skills: [] });
+  run.stages.push({ items: [], skills: [], npc: [] });
+  run.offers = offersAt(run.day.date, n, npcView(run));
+  run.used = [];
+}
+
+export function npcView(run: Run) {
+  const s = heroStats(run.day, run.owned).stats;
+  const spells = run.owned.skills.filter(id => modById(id).flags?.some(f => f.startsWith('sp:')));
+  return { gold: run.gold, xp: run.xp, items: [...run.owned.items], skills: [...run.owned.skills], spells, lost: run.lost, maxHp: s.maxHp, price: (m: Mod) => m.cost };
+}
+export { npcAt };
+
+/** Take one NPC offer (once per visit). */
+export function npcBuy(run: Run, key: string): boolean {
+  const o = run.offers.find(x => x.key === key);
+  if (!o || run.used.includes(key) || run.room === 0 || run.pending || run.dead || run.gold < o.gold || run.xp < o.xp) return false;
+  const [kind, id] = key.split(':');
+  const drop = (arr: string[], x: string) => { const i = arr.indexOf(x); if (i < 0) return false; arr.splice(i, 1); return true; };
+  switch (kind) {
+    case 'item': if (run.owned.items.includes(id)) return false; run.owned.items.push(id); break;
+    case 'skill': if (run.owned.skills.includes(id)) return false; run.owned.skills.push(id); break;
+    case 'boon': (run.owned.boons ??= []).push(id); break;
+    case 'heal': run.lost = Math.max(0, run.lost - +id); break;
+    case 'sac': case 'unlearn': if (!drop(run.owned.skills, id)) return false; break;
+    case 'pawn': if (!drop(run.owned.items, id)) return false; break;
+    case 'front': if (!drop(run.owned.skills, id)) return false; run.owned.skills.unshift(id); break;
+    case 'swap': break;
+    default: return false;
+  }
+  run.gold += (o.gain?.gold ?? 0) - o.gold;
+  run.xp += (o.gain?.xp ?? 0) - o.xp;
+  run.used.push(key);
+  (run.stages[run.room].npc ??= []).push(key);
+  const s = heroStats(run.day, run.owned).stats;
+  run.lost = Math.max(0, Math.min(run.lost, s.maxHp - 1));
+  run.mpLost = Math.max(0, Math.min(run.mpLost, s.maxMp));
+  return true;
+}
+
+export function cloneRun(r: Run): Run {
+  const b = (x: Build): Build => ({ items: [...x.items], skills: [...x.skills], boons: x.boons && [...x.boons], npc: x.npc && [...x.npc] });
+  return { ...r, owned: b(r.owned), stages: r.stages.map(b), choices: [...r.choices], pts: { ...r.pts }, offers: r.offers, used: [...r.used] };
 }
 
 export function liveScore(run: Run) {
@@ -643,37 +705,51 @@ export function finalScore(run: Run) {
   return { total: liveScore(run) + gold + xp + hp + mp, gold, xp, hp, mp };
 }
 
-/** Server-side verification: replay purchase stages and return the final run. */
-export function replay(date: string, stages: Build[], choices: Choice[], finished: boolean): Run | string {
-  const run = newRun(date);
+/** Verification: replay a run from its class, purchases, NPC visits and reward choices. */
+export function replay(date: string, cls: string, stages: Build[], choices: Choice[], finished: boolean): Run | string {
+  const run = newRun(date, cls);
+  if (run.cls !== cls) return 'bad class';
+  if (!run.day.classes.some(c => c.id === cls)) return 'class not offered today';
   for (let i = 0; i < stages.length; i++) {
-    for (const id of [...stages[i].items, ...stages[i].skills]) if (!buy(run, id)) return `illegal purchase ${id} before room ${i + 1}`;
+    if (i === 0) { for (const id of [...stages[0].items, ...stages[0].skills]) if (!buy(run, id)) return `illegal purchase ${id}`; }
+    else for (const key of stages[i].npc ?? []) if (!npcBuy(run, key)) return `illegal npc action ${key} before room ${i + 1}`;
     if (i === choices.length && finished) break;
-    fight(run);
+    fight(run, false);
     if (run.dead) break;
     if (i < choices.length) choose(run, choices[i]); else return 'missing reward choice';
   }
   return run;
 }
 
-/** The reference "random build" used for balancing: buys each affordable thing with 75% chance, every visit. */
+/** The reference "random build": picks a random offered class, then buys random affordable things until nothing is affordable. */
+export function randomRun(date: string, r: Rng, d = day(date)): Run {
+  return newRun(date, d.classes[Math.floor(r() * d.classes.length)].id, d);
+}
 export function randomShopper(run: Run, r: Rng) {
-  const d = run.day;
-  for (const m of shuffle(r, [...d.shop.items, ...d.shop.skills])) if (r() < 0.75) buy(run, m.id);
+  const mods = [...run.day.shop.items, ...run.day.shop.skills];
+  for (;;) {
+    const ok = mods.filter(m => !run.owned.items.includes(m.id) && !run.owned.skills.includes(m.id) && (ITEMS.includes(m) ? run.gold : run.xp) >= run.day.price[m.id]);
+    if (!ok.length) return;
+    buy(run, ok[Math.floor(r() * ok.length)].id);
+  }
+}
+export function randomNpc(run: Run, r: Rng) {
+  for (;;) {
+    const ok = run.offers.filter(o => o.spend && !run.used.includes(o.key) && run.gold >= o.gold && run.xp >= o.xp);
+    if (!ok.length) return;
+    if (!npcBuy(run, ok[Math.floor(r() * ok.length)].key)) return;
+  }
 }
 export const randomChoice = (r: Rng): Choice => (['loot', 'purse', 'skip'] as Choice[])[Math.floor(r() * 3)];
-
-/** Share of random builds that clear the daily rooms at a given difficulty. */
-export function clearRate(date: string, diff: number, samples: number): number {
-  const d = day(date, diff);
-  const r = mulberry32(hashStr(date + ':calib'));
-  let ok = 0;
-  for (let k = 0; k < samples; k++) {
-    const run = newRun(date, d);
-    while (!run.dead && run.room < DAILY_ROOMS) { randomShopper(run, r); fight(run, false); if (!run.dead) choose(run, randomChoice(r)); }
-    if (!run.dead) ok++;
+/** One random build played through the daily rooms. */
+export function randomPlay(date: string, r: Rng, d = day(date)): Run {
+  const run = randomRun(date, r, d);
+  randomShopper(run, r);
+  while (!run.dead && run.room < DAILY_ROOMS) {
+    fight(run, false);
+    if (!run.dead) { choose(run, randomChoice(r)); if (run.room < DAILY_ROOMS) randomNpc(run, r); }
   }
-  return ok / samples;
+  return run;
 }
 
 function bossType(f: Foe) { return BOSSES.find(b => b.ch === f.ch)?.name ?? 'monster'; }

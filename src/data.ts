@@ -42,9 +42,9 @@ export const STATUS_INFO: Record<Status, { name: string; icon: string; color: st
 };
 export const REACTIONS = [
   ['Explosion', 'Burn + Oil', 'Big blast on the target, half to every other foe.'],
-  ['Steam', 'Burn + Wet', 'Puts the fire out and blinds: its next attack misses.'],
+  ['Steam', 'Burn + Wet', 'Puts the fire out and blinds: its next attack misses. Then it can\'t be blinded or frozen for 2 turns (bosses 3).'],
   ['Thaw', 'Burn + Chill', 'Melts the chill for a burst of 3x chill + burn damage.'],
-  ['Freeze', 'Chill + Wet', 'Frozen at once: skips its next turn.'],
+  ['Freeze', 'Chill + Wet', 'Frozen at once: skips its next turn. Then it can\'t be frozen or blinded for 2 turns (bosses 3).'],
   ['Conduct', 'Shock + Wet', 'Arcs 4x shock damage to every wet foe.'],
   ['Toxic smoke', 'Poison + Burn', 'Half its poison spreads to every other foe.'],
   ['Shatter', 'Hit on Frozen', 'Hits deal +50% and break the ice.'],

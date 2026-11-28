@@ -1223,8 +1223,18 @@ function drawFlat(ctx: CanvasRenderingContext2D, rows: string[], ox: number, oy:
   }
 }
 
+/** A boon icon: an item shape in a gold-and-violet "upgrade" palette. */
+export function shapeSprite(shape: string, key: string): string {
+  const k = 'b:' + key;
+  if (cache.has(k)) return cache.get(k)!;
+  const pal = ['#ffd84a', '#b48aff', '#fff3a0', '#ff7ac0'];
+  const c = canvas(), ctx = c.getContext('2d')!;
+  drawMask(ctx, grid(S[shape] ?? S.gem, 12), 2, 1, ch => (ch === '.' ? undefined : pal['abcd'.indexOf(ch)] ?? pal[0]));
+  const url = c.toDataURL(); cache.set(k, url); return url;
+}
+
 export function classSprite(id: string, color: string): string {
-  const k = 'c:' + id;
+  const k = 'c:' + id + color;
   if (cache.has(k)) return cache.get(k)!;
   const pal: Record<string, string> = { h: color, b: shade(color, -0.3), f: '#ffd9c0', e: '#2a1a2e', i: '#ffffff', k: '#ff9ab0', p: '#e8eef8', w: '#b07a4a', g: '#fff27a' };
   const url = charCanvas(grid(CHIBI_CLASS[id] ?? CHIBI_CLASS.rogue, 12), ch => pal[ch]);

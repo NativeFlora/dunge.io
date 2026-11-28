@@ -28,7 +28,9 @@ export const BASE: Stats = {
   restHeal: 0.15, potions: 0, revives: 0, opener: 0, splash: 0, double: 0, execute: 0, rage: 0,
 };
 
-export const BUDGET = { gold: 60, xp: 24 };
+export const BUDGET = { gold: 40, xp: 14 };
+export const DAILY_ROOMS = 5;
+export const reward = (n: number) => ({ gold: 10 + 2 * n, xp: 3 + n });
 export const SHOP_SIZE = { items: 10, skills: 10 };
 
 const m = (id: string, name: string, glyph: string, cost: number, desc: string, stats?: Partial<Stats>, flags?: Flag[]): Mod =>
@@ -143,9 +145,26 @@ export const MONSTERS: MonsterType[] = [
 
 export const BOSSES: MonsterType[] = [
   { ch: 'G', name: 'goblin king', hp: 60, atk: 9, def: 2, spd: 10, minRoom: 5, art: [' vVv', ' (G)', '/|#|\\', ' | |', ' / \\'] },
-  { ch: 'O', name: 'ogre', hp: 90, atk: 13, def: 3, spd: 7, minRoom: 10, art: ['  ___', ' ( O )', '/|###|\\', ' |###|', ' /   \\'] },
-  { ch: 'X', name: 'xorn', hp: 110, atk: 16, def: 6, spd: 9, minRoom: 15, art: [' /X X\\', '| XXX |', ' \\___/', ' /| |\\'] },
-  { ch: 'D', name: 'dragon', hp: 160, atk: 20, def: 6, spd: 10, minRoom: 20, art: ['      __/D\\', ' /\\  /  __/', '/  \\/  (', '\\_/\\  __)', '   /_/ \\_'] },
+  { ch: 'O', name: 'ogre', hp: 90, atk: 13, def: 3, spd: 7, minRoom: 5, art: ['  ___', ' ( O )', '/|###|\\', ' |###|', ' /   \\'] },
+  { ch: 'X', name: 'xorn', hp: 110, atk: 16, def: 6, spd: 9, minRoom: 5, art: [' /X X\\', '| XXX |', ' \\___/', ' /| |\\'] },
+  { ch: 'M', name: 'minotaur', hp: 100, atk: 15, def: 4, spd: 9, minRoom: 5, art: ['  \\_M_/', '  ( oo )', ' /|####|\\', '  |#  #|', '  /    \\'] },
+  { ch: 'L', name: 'lich', hp: 75, atk: 17, def: 3, spd: 11, minRoom: 5, art: ['  _L_', ' (x x)', '/|~~~|\\', ' |~~~|', ' /___\\'] },
+  { ch: 'D', name: 'dragon', hp: 140, atk: 19, def: 6, spd: 10, minRoom: 5, art: ['      __/D\\', ' /\\  /  __/', '/  \\/  (', '\\_/\\  __)', '   /_/ \\_'] },
 ];
 
 export const HERO_ART = ['\\ @', ' \\|\\', '  / \\'];
+
+export const BOSS_NAMES = ['Grubnash', 'Morwick', 'Vexa', 'Throg', 'Skarn', 'Ilmenor', 'Belzug', 'Quorra', 'Haldrek', 'Nyx', 'Ozric', 'Fenwyth', 'Krull', 'Zebulon', 'Mardok', 'Ysolde'];
+export const BOSS_EPITHETS = ['the Cruel', 'the Unwashed', 'the Hungry', 'the Ancient', 'Bonegnawer', 'the Hollow', 'of the Deep', 'the Patient', 'Ironhide', 'the Mad', 'Gravecaller', 'the Gilded'];
+export const HERO_NAMES = ['Rodney', 'Brin', 'Tamsin', 'Oswin', 'Mira', 'Corvin', 'Elsbet', 'Garrick', 'Wren', 'Ulric', 'Isolde', 'Fennick'];
+
+// 3-char box icons for skills (items use their glyph)
+export const SKILL_ICON: Record<string, string> = {
+  tough: '<3', grit: '[+]', firstaid: '+', precision: '.:.', footwork: '~>', brawler: '/+',
+  quick: '>>', meditate: '(o)', hide: '<3+', training: '/++', ironskin: '[#]', keen: '(*)',
+  thirst: '<~', retaliate: '<|>', pstrike: '!!!', endure: '<3!', wall: '[=]', deadly: '-*-',
+  regen: '+~', ambi: '//', herbal: '!+', cleave: '\\_/', wind: '~~~', evade: '~)', sprint: '>>>',
+  sharp: '-->', ambush: '!>', flurry: '///', assassin: 'x_x', berserk: '>:(', laststand: '|1|',
+  vamp: 'v^v', fortify: '[X]', execute: '-X-', whirl: '@~', giant: 'ooo', fireball: '*@*', trance: '>*<',
+  ward: '(+)', phoenix: '^v^',
+};

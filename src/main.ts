@@ -1,13 +1,10 @@
-import { BUDGET, ITEMS, SKILLS, Mod, HERO_ART } from './data';
-import { dailyShop, heroStats, simulate, Build, RunResult, Ev } from './sim';
-import { utcDate } from './rng';
+import { DAILY_ROOMS, HERO_ART, HERO_NAMES, ITEMS, SKILL_ICON, Mod } from './data';
+import { newRun, buy, sell, fight, heroStats, hpOf, Run, Ev, Foe } from './sim';
+import { hashStr, utcDate } from './rng';
 
 const W = 80, H = 26;
-const $ = (id: string) => document.getElementById(id)!;
-const screen = $('screen') as HTMLPreElement;
-const params = new URLSearchParams(location.search);
-const DATE = params.get('date') ?? utcDate();
-const shop = dailyShop(DATE);
+const screen = document.getElementById('screen') as HTMLPreElement;
+const DATE = new URLSearchParams(location.search).get('date') ?? utcDate();
 
 // ---------- grid ----------
 type Cell = { ch: string; c?: string };
@@ -16,6 +13,7 @@ const clear = () => (grid = Array.from({ length: H }, () => Array.from({ length:
 const put = (x: number, y: number, s: string, c?: string) => {
   for (let i = 0; i < s.length; i++) if (y >= 0 && y < H && x + i >= 0 && x + i < W) grid[y][x + i] = { ch: s[i], c };
 };
+const center = (y: number, s: string, c?: string) => put(Math.floor((W - s.length) / 2), y, s, c);
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const flush = () => {
   screen.innerHTML = grid.map(row => {
@@ -26,308 +24,401 @@ const flush = () => {
     return out;
   }).join('\n');
 };
+function box(x: number, y: number, w: number, h: number, c = 'wall', title?: string) {
+  put(x, y, '+' + '-'.repeat(w - 2) + '+', c);
+  for (let k = 1; k < h - 1; k++) { put(x, y + k, '|', c); put(x + w - 1, y + k, '|', c); }
+  put(x, y + h - 1, '+' + '-'.repeat(w - 2) + '+', c);
+  if (title) put(x + 2, y, ` ${title} `, 'b');
+}
+const bar = (v: number, max: number, n: number) => {
+  const f = Math.max(0, Math.min(n, Math.round((v / max) * n)));
+  return '[' + '#'.repeat(f) + '-'.repeat(n - f) + ']';
+};
+function sprite(x: number, base: number, art: string[], c: string) {
+  art.forEach((l, k) => { for (let j = 0; j < l.length; j++) if (l[j] !== ' ') put(x + j, base - art.length + 1 + k, l[j], c); });
+}
+const MIRROR: Record<string, string> = { '(': ')', ')': '(', '/': '\\', '\\': '/', '<': '>', '>': '<', '[': ']', ']': '[', '{': '}', '}': '{' };
+const mirror = (art: string[]) => {
+  const w = Math.max(...art.map(l => l.length));
+  return art.map(l => [...l.padEnd(w)].reverse().map(ch => MIRROR[ch] ?? ch).join('').replace(/\s+$/, ''));
+};
+const HERO = mirror(HERO_ART);
 
-// ---------- state ----------
+// ---------- clickable regions ----------
+interface Hit { x: number; y: number; w: number; h: number; id: string; act: () => void }
+let hits: Hit[] = [];
+const hitAt = (cx: number, cy: number) => hits.find(h => cx >= h.x && cx < h.x + h.w && cy >= h.y && cy < h.y + h.h);
+function button(x: number, y: number, label: string, id: string, act: () => void, hot = false) {
+  const t = `[ ${label} ]`;
+  put(x, y, t, hover === id || hot ? 'btnhot' : 'btn');
+  hits.push({ x, y, w: t.length, h: 1, id, act });
+  return t.length;
+}
+
+// ---------- persistence ----------
 const mem: Record<string, string> = {};
 const ls = {
   get(k: string): string | null { try { return localStorage.getItem(k); } catch { return mem[k] ?? null; } },
   set(k: string, v: string) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} },
 };
+interface Entry { name: string; score: number; rooms: number; killer: string; ranked: boolean; at: number; stages: Run['stages'] }
 const store = {
-  get name() { return ls.get('dungeio:name') ?? 'Rodney'; },
+  get name() { return ls.get('dungeio:name') ?? HERO_NAMES[hashStr(DATE) % HERO_NAMES.length]; },
   set name(v: string) { ls.set('dungeio:name', v); },
   board(): Entry[] { try { return JSON.parse(ls.get('dungeio:board:' + DATE) ?? '[]'); } catch { return []; } },
   save(e: Entry) { const b = this.board(); b.push(e); ls.set('dungeio:board:' + DATE, JSON.stringify(b)); },
 };
-interface Entry { name: string; score: number; rooms: number; killer: string; build: Build; ranked: boolean; at: number }
 
-const sel = { items: new Set<string>(), skills: new Set<string>() };
-let naming: string | null = null;
-let mode: 'shop' | 'run' | 'dead' = 'shop';
-let speed = 1;
-let skip = false;
-let runToken = 0;
+// ---------- state ----------
+type Mode = 'title' | 'shop' | 'battle' | 'victory' | 'end';
+let mode: Mode = 'title';
+let run: Run = newRun(DATE);
+let name = store.name;
+let nameFresh = true; // first keystroke replaces the default name
+let infinite = false;
+let hover = '';
+let cursor = 0;        // keyboard cursor over the 20 shop boxes
+let speed = 1, skip = false, token = 0;
+let lastAt = 0;
+const shopMods = () => [...run.day.shop.items, ...run.day.shop.skills];
+const isItem = (m: Mod) => ITEMS.includes(m);
+const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-const spent = () => ({
-  gold: [...sel.items].reduce((s, i) => s + ITEMS.find(m => m.id === i)!.cost, 0),
-  xp: [...sel.skills].reduce((s, i) => s + SKILLS.find(m => m.id === i)!.cost, 0),
-});
-const build = (): Build => ({
-  items: shop.items.filter(m => sel.items.has(m.id)).map(m => m.id),
-  skills: shop.skills.filter(m => sel.skills.has(m.id)).map(m => m.id),
-});
-const KEYS_I = 'abcdefghij', KEYS_S = 'klmnopqrst';
-
-// ---------- shop ----------
-function drawShop() {
-  clear(); hit = [];
-  const sp = spent();
-  const ranked = !store.board().some(e => e.ranked);
-  put(0, 0, `dunge.io`, 'y');
-  put(9, 0, `- daily dungeon ${DATE}`, 'd');
-  put(W - 24, 0, ranked ? 'ranked run available' : 'ranked run used: practice', ranked ? 'g' : 'd');
-  put(0, 2, `ITEMS`, 'b'); put(16, 2, `gold left: ${BUDGET.gold - sp.gold}`, 'y');
-  shop.items.forEach((m, i) => row(0, 3 + i, KEYS_I[i], m, sel.items.has(m.id), 'g', BUDGET.gold - sp.gold));
-  put(0, 13, `SKILLS`, 'b'); put(16, 13, `xp left: ${BUDGET.xp - sp.xp}`, 'c');
-  shop.skills.forEach((m, i) => row(0, 14 + i, KEYS_S[i], m, sel.skills.has(m.id), 'x', BUDGET.xp - sp.xp));
-
-  const { stats: s } = heroStats(build());
-  const pct = (v: number) => `${Math.round(v * 100)}%`;
-  put(0, 24, `Hp:${s.maxHp}  Atk:${s.atk}  Def:${s.def}  Spd:${s.spd}  Crit:${pct(s.crit)}  Dodge:${pct(s.dodge)}  Steal:${pct(s.lifesteal)}  Rest:${pct(s.restHeal)}`, 'w');
-  put(0, 25, naming !== null ? `Name: ${naming}_   [enter] save  [esc] cancel` : `[a-t] buy/sell   [enter] descend   [n] name: ${store.name}`, naming !== null ? 'y' : 'd');
+function render() {
+  clear(); hits = [];
+  ({ title: drawTitle, shop: drawShop, battle: () => {}, victory: drawVictory, end: drawEnd } as Record<Mode, () => void>)[mode]();
   flush();
 }
-function row(x: number, y: number, key: string, m: Mod, on: boolean, unit: string, left: number) {
-  const afford = on || m.cost <= left;
-  const cls = on ? 'sel' : afford ? '' : 'd';
-  put(x, y, `${key}) ${on ? '*' : ' '} ${m.glyph} ${m.name.padEnd(18)} ${(m.cost + (unit === 'g' ? 'g' : 'xp')).padStart(4)}  ${m.desc}`.padEnd(W - 1), cls);
-  hit.push({ y, act: () => toggle(unit === 'g' ? 'items' : 'skills', m) });
+
+// ---------- title ----------
+const LOGO = [
+  '     _                                  _',
+  '  __| |_   _ _ __   __ _  ___     (_) ___',
+  ' / _` | | | | \'_ \\ / _` |/ _ \\    | |/ _ \\',
+  '| (_| | |_| | | | | (_| |  __/  _ | | (_) |',
+  ' \\__,_|\\__,_|_| |_|\\__, |\\___| (_)|_|\\___/',
+  '                   |___/',
+];
+function statLines(s: ReturnType<typeof heroStats>['stats']) {
+  return [
+    ['HP', `${s.maxHp}`], ['ATK', `${s.atk}`], ['DEF', `${s.def}`], ['SPD', `${s.spd}`],
+    ['CRIT', pct(s.crit)], ['DODGE', pct(s.dodge)],
+  ];
 }
-let hit: { y: number; act: () => void }[] = [];
-function toggle(kind: 'items' | 'skills', m: Mod) {
-  const set = sel[kind];
-  if (set.has(m.id)) set.delete(m.id);
-  else {
-    const sp = spent();
-    const left = kind === 'items' ? BUDGET.gold - sp.gold : BUDGET.xp - sp.xp;
-    if (m.cost > left) return;
-    set.add(m.id);
-  }
-  drawShop();
+function drawTitle() {
+  LOGO.forEach((l, i) => put(18, i, l, 'y'));
+  center(7, `daily dungeon  ${DATE}  -  ${DAILY_ROOMS} rooms, then infinite`, 'd');
+
+  put(6, 9, 'Name your hero:', 'w');
+  put(22, 9, (name + (Date.now() % 1000 < 500 ? '_' : ' ')).padEnd(17), nameFresh ? 'inputsel' : 'input');
+  hits.push({ x: 22, y: 9, w: 17, h: 1, id: 'name', act: () => {} });
+  put(41, 9, '(type to rename)', 'd');
+
+  box(4, 11, 34, 10, 'wall', "TODAY'S HERO");
+  sprite(8, 18, HERO, 'y');
+  statLines(run.day.base).forEach(([k, v], i) => put(18, 13 + i, `${k.padEnd(6)}${v.padStart(4)}`, 'w'));
+
+  const boss = run.day.boss;
+  box(42, 11, 34, 10, 'wall', 'ROOM 5 BOSS');
+  sprite(46, 18, mirror(boss.art), 'boss');
+  put(59, 13, run.day.bossName.split(' ')[0], 'boss');
+  put(59, 14, run.day.bossName.split(' ').slice(1).join(' '), 'boss');
+  put(59, 16, `the ${boss.name}`, 'm');
+
+  center(22, `Starting purse: ${run.gold} gold, ${run.xp} xp. Earn more after every room.`, 'd');
+  const ranked = !store.board().some(e => e.ranked);
+  const label = 'ENTER THE DUNGEON';
+  button(Math.floor((W - label.length - 4) / 2), 24, label, 'start', startRun, true);
+  put(0, 25, ranked ? 'ranked run available' : 'ranked run used today: this is practice', ranked ? 'g' : 'd');
+}
+function startRun() {
+  nameFresh = true;
+  name = name.trim() || store.name; store.name = name;
+  run = newRun(DATE); infinite = false; cursor = 0; hover = '';
+  mode = 'shop'; render();
+}
+
+// ---------- shop ----------
+const BX = 5, BW = 5, GAP = 2;
+const iconOf = (m: Mod) => (isItem(m) ? m.glyph : SKILL_ICON[m.id]);
+const iconClass = (m: Mod) => {
+  if (!isItem(m)) return 'x';
+  if (')}/'.includes(m.glyph)) return 'y';
+  if ('[]'.includes(m.glyph)) return 'c';
+  if ('!,:'.includes(m.glyph)) return 'g';
+  return 'p';
+};
+function owned(m: Mod) { return (isItem(m) ? run.owned.items : run.owned.skills).includes(m.id); }
+function boughtNow(m: Mod) { const st = run.stages[run.room]; return (isItem(m) ? st.items : st.skills).includes(m.id); }
+function afford(m: Mod) { return (isItem(m) ? run.gold : run.xp) >= m.cost; }
+function toggleMod(m: Mod) { if (owned(m)) sell(run, m.id); else buy(run, m.id); render(); }
+
+function drawShop() {
+  const next = run.room + 1;
+  const { stats: s } = heroStats(run.day, run.owned);
+  put(0, 0, 'dunge.io', 'y'); put(9, 0, DATE, 'd');
+  const tag = next > DAILY_ROOMS ? `NEXT: ROOM ${next}  (INFINITE)` : `NEXT: ROOM ${next} / ${DAILY_ROOMS}`;
+  put(W - tag.length, 0, tag, next % DAILY_ROOMS === 0 ? 'boss' : 'y');
+  put(0, 1, `${name}`, 'w');
+  put(18, 1, `HP ${hpOf(run)}/${s.maxHp} ${bar(hpOf(run), s.maxHp, 10)}`, hpOf(run) < s.maxHp * 0.3 ? 'r' : 'g');
+  put(48, 1, `Score ${run.score}`, 'y');
+
+  const row = (mods: Mod[], y: number, label: string, purse: string, cls: string, off: number) => {
+    put(1, y, label, 'b'); put(1 + label.length + 2, y, purse, cls);
+    mods.forEach((m, i) => {
+      const x = BX + i * (BW + GAP), id = m.id, by = y + 1;
+      const isHover = hover === id || (hover === '' && cursor === off + i);
+      const own = owned(m);
+      const bc = isHover ? 'y' : own ? 'g' : afford(m) ? 'wall' : 'd';
+      box(x, by, BW, 3, bc);
+      const ic = iconOf(m);
+      put(x + 1, by + 1, ic.length === 1 ? ` ${ic} ` : ic.padEnd(3), own ? 'sel' : afford(m) ? iconClass(m) : 'd');
+      put(x, by + 3, (own ? ' got' : `${m.cost}${isItem(m) ? 'g' : 'xp'}`.padStart(4)), own ? 'g' : afford(m) ? cls : 'd');
+      hits.push({ x, y: by, w: BW, h: 4, id, act: () => { cursor = off + i; toggleMod(m); } });
+    });
+  };
+  row(run.day.shop.items, 3, 'ITEMS', `gold ${run.gold}`, 'y', 0);
+  row(run.day.shop.skills, 9, 'SKILLS', `xp ${run.xp}`, 'c', 10);
+
+  // detail panel
+  const mods = shopMods();
+  const sel = mods.find(m => m.id === hover) ?? mods[cursor];
+  box(0, 15, W, 5, 'wall', isItem(sel) ? 'ITEM' : 'SKILL');
+  put(2, 16, `${iconOf(sel)}  ${sel.name}`, iconClass(sel) === 'x' ? 'c' : iconClass(sel));
+  put(40, 16, `${sel.cost} ${isItem(sel) ? 'gold' : 'xp'}`, isItem(sel) ? 'y' : 'c');
+  put(2, 17, sel.desc, 'w');
+  const status = owned(sel)
+    ? boughtNow(sel) ? 'Owned. Click again to sell back.' : 'Owned.'
+    : afford(sel) ? 'Click to buy.' : `Not enough ${isItem(sel) ? 'gold' : 'xp'}.`;
+  put(2, 18, status, owned(sel) ? 'g' : afford(sel) ? 'd' : 'r');
+
+  // stats
+  put(0, 21, statLines(s).map(([k, v]) => `${k} ${v}`).join('  '), 'w');
+  const extra = [
+    s.lifesteal && `steal ${pct(s.lifesteal)}`, s.thorns && `thorns ${pct(s.thorns)}`, s.regen && `regen ${s.regen}`,
+    s.splash && `splash ${pct(s.splash)}`, s.double && `double ${pct(s.double)}`, s.opener && `volley ${s.opener}`,
+    s.execute && `execute ${pct(s.execute)}`, s.rage && `rage ${pct(s.rage)}`,
+    s.potions - run.potionsUsed > 0 && `potions ${s.potions - run.potionsUsed}`,
+    s.revives - run.revivesUsed > 0 && `revives ${s.revives - run.revivesUsed}`, `rest ${pct(s.restHeal)}`,
+  ].filter(Boolean).join('  ');
+  put(0, 22, extra.slice(0, W), 'd');
+
+  const label = next % DAILY_ROOMS === 0 ? `FIGHT ${run.day.bossName.toUpperCase()}` : `FIGHT ROOM ${next}`;
+  button(W - label.length - 4, 24, label, 'fight', () => playRoom(), true);
+  put(0, 24, '[arrows] browse  [enter] buy/sell', 'd');
+  put(0, 25, '[f] fight', 'd');
 }
 
 // ---------- battle ----------
 interface Pop { i: number; text: string; c: string }
-interface Frame { lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean }
-const HERO_X = 58, HERO_BASE = 13;
-const SLOTS: [number, number][] = [[24, 9], [24, 14], [6, 9], [6, 14]];
-const BOSS_SLOTS: [number, number][] = [[8, 13], [30, 14]];
+interface Frame { intro?: boolean; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean }
+const HERO_X = 10, HERO_BASE = 13;
+const SLOTS: [number, number][] = [[46, 9], [46, 14], [64, 9], [64, 14]];
+const BOSS_SLOTS: [number, number][] = [[58, 14], [42, 14]];
 let gone = new Set<number>();
-let killCount = 0;
+let shownKills = 0;
 
-function foePos(res: RunResult, room: number, i: number): [number, number] {
-  const foes = res.roomFoes[room - 1];
-  return (foes[0].boss ? BOSS_SLOTS : SLOTS)[i];
-}
-
-function sprite(x: number, base: number, art: string[], c: string) {
-  art.forEach((l, k) => { for (let j = 0; j < l.length; j++) if (l[j] !== ' ') put(x + j, base - art.length + 1 + k, l[j], c); });
-}
-
-function bar(v: number, max: number, n: number) {
-  const f = Math.max(0, Math.round((v / max) * n));
-  return '[' + '#'.repeat(f) + '-'.repeat(n - f) + ']';
-}
-
-function box(x: number, y: number, w: number, h: number, title: string) {
-  put(x, y, '+' + '-'.repeat(w - 2) + '+', 'wall');
-  for (let k = 1; k < h - 1; k++) { put(x, y + k, '|', 'wall'); put(x + w - 1, y + k, '|', 'wall'); }
-  put(x, y + h - 1, '+' + '-'.repeat(w - 2) + '+', 'wall');
-  put(x + 2, y, ` ${title} `, 'b');
-}
-
-function drawBattle(res: RunResult, ev: Ev, f: Frame, log: string[]) {
-  clear();
-  const foes = res.roomFoes[ev.room - 1];
-  put(0, 0, ev.msg.slice(0, 62), 'w');
-  put(W - 10, 0, `ROOM ${String(ev.room).padStart(3)}`, foes[0].boss ? 'boss' : 'y');
-  // backdrop: brick wall + floor
+function drawBattle(foes: Foe[], ev: Ev, f: Frame, log: string[]) {
+  clear(); hits = [];
+  const pos = (i: number) => (foes[0].boss ? BOSS_SLOTS : SLOTS)[i];
+  put(0, 0, ev.msg.slice(0, 64), 'w');
+  const tag = ev.room > DAILY_ROOMS ? `ROOM ${ev.room} INF` : `ROOM ${ev.room}/${DAILY_ROOMS}`;
+  put(W - tag.length, 0, tag, foes[0].boss ? 'boss' : 'y');
   for (let y = 2; y <= 4; y++) put(0, y, (y % 2 ? '__|___|' : '_|___|_').repeat(12).slice(0, W), 'wall');
   put(0, 5, '~'.repeat(W), 'floor');
   for (let y = 15; y <= 16; y++) put(0, y, (y === 15 ? '. . ' : ' . .').repeat(20), 'floor');
 
   foes.forEach((fo, i) => {
-    if (gone.has(i)) return;
-    const [x, base] = foePos(res, ev.room, i);
-    const dx = f.lunge === i ? 4 : 0;
+    if (gone.has(i) || f.intro) return;
+    const [x, base] = pos(i);
     const c = f.dying === i ? 'd' : f.flash?.includes(i) ? 'flash' : fo.boss ? 'boss' : 'm';
-    sprite(x + dx, base, fo.art, c);
+    sprite(x - (f.lunge === i ? 5 : 0), base, mirror(fo.art), c);
   });
-  const hx = HERO_X - (f.lunge === -1 ? 5 : 0);
-  if (f.heroDead) sprite(HERO_X - 2, HERO_BASE, ['', '', '__/x_x'], 'r');
-  else sprite(hx, HERO_BASE, HERO_ART, f.flash?.includes(-1) ? 'flash' : 'y');
+  if (f.heroDead) sprite(HERO_X, HERO_BASE, ['', '', 'x_x\\__'], 'r');
+  else sprite(HERO_X + (f.lunge === -1 ? 6 : 0), HERO_BASE, HERO, f.flash?.includes(-1) ? 'flash' : 'y');
 
   f.pops?.forEach(p => {
-    if (p.i === -1) put(HERO_X + 1, HERO_BASE - HERO_ART.length, p.text, p.c);
-    else {
-      const [x, base] = foePos(res, ev.room, p.i);
-      put(x + 1, base - foes[p.i].art.length, p.text, p.c);
-    }
+    if (p.i === -1) put(HERO_X + 1, HERO_BASE - HERO.length, p.text, p.c);
+    else { const [x, base] = pos(p.i); put(x + 1, base - foes[p.i].art.length, p.text, p.c); }
   });
-  if (f.banner) put(Math.floor((W - f.banner[0].length) / 2) + 6, 7, f.banner[0], f.banner[1]);
+  if (f.banner) center(7, f.banner[0], f.banner[1]);
 
-  // panels
-  box(0, 17, 38, 6, 'ENEMIES');
+  box(0, 17, 38, 6, 'wall', name.slice(0, 16).toUpperCase());
+  put(2, 18, `HP ${String(ev.hp).padStart(3)}/${ev.maxHp}  ${bar(ev.hp, ev.maxHp, 16)}`, ev.hp < ev.maxHp * 0.3 ? 'r' : 'g');
+  const { stats: st } = heroStats(run.day, run.owned);
+  put(2, 19, `ATK ${st.atk}  DEF ${st.def}  SPD ${st.spd}  CRIT ${pct(st.crit)}`, 'w');
+  put(2, 20, `Kills ${shownKills}`, 'y');
+  box(40, 17, 40, 6, 'wall', 'ENEMIES');
   foes.forEach((fo, i) => {
     const hp = ev.foes[i];
-    put(2, 18 + i, `${fo.ch} ${fo.name.padEnd(12)} ${String(hp).padStart(3)}/${String(fo.maxHp).padEnd(3)} ${bar(hp, fo.maxHp, 8)}`, hp > 0 ? (fo.boss ? 'boss' : 'm') : 'd');
+    put(42, 18 + i, `${fo.ch} ${fo.name.slice(0, 14).padEnd(14)} ${String(hp).padStart(3)}/${String(fo.maxHp).padEnd(3)} ${bar(hp, fo.maxHp, 8)}`.slice(0, 37), hp > 0 ? (fo.boss ? 'boss' : 'm') : 'd');
   });
-  box(40, 17, 40, 6, store.name.slice(0, 16).toUpperCase());
-  const low = ev.hp < ev.maxHp * 0.3;
-  put(42, 18, `HP ${String(ev.hp).padStart(3)}/${ev.maxHp}  ${bar(ev.hp, ev.maxHp, 16)}`, low ? 'r' : 'g');
-  const { stats: st } = heroStats(res.build);
-  put(42, 19, `ATK ${st.atk}  DEF ${st.def}  SPD ${st.spd}  CRIT ${Math.round(st.crit * 100)}%`, 'w');
-  put(42, 20, `Kills ${killCount}   Score ${(ev.room - 1) * 100 + killCount * 10}`, 'y');
-
-  log.slice(-2).forEach((l, i) => put(0, 23 + i, l.slice(0, W), i === log.slice(-2).length - 1 ? 'w' : 'd'));
-  put(0, 25, `[1-4] speed ${speed}x   [space] skip to result`, 'd');
+  log.slice(-2).forEach((l, i, a) => put(0, 23 + i, l.slice(0, W), i === a.length - 1 ? 'w' : 'd'));
+  put(0, 25, `[1-4] speed ${speed}x   [space] skip battle`, 'd');
   flush();
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, skip ? 0 : ms / speed));
 
-async function play(res: RunResult) {
-  const token = ++runToken;
-  mode = 'run'; skip = false; killCount = 0;
+async function playRoom() {
+  if (mode !== 'shop') return;
+  const my = ++token;
+  mode = 'battle'; skip = false; gone = new Set(); hover = '';
+  const killsBefore = run.kills;
+  shownKills = killsBefore;
+  const { events, foes } = fight(run);
   const log: string[] = [];
-  const show = (ev: Ev, f: Frame = {}) => { if (token === runToken) drawBattle(res, ev, f, log); };
-  for (const ev of res.events) {
-    if (token !== runToken) return;
+  const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(foes, ev, f, log); };
+  for (const ev of events) {
+    if (my !== token) return;
     if (ev.msg) log.push(ev.msg);
     switch (ev.kind) {
       case 'room':
-        gone = new Set();
-        show(ev, { banner: [`=== ROOM ${ev.room} ===`, res.roomFoes[ev.room - 1][0].boss ? 'boss' : 'y'] });
-        await sleep(700);
-        show(ev); await sleep(250);
-        break;
+        show(ev, { intro: true, banner: [foes[0].boss ? `=== ${foes[0].name.toUpperCase()} ===` : `=== ROOM ${ev.room} ===`, foes[0].boss ? 'boss' : 'y'] });
+        await sleep(900); show(ev); await sleep(250); break;
       case 'hit': case 'crit': {
-        const heroAtk = ev.actor === -1;
         const crit = ev.kind === 'crit';
         const pop: Pop = { i: ev.target, text: `-${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : 'r' };
         show(ev, { lunge: ev.actor, flash: [ev.target], pops: [pop] }); await sleep(crit ? 380 : 260);
-        show(ev, { pops: [pop] }); await sleep(heroAtk ? 120 : 160);
-        break;
+        show(ev, { pops: [pop] }); await sleep(140); break;
       }
       case 'spell': {
         const idx = ev.foes.map((_, i) => i).filter(i => !gone.has(i));
-        show(ev, { lunge: -1, flash: idx, pops: idx.map(i => ({ i, text: `*-${ev.amt}*`, c: 'c' })) }); await sleep(450);
-        break;
+        show(ev, { lunge: -1, flash: idx, pops: idx.map(i => ({ i, text: `*-${ev.amt}*`, c: 'c' })) }); await sleep(450); break;
       }
       case 'miss': case 'block':
-        show(ev, { lunge: ev.actor, pops: [{ i: -1, text: ev.kind, c: 'c' }] }); await sleep(260);
-        show(ev); await sleep(100);
-        break;
+        show(ev, { lunge: ev.actor, pops: [{ i: -1, text: ev.kind, c: 'c' }] }); await sleep(260); show(ev); await sleep(100); break;
       case 'heal':
         if (!ev.msg) { show(ev); break; }
-        show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350);
-        break;
+        show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
       case 'revive':
-        show(ev, { banner: ['*** REVIVED ***', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(700);
-        break;
+        show(ev, { banner: ['*** REVIVED ***', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
       case 'kill':
-        killCount++;
-        show(ev, { dying: ev.target }); await sleep(220);
-        gone.add(ev.target);
-        show(ev); await sleep(120);
-        break;
+        shownKills++;
+        show(ev, { dying: ev.target }); await sleep(220); gone.add(ev.target); show(ev); await sleep(120); break;
       case 'clear':
-        show(ev, { banner: ['~ VICTORY ~', 'g'] }); await sleep(650);
-        break;
+        show(ev, { banner: ['~ VICTORY ~', 'g'] }); await sleep(900); break;
       case 'death':
-        show(ev, { heroDead: true, banner: ['YOU DIED', 'r'] }); await sleep(1400);
-        break;
+        show(ev, { heroDead: true, banner: ['YOU DIED', 'r'] }); await sleep(1500); break;
     }
   }
-  if (token === runToken) drawDead(res);
+  if (my !== token) return;
+  if (run.dead) finish();
+  else if (run.room === DAILY_ROOMS && !infinite) { mode = 'victory'; render(); }
+  else { mode = 'shop'; cursor = 0; render(); }
 }
 
-// ---------- tombstone ----------
-let lastRes: RunResult | null = null;
-function drawDead(res: RunResult) {
-  mode = 'dead'; lastRes = res;
-  clear();
-  const nm = store.name.slice(0, 16);
-  const stone = [
-    '                __________',
-    '               /          \\',
-    '              /    REST    \\',
-    '             /      IN      \\',
-    '            /     PEACE      \\',
-    '           /                  \\',
-    `           |${center(nm, 18)}|`,
-    `           |${center(res.score + ' pts', 18)}|`,
-    `           |${center('killed by ' + (/^[aeiou]/.test(res.killer) ? 'an' : 'a'), 18)}|`,
-    `           |${center(res.killer, 18)}|`,
-    `           |${center('in room ' + (res.rooms + 1), 18)}|`,
-    `           |${center(DATE, 18)}|`,
-    '          *|     *  *  *      | *',
-    '  ________)/\\\\_//(\\/(/\\)/\\//\\/|_)_______',
-  ];
-  stone.forEach((l, i) => put(0, 1 + i, l, i < 12 ? 'w' : 'g'));
-
-  const board = store.board().filter(e => e.ranked).concat(store.board().filter(e => !e.ranked));
-  put(46, 1, `TODAY'S RUNS (local)`, 'b');
-  const top = [...board].sort((a, b) => b.score - a.score).slice(0, 12);
-  top.forEach((e, i) => put(46, 3 + i, `${String(i + 1).padStart(2)}. ${e.name.slice(0, 10).padEnd(10)} ${String(e.score).padStart(5)}${e.ranked ? '' : ' p'}`, e.at === lastAt ? 'y' : 'w'));
-  put(46, 16, `p = practice run`, 'd');
-
-  const names = [...res.build.items.map(i => ITEMS.find(m => m.id === i)!.name), ...res.build.skills.map(i => SKILLS.find(m => m.id === i)!.name)];
-  put(0, 17, `Build: ${names.join(', ') || 'bare hands'}`.slice(0, W), 'd');
-  put(0, 18, `Rooms cleared: ${res.rooms}   Kills: ${res.kills}   Score: ${res.score}`, 'y');
-  put(0, 25, `[r] new build (practice)   [s] copy result   [w] watch again`, 'd');
-  flush();
-}
-let lastAt = 0;
-const center = (s: string, n: number) => { s = s.slice(0, n); const l = Math.floor((n - s.length) / 2); return ' '.repeat(l) + s + ' '.repeat(n - s.length - l); };
-
-function shareText(res: RunResult) {
-  const glyphs = [...res.build.items.map(i => ITEMS.find(m => m.id === i)!.glyph), ...res.build.skills.map(() => '+')].join('');
-  const bar = '#'.repeat(Math.min(res.rooms, 30));
-  return `dunge.io ${DATE}\nRoom ${res.rooms + 1} | ${res.score} pts | slain by ${res.killer}\n@${bar}\n${glyphs}`;
+// ---------- victory / end ----------
+const TROPHY = ['  ___________', " '._==_==_=_.'", ' .-\\:      /-.', '| (|:.     |) |', " '-|:.     |-'", '   \\::.    /', "    '::. .'", '      ) (', "    _.' '._", '   `"""""""`'];
+function drawVictory() {
+  sprite(4, 12, TROPHY, 'y');
+  put(26, 2, `${run.day.bossName} is slain!`, 'boss');
+  put(26, 4, `${name} conquered today's dungeon.`, 'w');
+  put(26, 6, `Score: ${run.score}`, 'y');
+  put(26, 7, `Kills: ${run.kills}`, 'w');
+  put(26, 9, 'Keep going in infinite mode: rooms keep getting', 'd');
+  put(26, 10, 'harder, the shop stays open, and every room adds', 'd');
+  put(26, 11, 'to your score. Death ends the run but keeps it.', 'd');
+  const w = button(26, 14, 'CONTINUE: INFINITE MODE', 'inf', () => { infinite = true; mode = 'shop'; cursor = 0; render(); }, true);
+  button(26 + w + 2, 14, 'FINISH RUN', 'fin', finish);
+  put(26, 16, '[c] continue   [f] finish', 'd');
 }
 
-function copyShare() {
-  if (!lastRes) return;
-  const done = (ok: boolean) => { put(0, 21, ok ? 'Copied to clipboard.'.padEnd(40) : 'Clipboard blocked. Result below:'.padEnd(40), 'g'); if (!ok) shareText(lastRes!).split('\n').forEach((l, i) => put(46, 18 + i, l.slice(0, 34), 'w')); flush(); };
-  try { navigator.clipboard.writeText(shareText(lastRes)).then(() => done(true), () => done(false)); } catch { done(false); }
-}
-
-function descend() {
-  const b = build();
-  const res = simulate(DATE, b);
+function finish() {
   const ranked = !store.board().some(e => e.ranked);
   lastAt = Date.now();
-  store.save({ name: store.name, score: res.score, rooms: res.rooms, killer: res.killer, build: b, ranked, at: lastAt });
-  play(res);
+  store.save({ name, score: run.score, rooms: run.room, killer: run.killer, ranked, at: lastAt, stages: run.stages });
+  mode = 'end'; render();
+}
+
+const fit = (s: string, n: number) => { s = s.slice(0, n); const l = Math.floor((n - s.length) / 2); return ' '.repeat(l) + s + ' '.repeat(n - s.length - l); };
+function drawEnd() {
+  if (run.dead) {
+    const art = [
+      '                __________', '               /          \\', '              /    REST    \\',
+      '             /      IN      \\', '            /     PEACE      \\', '           /                  \\',
+      `           |${fit(name, 18)}|`, `           |${fit(run.score + ' pts', 18)}|`, `           |${fit('slain by', 18)}|`,
+      `           |${fit(run.killer, 18)}|`, `           |${fit('in room ' + (run.room + 1), 18)}|`, `           |${fit(DATE, 18)}|`,
+      '          *|     *  *  *      | *', '  ________)/\\\\_//(\\/(/\\)/\\//\\/|_)_______',
+    ];
+    art.forEach((l, i) => put(0, 1 + i, l, i < 12 ? 'w' : 'g'));
+  } else {
+    sprite(10, 11, TROPHY, 'y');
+    put(4, 13, `${name} retired victorious`, 'w');
+  }
+  const board = store.board();
+  put(46, 1, "TODAY'S RUNS (this browser)", 'b');
+  [...board].sort((a, b) => b.score - a.score).slice(0, 12).forEach((e, i) =>
+    put(46, 3 + i, `${String(i + 1).padStart(2)}. ${e.name.slice(0, 12).padEnd(12)} ${String(e.score).padStart(5)} R${String(e.rooms).padEnd(3)}${e.ranked ? '' : 'p'}`, e.at === lastAt ? 'y' : 'w'));
+  put(46, 16, 'R = rooms cleared, p = practice', 'd');
+  put(0, 17, `Rooms cleared: ${run.room}   Kills: ${run.kills}   Score: ${run.score}`, 'y');
+  const names = [...run.owned.items, ...run.owned.skills].map(id => shopMods().find(m => m.id === id)!.name);
+  put(0, 18, `Build: ${names.join(', ') || 'bare hands'}`.slice(0, W), 'd');
+  let x = 0;
+  x += button(x, 23, 'NEW RUN (PRACTICE)', 'again', () => { mode = 'title'; render(); }) + 2;
+  button(x, 23, 'COPY RESULT', 'copy', copyShare);
+}
+function shareText() {
+  const path = Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
+    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? 'B' : '#' : i === run.room && run.dead ? 'x' : '.').join('');
+  return `dunge.io ${DATE}\n${run.score} pts | ${run.room} rooms${run.room >= DAILY_ROOMS ? ' | boss slain' : ''}\n@${path}`;
+}
+function copyShare() {
+  const done = (ok: boolean) => {
+    put(0, 21, ok ? 'Copied to clipboard.'.padEnd(40) : 'Clipboard blocked. Your result:'.padEnd(40), 'g');
+    if (!ok) shareText().split('\n').forEach((l, i) => put(46, 18 + i, l.slice(0, 34), 'w'));
+    flush();
+  };
+  try { navigator.clipboard.writeText(shareText()).then(() => done(true), () => done(false)); } catch { done(false); }
 }
 
 // ---------- input ----------
 document.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
-  if (mode === 'shop' && naming !== null) {
-    if (k === 'Enter') { if (naming.trim()) store.name = naming.trim(); naming = null; }
-    else if (k === 'Escape') naming = null;
-    else if (k === 'Backspace') naming = naming.slice(0, -1);
-    else if (k.length === 1 && naming.length < 16) naming += k;
-    e.preventDefault(); drawShop(); return;
-  }
-  if (mode === 'shop') {
-    const ii = KEYS_I.indexOf(k), si = KEYS_S.indexOf(k);
-    if (ii >= 0 && shop.items[ii]) toggle('items', shop.items[ii]);
-    else if (si >= 0 && shop.skills[si]) toggle('skills', shop.skills[si]);
-    else if (k === 'Enter') descend();
-    else if (k === 'n') { naming = ''; drawShop(); }
-  } else if (mode === 'run') {
+  if (mode === 'title') {
+    if (k === 'Enter') startRun();
+    else if (k === 'Backspace') { name = nameFresh ? '' : name.slice(0, -1); nameFresh = false; }
+    else if (k.length === 1 && /[\w .'-]/.test(k)) { if (nameFresh) name = ''; nameFresh = false; if (name.length < 16) name += k; }
+    else return;
+    e.preventDefault(); render();
+  } else if (mode === 'shop') {
+    const n = shopMods().length;
+    if (k === 'ArrowRight') cursor = (cursor + 1) % n;
+    else if (k === 'ArrowLeft') cursor = (cursor + n - 1) % n;
+    else if (k === 'ArrowDown' || k === 'ArrowUp') cursor = (cursor + 10) % n;
+    else if (k === 'Enter' || k === ' ') { toggleMod(shopMods()[cursor]); }
+    else if (k === 'f') { playRoom(); return; }
+    else return;
+    e.preventDefault(); hover = ''; render();
+  } else if (mode === 'battle') {
     if (k >= '1' && k <= '4') speed = [1, 2, 4, 8][+k - 1];
     if (k === ' ') { skip = true; e.preventDefault(); }
-  } else if (mode === 'dead') {
-    if (k === 'r') { mode = 'shop'; drawShop(); }
-    if (k === 'w' && lastRes) play(lastRes);
-    if (k === 's' && lastRes) copyShare();
+  } else if (mode === 'victory') {
+    if (k === 'c') { infinite = true; mode = 'shop'; cursor = 0; render(); }
+    if (k === 'f') finish();
   }
 });
-
-screen.addEventListener('click', e => {
-  const rect = screen.getBoundingClientRect();
-  const y = Math.floor(((e.clientY - rect.top) / rect.height) * H);
-  if (mode === 'shop') {
-    const h = hit.find(h => h.y === y);
-    if (h) h.act();
-    else if (y === 25) descend();
-  } else if (mode === 'run') skip = true;
-  else if (mode === 'dead' && y === 25) { const x = ((e.clientX - rect.left) / rect.width) * W; if (x < 28) { mode = 'shop'; drawShop(); } else if (x < 48) copyShare(); else if (lastRes) play(lastRes); }
+const cellOf = (e: MouseEvent) => {
+  const r = screen.getBoundingClientRect();
+  return [Math.floor(((e.clientX - r.left) / r.width) * W), Math.floor(((e.clientY - r.top) / r.height) * H)];
+};
+screen.addEventListener('mousemove', e => {
+  if (mode === 'battle') return;
+  const [x, y] = cellOf(e);
+  const id = hitAt(x, y)?.id ?? '';
+  screen.style.cursor = id && id !== 'name' ? 'pointer' : 'default';
+  if (id !== hover) {
+    // keep the last hovered shop box selected so its details stay readable
+    if (mode === 'shop' && !id && shopMods().some(m => m.id === hover)) return;
+    hover = id; render();
+  }
 });
+screen.addEventListener('click', e => {
+  if (mode === 'battle') { skip = true; return; }
+  const [x, y] = cellOf(e);
+  hitAt(x, y)?.act();
+});
+setInterval(() => { if (mode === 'title') render(); }, 500);
 
-drawShop();
+render();

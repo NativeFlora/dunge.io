@@ -372,7 +372,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     run.pts.vitality += Math.round(hp) * SCORE.vitality;
     ev('clear', `Victory! Room ${n} cleared in ${actions} actions.`);
     if (s.rest > 0) heroHeal(s.rest, `You rest (+${s.rest}).`);
-    mp = Math.min(s.maxMp, mp + s.rest);
+    mp = s.maxMp; // MP fully regenerates between rooms; HP only via Rest
   }
   run.lost = Math.round(s.maxHp - hp);
   run.mpLost = Math.round(s.maxMp - mp);

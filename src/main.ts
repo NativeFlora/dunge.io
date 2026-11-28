@@ -4,6 +4,7 @@ import {
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
+import { DIFFICULTY } from './difficulty';
 import { itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite } from './sprites';
 
 const screen = document.getElementById('screen') as HTMLDivElement;
@@ -119,6 +120,7 @@ function render() {
   if (pre) return;
   ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, choice: htmlChoice, victory: htmlVictory, end: htmlEnd } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
+  document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
 }
@@ -151,7 +153,7 @@ function htmlTitle() {
   return `
   <section class="hero-band">
     <h1>Today's delve</h1>
-    <p class="lede">${DAILY_ROOMS} rooms. One boss. Same dungeon for everyone. HP carries between rooms; only Rest restores it. Unspent gold and xp count toward your score.</p>
+    <p class="lede">${DAILY_ROOMS} rooms. One boss. Same dungeon for everyone. HP carries between rooms and only Rest restores it; MP refills after every room. Unspent gold and xp count toward your score.</p>
   </section>
   <section class="cols">
     <div class="card">
@@ -173,15 +175,25 @@ function htmlTitle() {
   </section>
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
-    <button class="primary" data-act="start">Enter the dungeon</button>
+    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter the dungeon</button><button data-act="random" title="A random dungeon, unranked">Random delve</button></div>
     <div class="mute small">${ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top ? ` Today's best: <b>${top.score.toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
-function startRun() {
+/** Random delve: a random calibrated day other than today, unranked and kept off the board. */
+let runDate = DATE;
+const isRandom = () => runDate !== DATE;
+function randomDate() {
+  const days = Object.keys(DIFFICULTY).filter(d => d !== DATE);
+  if (days.length) return days[Math.floor(Math.random() * days.length)];
+  const t = new Date(Date.UTC(2020, 0, 1) + Math.floor(Math.random() * 3000) * 864e5);
+  return t.toISOString().slice(0, 10);
+}
+function startRun(random = false) {
   const n = document.getElementById('name') as HTMLInputElement | null;
   if (n) name = n.value;
   name = name.trim().slice(0, 16) || store.name; store.name = name;
-  run = newRun(DATE); view = { run, name }; infinite = false; cursor = 0; hover = '';
+  runDate = random ? randomDate() : DATE;
+  run = newRun(runDate); view = { run, name }; infinite = false; cursor = 0; hover = '';
   mode = 'shop'; render();
 }
 
@@ -205,7 +217,7 @@ function htmlShop() {
   const boss = next % DAILY_ROOMS === 0;
   return `
   <section class="bar-top">
-    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}</span></div>
+    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span></div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
     <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
   </section>
@@ -251,7 +263,7 @@ function htmlChoice() {
     ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
     ${card('skip', 2, img(starSprite(), 'px big'), `+${skipBonus(n).toLocaleString()} score`, 'Take nothing and bank the points.', 'best for lean builds')}
   </section>
-  <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP and MP after each room. HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
+  <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully. HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
 }
 function pick(c: Choice) {
   choose(run, c);
@@ -433,6 +445,7 @@ function htmlVictory() {
 }
 
 function finish() {
+  if (isRandom()) { lastAt = Date.now(); lastFinal = finalScore(run); mode = 'end'; render(); return; }
   const ranked = !store.board().some(e => e.ranked);
   lastAt = Date.now();
   lastFinal = finalScore(run);
@@ -462,17 +475,19 @@ function htmlEnd() {
       <tr class="total"><td>Total</td><td>${f.total.toLocaleString()}</td></tr></table>
       <h3>Build</h3><div class="build">${build.length ? build.map(m => `<span title="${h(m.name)}">${img(spriteOf(m))}</span>`).join('') : '<span class="mute">bare hands</span>'}</div>
     </div>
-    <div class="card"><h2>${sharedState === 'ok' ? "Today's board" : "Today's runs (this browser)"}${sharedState === 'loading' ? ' <span class="mute small">loading…</span>' : ''}</h2>
+    ${isRandom() ? `<div class="card"><h2>Random delve</h2><p>Random delves are practice: they are not ranked and stay off the board.</p>
+      <p class="mute small">This dungeon: ${h(run.day.cls.name)} hero, ${h(run.day.bossName)} (${h(run.day.boss.name)}) in room ${DAILY_ROOMS}.</p>
+      <button class="primary" data-act="random">Another random delve</button>` : `<div class="card"><h2>${sharedState === 'ok' ? "Today's board" : "Today's runs (this browser)"}${sharedState === 'loading' ? ' <span class="mute small">loading…</span>' : ''}</h2>
       <ol class="board">${board.slice(0, 12).map(e => `<li class="${e.at === lastAt ? 'me' : ''}"><span>${h(e.name)}</span><span class="mute">${e.dead ? `room ${e.rooms + 1}` : `${e.rooms} rooms ✓`}${e.ranked === false ? ' · practice' : ''}</span><b>${e.score.toLocaleString()}</b></li>`).join('')}</ol>
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
-    </div>
+    `}</div>
   </section>
-  <section class="btns center"><button data-act="new">New run</button><button data-act="copy">Copy result</button><span id="copied" class="mute small"></span></section>`;
+  <section class="btns center"><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><span id="copied" class="mute small"></span></section>`;
 }
 function shareText() {
   const path = Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
     i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : run.choices[i] === 'loot' ? '🗡️' : run.choices[i] === 'purse' ? '🪙' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
-  return `dunge.io ${DATE}\n${lastFinal.total.toLocaleString()} pts · ${run.room} rooms\n${path}`;
+  return `dunge.io ${isRandom() ? 'random delve' : DATE}\n${lastFinal.total.toLocaleString()} pts · ${run.room} rooms\n${path}`;
 }
 function copyShare() {
   const out = document.getElementById('copied');
@@ -483,13 +498,14 @@ function copyShare() {
 // ---------- input ----------
 function act(a: string) {
   const [k, v] = a.split(':');
-  if (k === 'start') startRun();
+  if (k === 'start') startRun(false);
   else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }
   else if (k === 'fight') playRoom();
   else if (k === 'choose') pick(v as Choice);
   else if (k === 'inf') { infinite = true; mode = 'shop'; cursor = 0; render(); }
   else if (k === 'fin') finish();
-  else if (k === 'new') { mode = 'title'; render(); }
+  else if (k === 'new') { runDate = DATE; run = newRun(DATE); view = { run, name }; mode = 'title'; render(); }
+  else if (k === 'random') startRun(true);
   else if (k === 'copy') copyShare();
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
 }

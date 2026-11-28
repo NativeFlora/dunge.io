@@ -11,7 +11,7 @@ export interface Stats {
   thorns: number;    // fraction of damage taken reflected
   regen: number;     // hp per hero turn
   mpRegen: number;   // mp per hero turn
-  rest: number;      // HP and MP restored after each cleared room (HP never refills on its own)
+  rest: number;      // HP restored after each cleared room (HP never refills on its own; MP refills fully)
   potions: number;   // heal 50% when below 30%
   revives: number;   // come back at 50% hp
   opener: number;    // flat damage to all foes at battle start

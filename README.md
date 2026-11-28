@@ -4,7 +4,7 @@ Daily dungeon autobattler (the daily delve). Each UTC day seeds the hero's class
 
 - Start with 120 gold / 40 XP. Items (15-90g) and skills (6-36xp) are expensive and strong: a run affords a couple.
 - Classes (one per day): Knight, Rogue, Mage, Cleric, Ranger, Berserker, Monk, Warlock, each with one strong ability.
-- HP does not refill between rooms. The Rest stat restores that much HP and MP after each cleared room.
+- HP does not refill between rooms; the Rest stat restores that much HP after each cleared room. MP refills fully between rooms.
 - Spells cast in a fixed rotation, one per hero turn, looping; if the next spell costs more MP than the hero has, they make a weapon attack.
 - Each room is one deterministic JRPG-style autobattle. No chance anywhere in combat: crit, evade and double strike are "every Nth" ratings.
 - After each cleared room pick one: a free loot item, a purse of gold+XP, or skip for bonus score. Then the shop reopens.
@@ -22,7 +22,7 @@ npm run balance    # held-out random shoppers: clear rate, death rooms, replay d
 npm run calibrate -- 2028-01-01 2028-12-31   # regenerate src/difficulty.ts
 ```
 
-`?date=YYYY-MM-DD` plays any day.
+`?date=YYYY-MM-DD` plays any day. "Random delve" on the title starts an unranked run on a random calibrated day.
 
 | File | Role |
 | --- | --- |

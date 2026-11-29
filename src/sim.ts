@@ -1,6 +1,7 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
   CLASSES, THEMES, MINIONS, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
+  spellMp, SPELL_POWER,
 } from './data';
 import { DIFFICULTY } from './difficulty';
 import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
@@ -14,13 +15,14 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [5.15, 3.5, 2.15, 2.7, 5.45, 6.04]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [6.89, 4.67, 2.73, 3.42, 5.45, 9.39]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
   return BY_ID.get(id)!;
 };
 /** Spells cast in this order, one per turn, looping (mage's Missile first, then in the order bought). */
+
 export function rotationOf(d: Day, owned: Build): Spell[] {
   const mage = d.cls.id === 'mage';
   const sp = [...owned.skills, ...owned.items].map(id => modById(id).flags?.find(f => f.startsWith('sp:'))?.slice(3))
@@ -416,8 +418,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   // ---------- spells ----------
   const rotation = rotationOf(run.day, run.owned);
   let spellIx = 0, casts = 0;
-  const cost = (x: Spell) => (cls === 'mage' ? Math.ceil(SPELLS[x].mp / 2) : SPELLS[x].mp);
-  const magicHit = (i: number, mult: number) => harm(i, s.mag * mult, 'magic');
+  const cost = (x: Spell) => spellMp(SPELLS[x].mp, cls === 'mage');
+  const magicHit = (i: number, mult: number) => harm(i, s.mag * mult * SPELL_POWER, 'magic');
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
@@ -493,7 +495,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const backstab = stab; stab = false;
     if (backstab) dmg *= 4;
     if (sp('snowball')) dmg += 3 * S[ti].chill;
-    if (cls === 'berserker') frenzy += 2;
+    if (cls === 'berserker') frenzy += 1;
     const shatter = S[ti].frozen > 0;
     dmg = harm(ti, dmg, 'phys');
     ev(crit || power || backstab || shatter ? 'crit' : 'hit', `${shatter ? 'Shatter! ' : ''}${backstab ? 'Backstab! ' : ''}${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);

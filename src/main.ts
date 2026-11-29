@@ -1,6 +1,6 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
+import { CLASSES, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
 import {
-  newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
+  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -108,7 +108,7 @@ const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
 function rotationHtml() {
   const rot = rotationOf(run.day, run.owned), mage = run.day.cls.id === 'mage';
   if (!rot.length) return `<p class="mute small">No spells yet: each turn is a weapon attack.</p>`;
-  return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${mage ? Math.ceil(SPELLS[sp as keyof typeof SPELLS].mp / 2) : SPELLS[sp as keyof typeof SPELLS].mp} MP</span></li>`).join('')}</ol>
+  return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${spellMp(SPELLS[sp as keyof typeof SPELLS].mp, mage)} MP</span></li>`).join('')}</ol>
     <p class="mute small">Each turn: cast the next spell in this order (if you have the MP), then attack with your weapon. Loops forever.</p>`;
 }
 
@@ -138,14 +138,39 @@ const countTip = (k: 'CRIT' | 'EVADE', rating: number) => {
   const c = counter(rating), verb = k === 'CRIT' ? 'crit' : 'dodge', what = k === 'CRIT' ? 'attacks' : 'blows';
   return c === 0 ? `Currently never ${verb}.` : c > 0 ? `Currently ${verb} once every ${c} ${what}.` : `Currently ${verb} ${-c} times in a row, then miss once.`;
 };
-function statGrid(s: ReturnType<typeof heroStats>['stats'], base?: ReturnType<typeof heroStats>['stats']) {
+type StatSet = ReturnType<typeof heroStats>['stats'];
+// "Standard" hero: the median of every class over a spread of days, before any purchases.
+let STANDARD: StatSet | null = null;
+function standard(): StatSet {
+  if (STANDARD) return STANDARD;
+  const all: StatSet[] = [];
+  const t0 = Date.UTC(2026, 10, 1);
+  for (let i = 0; i < 12; i++) {
+    const d = makeDay(new Date(t0 + i * 86400000 * 5).toISOString().slice(0, 10));
+    for (const c of CLASSES) all.push(heroStats(withClass(d, c.id), { items: [], skills: [], boons: [] }).stats);
+  }
+  const med = (k: keyof StatSet) => { const v = all.map(s => s[k] as number).sort((a, b) => a - b); return v[v.length >> 1]; };
+  STANDARD = Object.fromEntries(Object.keys(all[0]).map(k => [k, med(k as keyof StatSet)])) as unknown as StatSet;
+  return STANDARD;
+}
+/** red / orange / yellow / green against the standard hero */
+function grade(k: keyof StatSet, v: number): string {
+  const std = standard()[k] as number;
+  if (k === 'crit' || k === 'evade') { const d = v - std; return d <= -2 ? 'g-red' : d < 0 ? 'g-orange' : d === 0 ? 'g-yellow' : 'g-green'; }
+  if (std === 0) return v > 0 ? 'g-green' : 'g-yellow';
+  const r = v / std;
+  return r < 0.8 ? 'g-red' : r < 0.95 ? 'g-orange' : r <= 1.1 ? 'g-yellow' : 'g-green';
+}
+function statGrid(s: StatSet, base?: StatSet, graded = false) {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
     ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', plus(s.crit), ''], ['EVADE', plus(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
   ];
   const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', RES: 'res', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
   const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
-  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : ''))}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+  const gr = (k: string) => (graded ? ' ' + grade(key[k], s[key[k]] as number) : '');
+  const tipStd = (k: string) => (graded ? ` Standard: ${k === 'CRIT' || k === 'EVADE' ? plus(standard()[key[k]] as number) : standard()[key[k]]}.` : '');
+  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : '') + tipStd(k))}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -191,8 +216,8 @@ function htmlTitle() {
       <div class="hero-row">${img(heroImg(), 'px big char')}
         <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
       </div>
-      ${statGrid(heroStats(d, run.owned).stats, plain)}
-      <p class="mute small">Today's stat spread, plus your class's lean (highlighted). Hover any stat for what it does.</p>
+      ${statGrid(heroStats(d, run.owned).stats, plain, true)}
+      <p class="mute small">Green is above a standard hero, yellow is about standard, orange is a little below and red is well below. Hover any stat for what it does.</p>
     </div>
     <div class="card boss">
       <h2>Room ${DAILY_ROOMS} boss</h2>

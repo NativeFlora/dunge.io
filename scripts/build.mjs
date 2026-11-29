@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 // Shared daily board Worker (worker/). Empty keeps the board local to each browser.
-const BOARD_API = '';
+const BOARD_API = 'https://dunge-io-board.tomclucas99.workers.dev';
 import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 const r = await build({ entryPoints: ['src/main.ts'], bundle: true, minify: true, format: 'iife', write: false, target: 'es2020',
   define: { __BOARD_API__: JSON.stringify(process.env.BOARD_API ?? BOARD_API) } });

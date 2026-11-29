@@ -3,10 +3,10 @@ import {
   CLASSES, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
 } from './data';
 import { DIFFICULTY } from './difficulty';
-import { BOONS, LEVEL, Offer, offersAt, npcAt } from './npc';
+import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
 import { hashStr, mulberry32, rint, shuffle, Rng } from './rng';
 
-export interface Build { items: string[]; skills: string[]; boons?: string[]; npc?: string[] }
+export interface Build { items: string[]; skills: string[]; boons?: string[]; npc?: string[]; lv?: number }
 export interface Shop { items: Mod[]; skills: Mod[] }
 export interface Day {
   date: string; shop: Shop; price: Record<string, number>; base: Stats;
@@ -14,7 +14,7 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [7.18, 5.73, 3.54, 3.27, 5.45, 5.5]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [7.9, 6.25, 4.09, 3.85, 5.45, 7.23]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -146,7 +146,7 @@ export interface Run {
   cls: string;
   offers: Offer[];       // what the NPC after the last cleared room sells (fixed on arrival)
   used: string[];        // offers already taken at this stop
-  lvlUp?: boolean;       // levelled up on leaving the last room
+  lvPending?: number;    // levels bought on the reward screen, recorded with the next stage
 }
 
 export function newRun(date: string, cls?: string, d0 = day(date)): Run {
@@ -657,14 +657,23 @@ export function choose(run: Run, c: Choice) {
   } else run.pts.skips += skipBonus(n);
   run.choices.push(c);
   run.pending = false;
-  // level up: leaving a room with 20+ XP spends 20 for a level (all stats up)
-  run.lvlUp = run.xp >= LEVEL.xp;
-  if (run.lvlUp) { run.xp -= LEVEL.xp; (run.owned.boons ??= []).push('level'); }
-  run.stages.push({ items: [], skills: [], npc: [] });
+  run.stages.push({ items: [], skills: [], npc: [], lv: run.lvPending || undefined });
+  run.lvPending = 0;
   run.offers = offersAt(run.day.date, n, npcView(run));
   run.used = [];
 }
 
+export const levelOf = (run: Run) => 1 + (run.owned.boons ?? []).filter(b => b.startsWith('lv')).length;
+export const nextLevelCost = (run: Run) => levelCost(levelOf(run) + 1);
+/** Buy a level with xp, any time outside battle. Its stats count from the next fight on. */
+export function levelUp(run: Run, record = true): boolean {
+  const c = nextLevelCost(run);
+  if (run.dead || run.xp < c) return false;
+  run.xp -= c;
+  (run.owned.boons ??= []).push(`lv${levelOf(run) + 1}`);
+  if (record) { if (run.pending) run.lvPending = (run.lvPending ?? 0) + 1; else { const st = run.stages[run.room]; st.lv = (st.lv ?? 0) + 1; } }
+  return true;
+}
 export function npcView(run: Run) {
   const s = heroStats(run.day, run.owned).stats;
   const spells = run.owned.skills.filter(id => modById(id).flags?.some(f => f.startsWith('sp:')));
@@ -700,7 +709,7 @@ export function npcBuy(run: Run, key: string): boolean {
 }
 
 export function cloneRun(r: Run): Run {
-  const b = (x: Build): Build => ({ items: [...x.items], skills: [...x.skills], boons: x.boons && [...x.boons], npc: x.npc && [...x.npc] });
+  const b = (x: Build): Build => ({ items: [...x.items], skills: [...x.skills], boons: x.boons && [...x.boons], npc: x.npc && [...x.npc], lv: x.lv });
   return { ...r, owned: b(r.owned), stages: r.stages.map(b), choices: [...r.choices], pts: { ...r.pts }, offers: r.offers, used: [...r.used] };
 }
 
@@ -723,6 +732,7 @@ export function replay(date: string, cls: string, stages: Build[], choices: Choi
   for (let i = 0; i < stages.length; i++) {
     if (i === 0) { for (const id of [...stages[0].items, ...stages[0].skills]) if (!buy(run, id)) return `illegal purchase ${id}`; }
     else for (const key of stages[i].npc ?? []) if (!npcBuy(run, key)) return `illegal npc action ${key} before room ${i + 1}`;
+    for (let k = 0; k < (stages[i].lv ?? 0); k++) if (!levelUp(run)) return `illegal level up before room ${i + 1}`;
     if (i === choices.length && finished) break;
     fight(run, false);
     if (run.dead) break;
@@ -739,15 +749,19 @@ export function randomShopper(run: Run, r: Rng) {
   const mods = [...run.day.shop.items, ...run.day.shop.skills];
   for (;;) {
     const ok = mods.filter(m => !run.owned.items.includes(m.id) && !run.owned.skills.includes(m.id) && (ITEMS.includes(m) ? run.gold : run.xp) >= run.day.price[m.id]);
-    if (!ok.length) return;
-    buy(run, ok[Math.floor(r() * ok.length)].id);
+    const lv = run.xp >= nextLevelCost(run) ? 1 : 0; // a level is one more thing to buy
+    if (!ok.length && !lv) return;
+    const k = Math.floor(r() * (ok.length + lv));
+    if (k === ok.length) levelUp(run); else buy(run, ok[k].id);
   }
 }
 export function randomNpc(run: Run, r: Rng) {
   for (;;) {
     const ok = run.offers.filter(o => o.spend && !run.used.includes(o.key) && run.gold >= o.gold && run.xp >= o.xp);
-    if (!ok.length) return;
-    if (!npcBuy(run, ok[Math.floor(r() * ok.length)].key)) return;
+    const lv = run.xp >= nextLevelCost(run) ? 1 : 0;
+    if (!ok.length && !lv) return;
+    const k = Math.floor(r() * (ok.length + lv));
+    if (k === ok.length) levelUp(run); else if (!npcBuy(run, ok[k].key)) return;
   }
 }
 export const randomChoice = (r: Rng): Choice => (['loot', 'purse', 'skip'] as Choice[])[Math.floor(r() * 3)];

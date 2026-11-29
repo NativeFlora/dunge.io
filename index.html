@@ -312,6 +312,11 @@ body.lite .offer { cursor: help; }
 @keyframes lvl { 50% { transform: translateY(-4px); } }
 .lvl-hint { color: var(--gold); font-weight: 400; }
 
+.lvbtn { padding: 3px 8px; min-height: 0; font-size: 10px; letter-spacing: 1px; margin-left: 6px; background: #3a2c55; color: var(--mute); }
+.lvbtn.ready { background: var(--gold); color: #3a2000; animation: lvl 1.2s steps(2) infinite; box-shadow: inset 2px 2px 0 rgba(255,255,255,.5), inset -2px -2px 0 rgba(140,80,0,.5), 3px 3px 0 var(--edge); }
+.lvbtn:disabled { opacity: .55; cursor: default; }
+.hero-band .who { margin-top: 10px; } .hero-band .lvlup { margin-top: 8px; }
+
 @media (prefers-reduced-motion: reduce) { .spr, .torch::before, .torch::after, body::after { animation: none !important; } }
 
 /* interactions */

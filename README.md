@@ -4,7 +4,7 @@ Daily dungeon autobattler (the daily delve). Each UTC day seeds three classes to
 
 - Start with 120 gold / 40 XP. Items (15-90g) and skills (6-36xp) are expensive and strong: a run affords a couple.
 - Classes, each with one big ability: Knight (40% less damage, +1 DEF/RES per hit taken), Rogue (4x first hit per room and after each kill), Mage (half-cost spells, 2 casts a turn), Cleric (3% HP regen per turn, 15% per kill), Ranger (volley at every foe at the start and every 3rd turn), Berserker (+2 ATK per hit, double strikes below half HP), Monk (every attack strikes twice), Warlock (30% siphon, +1 stack on every status). The title shows the day's three with their stat spreads and ability tooltips; pick one.
-- Levels: leave a room holding 20+ XP and you spend 20 to level up (+10 HP, +5 MP, +2 ATK/DEF/MAG/RES, +1 SPD).
+- Levels: the button next to your hero buys the next level with XP any time outside battle (level L costs 10*L: 20, 30, 40...). Level 2 gives +25 HP, +8 MP, +5 ATK, +4 DEF, +5 MAG, +4 RES, +2 SPD, and each later level gives 25% more. Takes effect from the next room. Random builds treat a level as one more thing to buy.
 - Crit, Evade and Double are +ratings that lower a turn counter from 7: +1 = every 6th, +5 = every 2nd, then it flips negative (+6 = -2: two in a row, then one miss).
 - HP does not refill between rooms; the Rest stat restores that much HP after each cleared room. MP refills fully between rooms.
 - Each hero turn: cast the next affordable spell in the rotation, then make a weapon attack. Freeze/Blind leave a foe immune to both for 2 turns (bosses 3). Reflected damage (thorns, mirror, bash) is capped at 6% of the foe's max HP per hit.

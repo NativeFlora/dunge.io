@@ -1,6 +1,6 @@
 import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, purse, skipBonus } from './data';
 import {
-  newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
+  newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -8,7 +8,7 @@ import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { DIFFICULTY } from './difficulty';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
-import { BOONS, LEVEL, boonIcon, Offer } from './npc';
+import { BOONS, boonIcon, levelText, Offer } from './npc';
 
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
@@ -354,7 +354,7 @@ function htmlNpc() {
   </section>
   <section class="card npc">
     <div class="npc-head">${img(classSprite(npc.look[0], npc.look[1]), 'px big char npc-spr')}
-      <div>${run.lvlUp ? `<div class="lvlup">LEVEL UP! You're level ${levelOf(run)}. All stats up.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
+      <div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
       <div class="purse col">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold<span class="sep"></span>${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="offers">${offers || '<p class="mute">Nothing for you here today. Maybe next time.</p>'}</div>
     <p class="mute small">Each offer once. Unspent gold and xp still score at the end.</p>
@@ -371,14 +371,20 @@ function htmlNpc() {
 
 // ---------- reward choice ----------
 const CHOICES: Choice[] = ['loot', 'purse', 'skip'];
-const levelOf = (r: Run) => 1 + (r.owned.boons ?? []).filter(b => b === 'level').length;
-const lvTag = (r: Run) => `<span class="lv" data-tip="Level ${levelOf(r)}. Leave a room holding ${LEVEL.xp}+ xp to spend ${LEVEL.xp} and level up: +10 HP, +5 MP, +2 ATK, DEF, MAG and RES, +1 SPD.">LV ${levelOf(r)}</span>`;
+/** Level badge + level-up button next to the hero. Live runs only; replays show the badge. */
+const lvTag = (r: Run) => {
+  const L = levelOf(r), c = nextLevelCost(r);
+  if (r !== run || watching || mode === 'battle') return `<span class="lv">LV ${L}</span>`;
+  const ok = r.xp >= c && !r.dead;
+  return `<span class="lv">LV ${L}</span><button class="lvbtn ${ok ? 'ready' : ''}" data-act="lvl" ${ok ? '' : 'disabled'} data-tip="${h(`Level ${L + 1} for ${c} xp: ${levelText(L + 1)}. Kicks in from the next room.`)}">▲ LV ${L + 1} · ${c}xp</button>`;
+};
+let lvFlash = false;
 function htmlChoice() {
   const n = run.room, loot = lootFor(run), p = purse(n);
   const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string) =>
     `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}" data-tip="${body}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
   return `
-  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. ${run.xp + p.xp >= LEVEL.xp ? `<b class="lvl-hint">Leave with ${LEVEL.xp}+ xp to level up!</b>` : 'Then someone is waiting down the corridor.'}</p></section>
+  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p><div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b>${lvTag(run)}<span class="mute small">${run.xp} xp</span></div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
     ${card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`)}
     ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
@@ -579,6 +585,9 @@ async function watch(e: Entry) {
       keys.forEach(k => npcBuy(r, k));
       lines = [[`Meets ${npc.name} the ${npc.role}`, 'b'], [names.length ? `Takes: ${names.join(', ')}` : 'Walks on by', 'w']];
     }
+    const lv = e.stages[i].lv ?? 0;
+    for (let k = 0; k < lv; k++) levelUp(r);
+    if (lv) lines.push([`Levels up to ${levelOf(r)}!`, 'y']);
     if (i === e.choices.length && !e.dead) break;
     skip = false;
     interlude([...lines, [`gold ${r.gold}   xp ${r.xp}`, 'd']]);
@@ -672,6 +681,7 @@ function act(a: string) {
   else if (k === 'cls') preview(runDate, v);
   else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); say = ok ? (npcAt(run.day.date, run.room).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
   else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }
+  else if (k === 'lvl') { if (levelUp(run)) { lvFlash = true; say = say && mode === 'shop' ? 'Ooh, stronger already!' : say; render(); lvFlash = false; } }
   else if (k === 'fight') playRoom();
   else if (k === 'choose') pick(v as Choice);
   else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; render(); }

@@ -1,9 +1,9 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
-  CLASSES, purse, skipBonus, every, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
+  CLASSES, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
 } from './data';
 import { DIFFICULTY } from './difficulty';
-import { BOONS, Offer, offersAt, npcAt } from './npc';
+import { BOONS, LEVEL, Offer, offersAt, npcAt } from './npc';
 import { hashStr, mulberry32, rint, shuffle, Rng } from './rng';
 
 export interface Build { items: string[]; skills: string[]; boons?: string[]; npc?: string[] }
@@ -13,8 +13,8 @@ export interface Day {
   boss: MonsterType; bossName: string; diff: number[]; cls: HeroClass; classes: HeroClass[];
 }
 
-/** Monster strength multiplier for rooms 1-5 (index 4 = boss), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [6.25, 4.86, 3.09, 2.88, 5.45]; // median of the calibrated days
+/** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
+export const DEFAULT_DIFF = [7.18, 5.73, 3.54, 3.27, 5.45, 5.5]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -87,10 +87,10 @@ export function roomFoes(d: Day, n: number): Foe[] {
   // rooms 1-5 use the calibrated multipliers; infinite rooms keep climbing from rooms 4 and 5
   const grow = 1 + 0.3 * Math.max(0, n - DAILY_ROOMS);
   const mult = n <= DAILY_ROOMS ? d.diff[n - 1] : (n % DAILY_ROOMS === 0 ? d.diff[4] : d.diff[3] * 1.15) * grow;
-  const mk = (t: MonsterType, boss: boolean, m: number, name = t.name): Foe => {
+  const mk = (t: MonsterType, boss: boolean, m: number, name = t.name, dm = m): Foe => {
     const norm = boss ? Math.sqrt(BOSS_THREAT / (t.hp * t.atk)) : 1;
     const hp = Math.round(t.hp * m * norm);
-    const grow = 1 + (m - 1) * 0.6;
+    const grow = Math.max(0.05, 1 + (dm - 1) * 0.6);
     return {
       ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
       mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
@@ -102,7 +102,8 @@ export function roomFoes(d: Day, n: number): Foe[] {
   const foes: Foe[] = [];
   if (n % DAILY_ROOMS === 0) {
     const boss = n === DAILY_ROOMS ? d.boss : BOSSES[rint(r, 0, BOSSES.length - 1)];
-    foes.push(mk(boss, true, mult * 0.62, n === DAILY_ROOMS ? d.bossName : `${boss.name} lord`));
+    const dmult = (d.diff[5] ?? d.diff[4]) * (n <= DAILY_ROOMS ? 1 : grow);
+    foes.push(mk(boss, true, mult * 0.62, n === DAILY_ROOMS ? d.bossName : `${boss.name} lord`, dmult * 0.62));
     if (n > DAILY_ROOMS) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.5));
   } else {
     const count = Math.min(4, 2 + Math.floor((n - 1) / 2) + (r() < 0.4 ? 1 : 0));
@@ -145,6 +146,7 @@ export interface Run {
   cls: string;
   offers: Offer[];       // what the NPC after the last cleared room sells (fixed on arrival)
   used: string[];        // offers already taken at this stop
+  lvlUp?: boolean;       // levelled up on leaving the last room
 }
 
 export function newRun(date: string, cls?: string, d0 = day(date)): Run {
@@ -236,7 +238,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const dmgMul = sp('glass') ? 1.6 : 1;
   const dealt = (f: Foe, d: number) => {
     run.pts.damage += d * SCORE.damage; f.hp -= d;
-    if (cls === 'warlock' && d > 0) siphon += d * 0.2;
+    if (cls === 'warlock' && d > 0) siphon += d * 0.3;
   };
   const flushSiphon = () => { if (siphon >= 1) { const amt = Math.floor(siphon); siphon -= amt; heroHeal(amt, 'Siphon restores you.'); } };
   /** All hero-side damage to foe i. mode: phys (minus DEF), magic (minus RES), true, dot (no shock/shatter). */
@@ -268,7 +270,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (f.hp <= 0 && !dead.has(i)) {
       dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1);
       ev('kill', `${cap(the(f))} is defeated!`, -1, i);
-      if (cls === 'cleric') heroHeal(6, 'Devotion mends you.');
+      if (cls === 'cleric') heroHeal(Math.round(s.maxHp * 0.15), 'Devotion mends you.');
+      if (cls === 'rogue') stab = true;
       if (sp('contagion')) {
         const R = S[i];
         const got = STATUSES.filter(k => R[k] > 0);
@@ -296,6 +299,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const R = S[i];
     if (foes[i].hp <= 0 || n <= 0) return;
     if (!quiet && sp('sage')) n += 1;
+    if (cls === 'warlock') n += 1;
     if (k === 'burn' && sp('kiln')) n *= 2;
     const add = (x: Status, v: number) => { R[x] = Math.min(CAP[x], R[x] + v); };
     const smoke = () => {
@@ -402,8 +406,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
-  const critN = every(s.crit), evadeN = every(s.evade), doubleN = every(s.double);
-  let hits = 0, blows = 0, actions = 0, frenzy = 0;
+  let hits = 0, blows = 0, actions = 0, frenzy = 0, stab = cls === 'rogue';
 
   const cast = (x: Spell) => {
     const def = SPELLS[x];
@@ -462,14 +465,14 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     hits++;
     let dmg = s.atk + frenzy;
     if (s.rage > 0 && hp < s.maxHp * 0.5) dmg *= 1 + s.rage;
-    const crit = critN > 0 && hits % critN === 0;
+    const crit = procs(s.crit, hits);
     if (crit) dmg *= s.critMult;
     const power = flags.has('powerStrike') && run.attacks % 3 === 0;
     if (power) dmg *= 3;
-    const backstab = cls === 'rogue' && hits === 1;
+    const backstab = stab; stab = false;
     if (backstab) dmg *= 4;
     if (sp('snowball')) dmg += 3 * S[ti].chill;
-    if (cls === 'berserker') frenzy++;
+    if (cls === 'berserker') frenzy += 2;
     const shatter = S[ti].frozen > 0;
     dmg = harm(ti, dmg, 'phys');
     ev(crit || power || backstab || shatter ? 'crit' : 'hit', `${shatter ? 'Shatter! ' : ''}${backstab ? 'Backstab! ' : ''}${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
@@ -485,16 +488,24 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (crit) trig('crit', ti, dmg);
     reap(); flushSiphon();
   };
+  function volley() {
+    foes.forEach((f, i) => harm(i, s.atk + frenzy, 'phys'));
+    ev('spell', `Volley! Arrows strike every foe.`, -1, -2, s.atk);
+    reap();
+  }
   const act = () => {
     actions++;
     trig('turn', lowest());
     if (!alive()) return;
     castSpell(); // the next spell in the rotation, if there's MP for it...
+    if (cls === 'mage' && alive()) castSpell(); // Arcane Flow: a second spell
+    if (cls === 'ranger' && actions % 3 === 0 && alive()) volley();
     if (alive()) { // ...then a weapon attack, every turn
       strike();
-      if (doubleN > 0 && actions % doubleN === 0 && alive()) strike();
-      else if (cls === 'monk' && actions % 2 === 0 && alive()) strike();
+      if (procs(s.double, actions) && alive()) strike();
+      if ((cls === 'monk' || (cls === 'berserker' && hp < s.maxHp * 0.5)) && alive()) strike();
     }
+    if (cls === 'cleric') heroHeal(Math.round(s.maxHp * 0.03), '');
     if (s.regen > 0) heroHeal(s.regen, '');
     if (s.mpRegen > 0) mp = Math.min(s.maxMp, mp + s.mpRegen);
   };
@@ -507,17 +518,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     ev('spell', `Opening volley! (${s.opener} to all)`, -1, -2, s.opener);
     reap();
   }
-  if (cls === 'ranger') {
-    foes.forEach((f, i) => harm(i, s.atk, 'phys'));
-    ev('spell', `Volley! Arrows strike every foe.`, -1, -2, s.atk);
-    reap();
-  }
+  if (cls === 'ranger') volley();
   trig('start', highest());
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
     let dmg = Math.max(1, Math.round(raw - (magic ? s.res : s.def)));
-    if (cls === 'knight' && !magic) dmg = Math.max(1, Math.round(dmg * 0.7));
+    if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.6)); s.def++; s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); barrier -= ab; dmg -= ab;
@@ -576,7 +583,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward absorbs ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
     const ethereal = has(f, 'ethereal');
-    if (!ethereal && evadeN > 0 && ++blows % evadeN === 0) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
+    if (!ethereal && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
@@ -650,6 +657,9 @@ export function choose(run: Run, c: Choice) {
   } else run.pts.skips += skipBonus(n);
   run.choices.push(c);
   run.pending = false;
+  // level up: leaving a room with 20+ XP spends 20 for a level (all stats up)
+  run.lvlUp = run.xp >= LEVEL.xp;
+  if (run.lvlUp) { run.xp -= LEVEL.xp; (run.owned.boons ??= []).push('level'); }
   run.stages.push({ items: [], skills: [], npc: [] });
   run.offers = offersAt(run.day.date, n, npcView(run));
   run.used = [];

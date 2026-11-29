@@ -7,7 +7,9 @@ import { Rng, mulberry32, hashStr, shuffle } from './rng';
 const B = (id: string, name: string, desc: string, icon: string, stats?: Partial<Stats>, fx?: Fx[], flags?: Flag[]): Mod =>
   ({ id, name, glyph: '*', cost: 0, desc, stats, fx, flags, icon } as Mod & { icon: string });
 const st = (s: Status, n: number, to: 'target' | 'all' | 'highest' = 'target') => ({ k: 'st' as const, s, n, to });
+export const LEVEL = { xp: 20, stats: { maxHp: 10, maxMp: 5, atk: 2, def: 2, mag: 2, res: 2, spd: 1 } };
 export const BOONS: Mod[] = [
+  B('level', 'Level up', '+10 HP, +5 MP, +2 ATK, +2 DEF, +2 MAG, +2 RES, +1 SPD', 'crown', LEVEL.stats),
   B('b_atk3', 'Honed Edge', '+3 ATK', 'sword', { atk: 3 }), B('b_atk6', 'Tempered Edge', '+6 ATK', 'sword', { atk: 6 }), B('b_atk10', 'Masterwork Edge', '+10 ATK', 'axe', { atk: 10 }),
   B('b_def3', 'Riveted Plates', '+3 DEF', 'armor', { def: 3 }), B('b_def6', 'Reinforced Plates', '+6 DEF', 'plate', { def: 6 }), B('b_res4', 'Warded Lining', '+4 RES', 'robe', { res: 4 }),
   B('b_hp20', 'Padded Coat', '+20 HP', 'armor', { maxHp: 20 }), B('b_hp40', 'Quilted Coat', '+40 HP', 'cloak', { maxHp: 40 }), B('b_hp5', 'Moss Charm', '+5 HP', 'herbs', { maxHp: 5 }),

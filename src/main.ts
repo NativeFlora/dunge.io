@@ -1,4 +1,4 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, every, purse, skipBonus } from './data';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, purse, skipBonus } from './data';
 import {
   newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById,
   Run, Ev, Foe, Choice, Build,
@@ -8,7 +8,7 @@ import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { DIFFICULTY } from './difficulty';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
-import { BOONS, boonIcon, Offer } from './npc';
+import { BOONS, LEVEL, boonIcon, Offer } from './npc';
 
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
@@ -98,7 +98,8 @@ let view = { run, name };
 const shopMods = () => [...run.day.shop.items, ...run.day.shop.skills];
 const isItem = (m: Mod) => ITEMS.includes(m);
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const nth = (rating: number) => { const n = every(rating); return n ? `every ${n}${n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}` : '—'; };
+const nth = (rating: number) => counterText(rating);
+const plus = (rating: number) => (rating > 0 ? `+${rating}` : '0');
 const h = (s: unknown) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
 const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
 const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
@@ -131,17 +132,17 @@ const STAT_TIP: Record<string, string> = {
   MP: 'Mana for spells. Refills completely after every room.',
   ATK: 'Weapon damage per hit, minus the foe\'s DEF.', DEF: 'Reduces physical damage you take.',
   MAG: 'Spell power. Spells deal a multiple of MAG, minus the foe\'s RES.', RES: 'Reduces magic damage you take.',
-  SPD: 'How often you act. Foes act on their own speed.', CRIT: 'Every Nth weapon hit is a critical (x2 damage). No luck involved.',
-  EVADE: 'Every Nth physical blow aimed at you misses.', REST: 'HP you recover after clearing each room.',
+  SPD: 'How often you act. Foes act on their own speed.', CRIT: 'Each +1 lowers the crit counter (starts at 7). At 6 you crit every 6th hit; past 2 it flips negative: -2 means 2 crits in a row, then 1 normal hit. Crits deal x2. No luck involved.',
+  EVADE: 'Each +1 lowers the dodge counter (starts at 7). At 6 you dodge every 6th blow; past 2 it flips negative: -2 means dodge 2, get hit once, dodge 2 more.', REST: 'HP you recover after clearing each room.',
 };
 function statGrid(s: ReturnType<typeof heroStats>['stats'], base?: ReturnType<typeof heroStats>['stats']) {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
-    ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', nth(s.crit), ''], ['EVADE', nth(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
+    ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', plus(s.crit), ''], ['EVADE', plus(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
   ];
   const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', RES: 'res', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
   const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
-  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}" data-tip="${h(STAT_TIP[k])}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ` Turn counter now: ${counterText(s[key[k]] as number)}.` : ''))}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -286,7 +287,7 @@ function htmlShop() {
   return `
   <section class="keeper">${img(classSprite('rogue', '#ffb84a'), 'px big char')}<div><div class="npc-name">Mumble, the shopkeeper</div>${talk(say)}</div></section>
   <section class="bar-top">
-    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span></div>
+    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span>${lvTag(run)}</div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
     <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
   </section>
@@ -347,13 +348,13 @@ function htmlNpc() {
   }).join('');
   return `
   <section class="bar-top">
-    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}</span></div>
+    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}</span>${lvTag(run)}</div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
     <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
   </section>
   <section class="card npc">
     <div class="npc-head">${img(classSprite(npc.look[0], npc.look[1]), 'px big char npc-spr')}
-      <div><h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
+      <div>${run.lvlUp ? `<div class="lvlup">LEVEL UP! You're level ${levelOf(run)}. All stats up.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
       <div class="purse col">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold<span class="sep"></span>${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="offers">${offers || '<p class="mute">Nothing for you here today. Maybe next time.</p>'}</div>
     <p class="mute small">Each offer once. Unspent gold and xp still score at the end.</p>
@@ -370,12 +371,14 @@ function htmlNpc() {
 
 // ---------- reward choice ----------
 const CHOICES: Choice[] = ['loot', 'purse', 'skip'];
+const levelOf = (r: Run) => 1 + (r.owned.boons ?? []).filter(b => b === 'level').length;
+const lvTag = (r: Run) => `<span class="lv" data-tip="Level ${levelOf(r)}. Leave a room holding ${LEVEL.xp}+ xp to spend ${LEVEL.xp} and level up: +10 HP, +5 MP, +2 ATK, DEF, MAG and RES, +1 SPD.">LV ${levelOf(r)}</span>`;
 function htmlChoice() {
   const n = run.room, loot = lootFor(run), p = purse(n);
   const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string) =>
-    `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
+    `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}" data-tip="${body}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
   return `
-  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p></section>
+  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. ${run.xp + p.xp >= LEVEL.xp ? `<b class="lvl-hint">Leave with ${LEVEL.xp}+ xp to level up!</b>` : 'Then someone is waiting down the corridor.'}</p></section>
   <section class="choices">
     ${card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`)}
     ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
@@ -384,7 +387,7 @@ function htmlChoice() {
   <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully. HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
-  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.')}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
+  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.'))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
 }
 function pick(c: Choice) {
   choose(run, c);
@@ -420,7 +423,7 @@ function setupArena(foes: Foe[], ev: Ev) {
       <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr" src="${monsterSprite(fo.kind)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
   </div>
-  <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span></div>
+  <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span>${lvTag(view.run)}</div>
     <div id="a-hp" class="m"></div><div id="a-mp" class="m"></div></div>
   <div class="log" id="a-log"></div>
   ${controls()}`;
@@ -678,9 +681,16 @@ function act(a: string) {
   else if (k === 'copy') copyShare();
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
 }
+function setInfo(on: boolean) {
+  document.body.classList.toggle('info', on); document.body.classList.toggle('lite', !on);
+  try { localStorage.setItem('dunge.info', on ? '1' : '0'); } catch { /* private mode */ }
+  const b = document.getElementById('nav-info'); if (b) { b.classList.toggle('on', on); b.textContent = on ? 'Info: on' : 'Info: off'; }
+}
+setInfo((() => { try { return localStorage.getItem('dunge.info') === '1'; } catch { return false; } })());
 document.querySelector('header')!.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
+  if (t.dataset.nav === 'info') { setInfo(!document.body.classList.contains('info')); return; }
   token++; watching = null; infinite = false;
   preview(t.dataset.nav === 'random' ? randomDate() : DATE); window.scrollTo(0, 0);
 });

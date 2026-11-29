@@ -4,7 +4,7 @@ export interface Stats {
   atk: number; def: number;   // physical
   mag: number; res: number;   // magical
   spd: number;
-  crit: number;      // rating: every (7 - crit)th hit is critical (min every 2nd); 0 = never
+  crit: number;      // rating: lowers a turn counter from 7 (see counter())
   critMult: number;  // crit damage multiplier
   evade: number;     // rating: every (7 - evade)th physical attack against you misses
   double: number;    // rating: every (7 - double)th attack strikes twice
@@ -23,6 +23,18 @@ export interface Stats {
 
 /** Rating -> "every Nth" (0 = never). Deterministic replacement for chance stats. */
 export const every = (rating: number) => (rating > 0 ? Math.max(2, 7 - rating) : 0);
+/** Turn counter for a +rating: counts down from 7. 2+ = every Nth; past that it flips negative:
+ *  -N = N in a row, then one miss (6 -> -2, 7 -> -3...). 0 = never. */
+export const counter = (rating: number) => (rating <= 0 ? 0 : rating <= 5 ? 7 - rating : 4 - rating);
+/** Does the k-th event (1-based) proc for this rating? */
+export const procs = (rating: number, k: number) => {
+  const c = counter(rating);
+  return c === 0 ? false : c > 0 ? k % c === 0 : k % (1 - c) !== 0;
+};
+export const counterText = (rating: number) => {
+  const c = counter(rating);
+  return c === 0 ? 'never' : c > 0 ? `every ${c}${c === 2 ? 'nd' : c === 3 ? 'rd' : 'th'}` : `${-c} in a row, then 1 miss`;
+};
 
 export type Spell = string;
 export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 'ward' | `sp:${string}`;
@@ -85,14 +97,14 @@ export const SPELLS: Record<Spell, SpellDef> = {
 export type ClassId = 'knight' | 'rogue' | 'mage' | 'cleric' | 'ranger' | 'berserker' | 'monk' | 'warlock';
 export interface HeroClass { id: ClassId; name: string; ability: string; desc: string; color: string; stats: Partial<Stats> }
 export const CLASSES: HeroClass[] = [
-  { id: 'knight', name: 'Knight', ability: 'Bulwark', desc: 'Take 30% less physical damage.', color: '#8fb3d9', stats: { maxHp: 10, def: 3 } },
-  { id: 'rogue', name: 'Rogue', ability: 'Backstab', desc: 'Your first attack in each room deals 4x damage.', color: '#7cc47f', stats: { spd: 3, crit: 1 } },
-  { id: 'mage', name: 'Mage', ability: 'Arcane Flow', desc: 'Knows Magic Missile. Spells cost half MP.', color: '#a58cf0', stats: { maxMp: 15, mag: 4 } },
-  { id: 'cleric', name: 'Cleric', ability: 'Devotion', desc: 'Heal 6 HP whenever a foe falls.', color: '#f0d27a', stats: { res: 3, maxHp: 5, rest: 6 } },
-  { id: 'ranger', name: 'Ranger', ability: 'Volley', desc: 'Each battle opens with a shot at every foe for your ATK.', color: '#6fcfb5', stats: { atk: 2, spd: 2 } },
-  { id: 'berserker', name: 'Berserker', ability: 'Frenzy', desc: 'Every hit you land adds +1 ATK until the room ends.', color: '#e0705f', stats: { atk: 3, maxHp: 5 } },
-  { id: 'monk', name: 'Monk', ability: 'Flow', desc: 'Every 2nd attack strikes twice.', color: '#e8a25a', stats: { spd: 2, evade: 1 } },
-  { id: 'warlock', name: 'Warlock', ability: 'Siphon', desc: 'Heal 20% of all damage you deal.', color: '#c46fd6', stats: { mag: 3, maxMp: 5 } },
+  { id: 'knight', name: 'Knight', ability: 'Bulwark', desc: 'Take 40% less damage. Each hit you take gives +1 DEF and +1 RES for the room.', color: '#8fb3d9', stats: { maxHp: 10, def: 3 } },
+  { id: 'rogue', name: 'Rogue', ability: 'Backstab', desc: 'Your first hit in each room, and the first hit after every kill, deals 4x damage.', color: '#7cc47f', stats: { spd: 3, crit: 1 } },
+  { id: 'mage', name: 'Mage', ability: 'Arcane Flow', desc: 'Knows Magic Missile. Spells cost half MP, and you cast up to 2 spells each turn.', color: '#a58cf0', stats: { maxMp: 15, mag: 4 } },
+  { id: 'cleric', name: 'Cleric', ability: 'Devotion', desc: 'Heal 3% of max HP every turn, and 15% whenever a foe falls.', color: '#f0d27a', stats: { res: 3, maxHp: 5, rest: 6 } },
+  { id: 'ranger', name: 'Ranger', ability: 'Volley', desc: 'Opens every battle, then every 3rd turn, with an ATK shot at every foe.', color: '#6fcfb5', stats: { atk: 2, spd: 2 } },
+  { id: 'berserker', name: 'Berserker', ability: 'Frenzy', desc: 'Every hit adds +2 ATK for the room. Below half HP, every attack strikes twice.', color: '#e0705f', stats: { atk: 3, maxHp: 5 } },
+  { id: 'monk', name: 'Monk', ability: 'Flow', desc: 'Every attack strikes twice.', color: '#e8a25a', stats: { spd: 2, evade: 1 } },
+  { id: 'warlock', name: 'Warlock', ability: 'Siphon', desc: 'Heal 30% of all damage you deal. Every status you apply gets +1 stack.', color: '#c46fd6', stats: { mag: 3, maxMp: 5 } },
 ];
 
 export interface Mod {
@@ -139,7 +151,7 @@ export const ITEMS: Mod[] = [
   m('wand0', 'Apprentice Wand', '/', 18, '+5 MAG, +12 MP', { mag: 5, maxMp: 12 }),
   m('herbs', 'Healing Herbs', ',', 21, '+3 HP per turn, +5 Rest', { regen: 3, rest: 5 }),
   m('potion', 'Healing Potion', '!', 24, '1 potion: heal 50% below 30%', { potions: 1 }),
-  m('charm', 'Lucky Charm', '*', 27, 'Crit +2 (every 5th hit)', { crit: 2 }),
+  m('charm', 'Lucky Charm', '*', 27, 'Crit +2', { crit: 2 }),
   m('mace', 'Mace', ')', 27, '+8 ATK, +8 HP', { atk: 8, maxHp: 8 }),
   m('ring', 'Ring of Vigor', '=', 30, '+50 HP', { maxHp: 50 }),
   m('robe', 'Mage Robe', ']', 30, '+7 RES, +25 MP, +2 DEF', { res: 7, maxMp: 25, def: 2 }),
@@ -150,7 +162,7 @@ export const ITEMS: Mod[] = [
   m('chain', 'Chain Mail', ']', 42, '+10 DEF, +25 HP', { def: 10, maxHp: 25 }),
   m('boots', 'Boots of Haste', '[', 45, '+8 SPD', { spd: 8 }),
   m('elixir', 'Elixir of Life', '!', 45, '+5 HP per turn, +25 HP', { regen: 5, maxHp: 25 }),
-  m('cloak', 'Elven Cloak', '[', 48, 'Evade +2 (every 5th blow)', { evade: 2 }),
+  m('cloak', 'Elven Cloak', '[', 48, 'Evade +2', { evade: 2 }),
   m('rapier', 'Rapier', ')', 48, '+8 ATK, +4 SPD, crit +1', { atk: 8, spd: 4, crit: 1 }),
   m('crossbow', 'Crossbow', '}', 51, 'Battle start: 35 dmg + Mark 1 to all', { opener: 35 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'mark', n: 1, to: 'all' }] }]),
   m('thorn', 'Thorned Shield', ']', 54, '+5 DEF, reflect 100%', { def: 5, thorns: 1 }),
@@ -162,7 +174,7 @@ export const ITEMS: Mod[] = [
   m('brand', 'Flame Brand', ')', 66, '+8 ATK, 70% splash. Hits Burn 2', { atk: 8, splash: 0.7 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'burn', n: 2 }] }]),
   m('wand', 'Wand of Lightning', '/', 69, 'Battle start: 55 dmg + Shock 2 to all', { opener: 55 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'shock', n: 2, to: 'all' }] }]),
   m('helm', 'Berserker Helm', ']', 72, '+5 ATK, +100% ATK below 50% HP', { atk: 5, rage: 1 }),
-  m('shadow', 'Cloak of Shadows', '[', 72, 'Evade +3 (every 4th), act first', { evade: 3 }, ['firstStrike']),
+  m('shadow', 'Cloak of Shadows', '[', 72, 'Evade +3, act first', { evade: 3 }, ['firstStrike']),
   m('plate', 'Plate Armor', ']', 75, '+20 DEF, -2 SPD', { def: 20, spd: -2 }),
   m('crown', 'Crown of Thorns', '^', 78, 'Reflect 150%, +35 HP', { thorns: 1.5, maxHp: 35 }),
   m('power', 'Gauntlets of Power', '[', 78, '+18 ATK, crit +1', { atk: 18, crit: 1 }),
@@ -178,7 +190,7 @@ export const SKILLS: Mod[] = [
   m('tough', 'Toughness', '+', 6, '+25 HP', { maxHp: 25 }),
   m('grit', 'Grit', '+', 6, '+3 DEF, +3 RES', { def: 3, res: 3 }),
   m('missile', 'Magic Missile', '+', 9, 'Spell (4 MP): 1.3x MAG to one foe', {}, ['sp:missile']),
-  m('precision', 'Precision', '+', 9, 'Crit +1 (every 6th hit)', { crit: 1 }),
+  m('precision', 'Precision', '+', 9, 'Crit +1', { crit: 1 }),
   m('manaflow', 'Mana Flow', '+', 9, '+2 MP per turn', { mpRegen: 2 }),
   m('brawler', 'Brawler', '+', 9, '+5 ATK', { atk: 5 }),
   m('quick', 'Quickness', '+', 12, '+5 SPD', { spd: 5 }),
@@ -186,7 +198,7 @@ export const SKILLS: Mod[] = [
   m('hide', 'Thick Hide', '+', 12, '+45 HP', { maxHp: 45 }),
   m('training', 'Weapon Training', '+', 12, '+8 ATK', { atk: 8 }),
   m('ironskin', 'Iron Skin', '+', 15, '+8 DEF', { def: 8 }),
-  m('keen', 'Keen Eye', '+', 15, 'Crit +2 (every 5th hit)', { crit: 2 }),
+  m('keen', 'Keen Eye', '+', 15, 'Crit +2', { crit: 2 }),
   m('arcane', 'Arcane Mind', '+', 15, '+8 MAG, +20 MP', { mag: 8, maxMp: 20 }),
   m('retaliate', 'Retaliate', '+', 15, 'Reflect 60%', { thorns: 0.6 }),
   m('pstrike', 'Power Strike', '+', 18, 'Every 3rd attack x3', {}, ['powerStrike']),
@@ -195,15 +207,15 @@ export const SKILLS: Mod[] = [
   m('spellward', 'Spell Ward', '+', 18, '+12 RES', { res: 12 }),
   m('deadly', 'Deadly Aim', '+', 18, '+150% crit damage', { critMult: 1.5 }),
   m('regen', 'Regeneration', '+', 21, '+5 HP per turn', { regen: 5 }),
-  m('ambi', 'Ambidextrous', '+', 21, 'Double +2 (every 5th attack twice)', { double: 2 }),
+  m('ambi', 'Ambidextrous', '+', 21, 'Double +2', { double: 2 }),
   m('heal', 'Heal', '+', 21, 'Spell (8 MP): heal 3x MAG + 10 below 45%', {}, ['sp:heal']),
   m('cleave', 'Cleave', '+', 21, '80% splash', { splash: 0.8 }),
   m('wind', 'Second Wind', '+', 24, 'Each battle: heal 50% once below 25%', {}, ['secondWind']),
-  m('evade', 'Evasion', '+', 24, 'Evade +2 (every 5th blow)', { evade: 2 }),
+  m('evade', 'Evasion', '+', 24, 'Evade +2', { evade: 2 }),
   m('frost', 'Frost Nova', '+', 24, 'Spell (9 MP): 1x MAG + Chill 2 to all, slows them', {}, ['sp:frost']),
   m('drain', 'Drain Life', '+', 24, 'Spell (7 MP): 1.6x MAG, heals you', {}, ['sp:drain']),
   m('ambush', 'Ambush', '+', 27, 'Always act first, +3 SPD', { spd: 3 }, ['firstStrike']),
-  m('flurry', 'Flurry', '+', 27, 'Double +3 (every 4th attack twice)', { double: 3 }),
+  m('flurry', 'Flurry', '+', 27, 'Double +3', { double: 3 }),
   m('assassin', 'Assassinate', '+', 27, 'Kill foes below 25%', { execute: 0.25 }),
   m('bolt', 'Lightning Bolt', '+', 27, 'Spell (8 MP): 2.6x MAG + Shock 3 to one foe', {}, ['sp:bolt']),
   m('berserk', 'Berserk', '+', 30, '+150% ATK below 50% HP', { rage: 1.5 }),

@@ -301,6 +301,17 @@ footer { font-size: 18px; }
 .tile.spellslot img { background: #0b0614; outline: 2px solid #6a4ad0; }
 .tag.kind-spell { color: #c8a0ff; border-color: #c8a0ff; } .tag.kind-skill { color: #7ad4ff; border-color: #7ad4ff; }
 
+/* vibes mode: rules and descriptions hide until hovered */
+body.lite :not(.who) > .mute.small, body.lite .offer .small, body.lite .legend, body.lite .foes li > span:not(.fi), body.lite .rot + p,
+body.lite .clscard .mute, body.lite .lede:not(:has(.lvl-hint)), body.lite .choice p, body.lite .choice small, body.lite .clscard .lean, body.lite p.mute { display: none !important; }
+body.lite .offer { cursor: help; }
+#nav-info.on { background: var(--gold); color: #3a2000; }
+.lv { font: 400 11px Silkscreen, monospace; color: #120a1e; background: var(--gold); padding: 1px 5px; margin-left: 6px; letter-spacing: 1px; }
+.lvlup { display: inline-block; font: 400 13px Silkscreen, monospace; letter-spacing: 2px; color: #120a1e; background: var(--gold); padding: 4px 10px; margin-bottom: 6px;
+  box-shadow: inset 2px 2px 0 rgba(255,255,255,.5), inset -2px -2px 0 rgba(140,80,0,.5), 3px 3px 0 var(--edge); animation: lvl 0.6s steps(3) 3; }
+@keyframes lvl { 50% { transform: translateY(-4px); } }
+.lvl-hint { color: var(--gold); font-weight: 400; }
+
 @media (prefers-reduced-motion: reduce) { .spr, .torch::before, .torch::after, body::after { animation: none !important; } }
 
 /* interactions */
@@ -375,7 +386,7 @@ footer { text-align: center; color: #8a70a8; font-size: 12px; padding: 0 16px 28
 </style>
 </head>
 <body>
-<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><nav class="nav"><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
+<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><nav class="nav"><button id="nav-info" data-nav="info" data-tip="Show every rule and description on screen. Off: pick on vibes, hover anything for details.">Info: off</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
 <main><div id="ui"></div><div id="screen" class="arena" style="display:none"></div></main>
 <footer>A new dungeon every day at 00:00 UTC.</footer>
 <script>/*BUNDLE*/</script>

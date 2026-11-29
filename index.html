@@ -534,6 +534,20 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
 .lvbtn.ready:hover { background: #fff07a; }
 .lvbtn:disabled { opacity: .7; }
 @keyframes lvglow { from { box-shadow: 0 0 0 2px #fff2a0, 0 0 6px 1px rgba(255,200,60,.5), 3px 3px 0 var(--edge); } to { box-shadow: 0 0 0 2px #fff2a0, 0 0 18px 6px rgba(255,200,60,.9), 3px 3px 0 var(--edge); } }
+
+.pausemark{display:none;position:absolute;inset:0;z-index:20;align-items:center;justify-content:center;font:400 22px Silkscreen,monospace;color:#fff2d8;background:rgba(10,8,6,.45);letter-spacing:2px;pointer-events:none;text-shadow:3px 3px 0 #15110e}
+.arena.paused .pausemark{display:flex;align-items:flex-start;padding-top:16px}
+.stage{cursor:pointer}
+.board li{grid-template-columns:28px minmax(0,1fr) auto auto 30px !important}
+.board li.empty{grid-template-columns:1fr !important}
+.watchbtn{min-height:24px !important;padding:2px 6px !important;font-size:11px !important}
+.board-scroll{max-height:420px;overflow-y:auto;padding-right:4px}
+.place{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.place div{background:#1e1916;border:3px solid #15110e;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.place span{font:400 10px Silkscreen,monospace;color:var(--mute);letter-spacing:1px}
+.place b{font:400 20px Silkscreen,monospace;color:#f0c860}
+.place small{font-size:11px}
+.runline{font-size:12px;margin-top:4px}
 </style>
 </head>
 <body>

@@ -98,16 +98,57 @@ function boardEntries(): Entry[] {
   return all.filter(e => !showInfinite || e.rooms > DAILY_ROOMS || (e.rooms === DAILY_ROOMS && e.dead)).sort((a, b) => key(b) - key(a));
 }
 let showInfinite = false;
+/** Today's ranked run from this browser, if it's been played. */
+function myDaily(): Entry | null { const e = store.board().find(x => x.ranked); return e ? withDaily({ ...e, mine: true }) : null; }
+const boardKey = (e: Entry) => (showInfinite ? e.score : e.daily ?? e.score);
+/** Rank (1 = best) and percentile (share of other runs you beat) of a run on the current board. */
+function placing(e: Entry, board: Entry[]) {
+  const i = board.findIndex(x => x.at === e.at && x.score === e.score);
+  const others = board.filter(x => x.ranked !== false && !(x.at === e.at && x.score === e.score)); // practice runs don't count
+  const k = boardKey(e), n = others.length + 1;
+  const rank = 1 + others.filter(x => boardKey(x) > k).length;
+  const atLeast = others.filter(x => boardKey(x) <= k).length;
+  return { on: i >= 0, rank, n, pct: others.length ? Math.round((atLeast / others.length) * 100) : 100 };
+}
+function boardRows(board: Entry[], limit: number, hi?: Entry) {
+  return `<ol class="board">${board.slice(0, limit).map((e, i) => { const daily = !showInfinite, sc = daily ? e.daily ?? e.score : e.score, rooms = daily ? Math.min(e.rooms, DAILY_ROOMS) : e.rooms, died = daily ? e.dead && e.rooms < DAILY_ROOMS : e.dead;
+    const me = hi ? e.at === hi.at && e.score === hi.score : e.at === lastAt;
+    return `<li class="${me ? 'me' : ''}"><span>${h(e.name)}<small class="mute"> ${h(CLASSES.find(c => c.id === e.cls)?.name ?? '')}</small></span><span class="mute">${died ? `room ${rooms + 1}` : `${rooms} rooms ✓`}${e.ranked === false ? ' · practice' : ''}</span><b>${sc.toLocaleString()}</b><button class="watchbtn" data-act="watchi:${i}" data-tip="Watch this run">▶</button></li>`; }).join('') || `<li class="empty"><span class="mute">${showInfinite ? 'No infinite runs yet.' : 'No runs yet.'}</span></li>`}</ol>`;
+}
+function htmlBoard() {
+  const board = boardEntries(), me = myDaily();
+  const pl = me ? placing(me, board) : null;
+  const sc = me ? boardKey(me) : 0;
+  return `
+  <section class="hero-band"><h1>Leaderboard</h1><p class="lede">${DATE} · ${sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${sharedState === 'loading' ? ' (loading…)' : ''}</p></section>
+  <section class="cols">
+    <div class="card"><h2>Your daily run</h2>${me && pl ? `
+      <div class="hero-row">${img(classSprite(me.cls, CLASSES.find(c => c.id === me.cls)?.color ?? "#888"), 'px big char')}<div><b>${h(me.name)}</b> <span class="mute">${h(CLASSES.find(c => c.id === me.cls)?.name ?? '')}</span>
+        <div class="mute runline">${me.rooms >= DAILY_ROOMS && !(me.dead && me.rooms === DAILY_ROOMS) ? `Cleared all ${DAILY_ROOMS} rooms` : `Fell in room ${Math.min(me.rooms, DAILY_ROOMS - 1) + 1}`}${me.rooms > DAILY_ROOMS ? `, then reached room ${me.rooms + (me.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
+      <div class="place"><div><span>Score</span><b>${sc.toLocaleString()}</b></div><div><span>Rank</span><b>${pl.rank} / ${pl.n}</b></div><div><span>Percentile</span><b>${pl.pct}<small>th</small></b></div></div>
+      <p class="mute small">${pl.n > 1 ? `You scored at least as high as ${pl.pct}% of the other ranked runs on today's ${showInfinite ? 'infinite' : 'daily'} board.` : 'Nobody else is on the board yet.'}</p>
+      ${pl.on ? '' : '<p class="mute small">Your run isn\'t on this board (no infinite rooms).</p>'}
+      <button data-act="watchme">Watch your run</button>` : '<p class="mute">Finish today\'s ranked run to see where you place.</p>'}
+    </div>
+    <div class="card"><h2>${showInfinite ? 'Infinite scores' : 'Daily scores'}</h2>
+      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label>
+      <div class="board-scroll">${boardRows(board, 100, me ?? undefined)}</div>
+      <p class="mute small">Press ▶ to watch a run. Click the arena or press Space to pause.</p>
+    </div>
+  </section>
+  <section class="btns center"><button class="primary" data-act="new">Back</button></section>`;
+}
 
 // ---------- state ----------
-type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'end';
+type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'end' | 'board';
 let mode: Mode = 'title';
 let run: Run = newRun(DATE);
 let name = store.name;
 let infinite = false;
 let hover = '';
 let cursor = 0;
-let speed = 1, skip = false, token = 0;
+let speed = 1, skip = false, token = 0, paused = false;
+let backTo: Mode = 'end';
 let lastAt = 0;
 let lastFinal = finalScore(run);
 let watching: Entry | null = null;
@@ -134,11 +175,11 @@ function render() {
   screen.style.display = pre ? '' : 'none';
   ui.style.display = pre ? 'none' : '';
   if (pre) return;
-  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd } as Record<string, () => string>)[mode]();
+  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd, board: htmlBoard } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   const hs = document.getElementById('hscore')!; const live = mode !== 'title' && !run.dead || mode === 'end';
-  hs.innerHTML = mode === 'title' ? '' : `score <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
+  hs.innerHTML = mode === 'title' || mode === 'board' ? '' : `score <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
   document.getElementById('nav-daily')!.classList.toggle('on', !isRandom());
   document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
@@ -254,7 +295,7 @@ function htmlTitle() {
   </section>
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
-    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
+    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `${myDaily() ? '<button data-act="board" data-tip="Your ranked run, where it placed, and every run today to watch.">Leaderboard</button>' : ''}<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
     <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
@@ -494,7 +535,7 @@ const byId = (id: string) => document.getElementById(id);
 
 function controls() {
   return `<div class="ctl">${[1, 2, 4, 8].map((v, i) => `<button data-bact="speed:${v}" class="${speed === v ? 'on' : ''}" title="key ${i + 1}">${v}x</button>`).join('')}
-    <span class="sp"></span><button data-bact="skip">Skip ▸▸</button>${watching ? '<button data-bact="stop">Stop replay</button>' : ''}</div>`;
+    <span class="sp"></span><button class="pbtn" data-bact="pause" title="Space">${paused ? '▶ Play' : '❚❚ Pause'}</button><button data-bact="skip" title="Enter">Skip ▸▸</button>${watching ? '<button data-bact="stop">Stop replay</button>' : ''}</div>`;
 }
 function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed:"]').forEach(b => b.classList.toggle('on', b.dataset.bact === `speed:${speed}`)); screen.style.setProperty('--t', `${Math.round(160 / speed)}ms`); }
 function setupArena(foes: Foe[], ev: Ev) {
@@ -504,7 +545,7 @@ function setupArena(foes: Foe[], ev: Ev) {
   screen.className = 'arena' + (boss ? ' bossfight' : '');
   screen.innerHTML = `
   <div class="a-top"><span class="a-tag">${h(tag)}</span><span class="a-kills">kills <b id="a-k">${shownKills}</b></span></div>
-  <div class="stage" id="a-stage" data-bact="skip">
+  <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
     <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div></div>
     <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}" id="u${i}">
@@ -590,11 +631,19 @@ function badgeHtml(fs: string) {
     const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" data-tip="${info.name} ${n}: ${h(info.desc)}">${info.icon}${n}</b>` : '';
   }).join('');
 }
-const sleep = (ms: number) => new Promise(r => setTimeout(r, skip ? 0 : ms / speed));
+const sleep = async (ms: number) => {
+  await new Promise(r => setTimeout(r, skip ? 0 : ms / speed));
+  while (paused && !skip) await new Promise(r => setTimeout(r, 80));
+};
+function setPaused(p: boolean) {
+  paused = p;
+  screen.classList.toggle('paused', p);
+  const b = screen.querySelector('[data-bact="pause"].pbtn'); if (b) b.textContent = p ? '▶ Play' : '❚❚ Pause';
+}
 
 /** Animate one battle. Returns false if interrupted. */
 async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
-  skip = false; gone = new Set();
+  skip = false; gone = new Set(); screen.classList.toggle('paused', paused);
   shownKills = view.run.kills - events.filter(e => e.kind === 'kill').length;
   const log: string[] = [];
   const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
@@ -670,11 +719,12 @@ async function playRoom() {
 function interlude(lines: [string, string][]) {
   screen.className = 'arena';
   screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
-    <div class="stage inter" data-bact="skip"><div class="torch l"></div><div class="torch r"></div>${lines.map(([t, c]) => `<p class="${c}">${h(t)}</p>`).join('')}</div>${controls()}`;
+    <div class="stage inter" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>${lines.map(([t, c]) => `<p class="${c}">${h(t)}</p>`).join('')}</div>${controls()}`;
   refreshCtl();
 }
 async function watch(e: Entry) {
   const my = ++token;
+  backTo = mode === 'board' ? 'board' : 'end'; paused = false;
   watching = e; mode = 'battle'; render(); window.scrollTo(0, 0);
   const r = newRun(DATE, e.cls);
   view = { run: r, name: e.name };
@@ -715,7 +765,7 @@ async function watch(e: Entry) {
   await sleep(2000);
   if (my === token) stopWatching();
 }
-function stopWatching() { token++; watching = null; view = { run, name }; mode = 'end'; render(); }
+function stopWatching() { token++; watching = null; paused = false; view = { run, name }; mode = backTo; render(); }
 
 // ---------- victory / end ----------
 function htmlVictory() {
@@ -764,8 +814,7 @@ function htmlEnd() {
       <p class="mute small">This dungeon: ${h(run.day.cls.name)} hero, ${h(run.day.bossName)} (${h(run.day.boss.name)}) in room ${DAILY_ROOMS}.</p>
       <button class="primary" data-act="random">Another random delve</button>` : `<div class="card"><h2>${sharedState === 'ok' ? "Today's board" : "Today's runs (this browser)"}${sharedState === 'loading' ? ' <span class="mute small">loading…</span>' : ''}</h2>
       <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label>
-      <ol class="board">${board.slice(0, 12).map(e => { const daily = !showInfinite, sc = daily ? e.daily ?? e.score : e.score, rooms = daily ? Math.min(e.rooms, DAILY_ROOMS) : e.rooms, died = daily ? e.dead && e.rooms < DAILY_ROOMS : e.dead;
-        return `<li class="${e.at === lastAt ? 'me' : ''}"><span>${h(e.name)}</span><span class="mute">${died ? `room ${rooms + 1}` : `${rooms} rooms ✓`}${e.ranked === false ? ' · practice' : ''}</span><b>${sc.toLocaleString()}</b></li>`; }).join('') || `<li class="empty"><span class="mute">${showInfinite ? 'No infinite runs yet.' : 'No runs yet.'}</span></li>`}</ol>
+      ${boardRows(board, 12)}
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
     `}</div>
   </section>
@@ -799,6 +848,9 @@ function act(a: string) {
   else if (k === 'random') preview(randomDate());
   else if (k === 'copy') copyShare();
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
+  else if (k === 'watchi') { const e = boardEntries()[+v]; if (e) watch(e); }
+  else if (k === 'watchme') { const e = myDaily(); if (e) watch(e); }
+  else if (k === 'board') { mode = 'board'; render(); window.scrollTo(0, 0); }
 }
 function setInfo(on: boolean) {
   document.body.classList.add('lite'); document.body.classList.toggle('notips', !on);
@@ -917,7 +969,8 @@ document.addEventListener('keydown', e => {
     else if (k === 'Enter') pick(CHOICES[cursor]);
   } else if (mode === 'battle') {
     if (k >= '1' && k <= '4') { speed = [1, 2, 4, 8][+k - 1]; refreshCtl(); }
-    if (k === ' ') { skip = true; e.preventDefault(); }
+    if (k === ' ') { setPaused(!paused); e.preventDefault(); }
+    if (k === 'Enter') { skip = true; setPaused(false); e.preventDefault(); }
     if (k === 'Escape' && watching) stopWatching();
   } else if (mode === 'victory') {
     if (k === 'c') act('inf');
@@ -928,7 +981,7 @@ screen.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-bact]') as HTMLElement | null;
   if (!t || mode !== 'battle') return;
   const [k, v] = t.dataset.bact!.split(':');
-  if (k === 'speed') { speed = +v; refreshCtl(); } else if (k === 'skip') skip = true; else if (k === 'stop') stopWatching();
+  if (k === 'speed') { speed = +v; refreshCtl(); } else if (k === 'pause') setPaused(!paused); else if (k === 'skip') { skip = true; setPaused(false); } else if (k === 'stop') stopWatching();
 });
 
 // ---------- tooltips: one floating box, kept inside the screen ----------

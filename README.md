@@ -37,6 +37,7 @@ npm run calibrate -- 2028-01-01 2028-12-31   # regenerate src/difficulty.ts
 | `src/synergy.ts` | Which mods combo (shared statuses, reactions, keystones) |
 | `src/shapes.ts`, `src/chibi.ts` | Pixel masks for new items/skills and chibi characters |
 | `src/sim.ts` | Pure deterministic sim (`newRun`, `buy`, `sell`, `fight`, `replay`); will be shared with the leaderboard server for re-verification |
+| `src/folk.ts` | Hero, NPC and monster sprites: side-facing pixel folk built from body, headgear, gear and weapon layers, outlined and 3-tone shaded; beasts have their own masks |
 | `src/npc.ts` | The 30 NPCs, their offers, hidden boons, and the last shop |
 | `src/difficulty.ts` | Generated per-room difficulty (calibrated 2026-11-20 to 2027-06-30). Random builds (buy random things until broke) lose ~29% in each of rooms 1-4 (~75% total), and the boss keeps its toughness while its damage is tuned so ~1% of all random builds beat it. Other dates use median defaults |
 | `src/sprites.ts` | Pixel sprites with voxel shading for all 40 items and 40 skills (12x12 masks + palettes, drawn to canvas), plus minimalist class and monster sprites |

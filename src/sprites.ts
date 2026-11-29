@@ -2,6 +2,7 @@ import { NEW_SHAPES, NEW_SYMS } from './shapes';
 import { CHIBI_CLASS, CHIBI_MON, CHIBI_BOSS } from './chibi';
 import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
 import { SKILLS, CLASSES } from './data';
+import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
@@ -1290,21 +1291,15 @@ export function shapeSprite(shape: string, key: string): string {
 export function classSprite(id: string, color: string): string {
   const k = 'c:' + id + color;
   if (cache.has(k)) return cache.get(k)!;
-  const skin = CLASSES.find(c => c.id === id)?.skin ?? '#e8b896';
-  const pal: Record<string, string> = { h: color, b: shade(color, -0.35), f: skin, e: '#1a1410', i: '#f4ece0', k: '#c87a6a', p: '#b8b4a8', w: '#7a5434', g: '#e8c25a', d: '#2a2420' };
-  const url = charCanvas(grid(CHIBI_CLASS[id] ?? CHIBI_CLASS.rogue, 12), ch => pal[ch]);
+  const spec = CLASS_FOLK[id] ?? CLASS_FOLK.rogue;
+  const url = folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
   cache.set(k, url); return url;
 }
 
 export function monsterSprite(name: string): string {
   const k = 'm:' + name;
   if (cache.has(k)) return cache.get(k)!;
-  const boss = CHIBI_BOSS[name];
-  const [mask, body, acc] = boss ?? CHIBI_MON[name] ?? CHIBI_MON.kobold;
-  const w = boss ? 12 : 10;
-  // earthy: pull every monster colour 35% toward a warm grey
-  const mute = (c: string) => { const [r, g, b] = hex(c), m = (v: number, t: number) => Math.round(v * 0.65 + t * 0.35); return '#' + [m(r, 120), m(g, 110), m(b, 96)].map(v => v.toString(16).padStart(2, '0')).join(''); };
-  const pal: Record<string, string> = { a: mute(body), c: acc ? mute(acc) : shade(mute(body), -0.3), e: '#1a1410', i: '#f4ece0', k: '#b87a6a' };
-  const url = charCanvas(grid(mask, w), ch => pal[ch], boss ? 16 : 14);
+  const url = monsterFolk(name).toDataURL();
   cache.set(k, url); return url;
 }
+const hexShade = (h: string, f: number) => { const [r, g, b] = hex(h), m = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 + f)))); return '#' + [m(r), m(g), m(b)].map(v => v.toString(16).padStart(2, '0')).join(''); };

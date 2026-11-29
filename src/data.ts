@@ -368,7 +368,9 @@ export const HERO_ART = ['\\ @', ' \\|\\', '  / \\'];
 
 export const BOSS_NAMES = ['Grubnash', 'Morwick', 'Vexa', 'Throg', 'Skarn', 'Ilmenor', 'Belzug', 'Quorra', 'Haldrek', 'Nyx', 'Ozric', 'Fenwyth', 'Krull', 'Zebulon', 'Mardok', 'Ysolde'];
 export const BOSS_EPITHETS = ['the Cruel', 'the Unwashed', 'the Hungry', 'the Ancient', 'Bonegnawer', 'the Hollow', 'of the Deep', 'the Patient', 'Ironhide', 'the Mad', 'Gravecaller', 'the Gilded'];
-export const HERO_NAMES = ['Rodney', 'Brin', 'Tamsin', 'Oswin', 'Mira', 'Corvin', 'Elsbet', 'Garrick', 'Wren', 'Ulric', 'Isolde', 'Fennick'];
+export const HERO_NAMES = ['Rodney', 'Brin', 'Tamsin', 'Oswin', 'Mira', 'Corvin', 'Elsbet', 'Garrick', 'Wren', 'Ulric', 'Isolde', 'Fennick',
+  'Aldric', 'Bryony', 'Cade', 'Dagny', 'Edda', 'Fitz', 'Gwen', 'Hobb', 'Ivo', 'Juno', 'Kestrel', 'Lark', 'Maud', 'Nell', 'Orrin', 'Pell',
+  'Quill', 'Rook', 'Sabine', 'Tobin', 'Ula', 'Vesna', 'Wystan', 'Yara', 'Zeke', 'Bram', 'Cora', 'Dunstan', 'Elowen', 'Hale', 'Merrin', 'Thorne'];
 
 // 3-char box icons for skills (items use their glyph)
 export const SKILL_ICON: Record<string, string> = {

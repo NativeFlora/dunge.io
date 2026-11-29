@@ -26,7 +26,10 @@ interface Entry {
   stages: Build[]; choices: Choice[]; at: number; ranked?: boolean; mine?: boolean; shared?: boolean;
 }
 const store = {
-  get name() { return ls.get('dungeio:name') ?? HERO_NAMES[hashStr(DATE) % HERO_NAMES.length]; },
+  get name() {
+    const saved = ls.get('dungeio:name'); if (saved) return saved;
+    const n = HERO_NAMES[Math.floor(Math.random() * HERO_NAMES.length)]; ls.set('dungeio:name', n); return n;
+  },
   set name(v: string) { ls.set('dungeio:name', v); },
   board(): Entry[] { try { return JSON.parse(ls.get('dungeio:board:' + DATE) ?? '[]'); } catch { return []; } },
   save(e: Entry) { const b = this.board(); b.push(e); ls.set('dungeio:board:' + DATE, JSON.stringify(b)); },
@@ -114,7 +117,7 @@ function placing(e: Entry, board: Entry[]) {
 function boardRows(board: Entry[], limit: number, hi?: Entry) {
   return `<ol class="board">${board.slice(0, limit).map((e, i) => { const daily = !showInfinite, sc = daily ? e.daily ?? e.score : e.score, rooms = daily ? Math.min(e.rooms, DAILY_ROOMS) : e.rooms, died = daily ? e.dead && e.rooms < DAILY_ROOMS : e.dead;
     const me = hi ? e.at === hi.at && e.score === hi.score : e.at === lastAt;
-    return `<li class="${me ? 'me' : ''}"><span>${h(e.name)}<small class="mute"> ${h(CLASSES.find(c => c.id === e.cls)?.name ?? '')}</small></span><span class="mute">${died ? `room ${rooms + 1}` : `${rooms} rooms ✓`}${e.ranked === false ? ' · practice' : ''}</span><b>${sc.toLocaleString()}</b><button class="watchbtn" data-act="watchi:${i}" data-tip="Watch this run">▶</button></li>`; }).join('') || `<li class="empty"><span class="mute">${showInfinite ? 'No infinite runs yet.' : 'No runs yet.'}</span></li>`}</ol>`;
+    return `<li class="${me ? 'me' : ''}"><span class="bname">${h(e.name)}<em>${h(CLASSES.find(c => c.id === e.cls)?.name ?? '')}</em></span><span class="mute">${died ? `died in room ${rooms + 1}` : `cleared room ${rooms}`}${e.ranked === false ? ' · practice' : ''}</span><b>${sc.toLocaleString()}</b><button class="watchbtn" data-act="watchi:${i}" data-tip="Watch this run">▶</button></li>`; }).join('') || `<li class="empty"><span class="mute">${showInfinite ? 'No infinite runs yet.' : 'No runs yet.'}</span></li>`}</ol>`;
 }
 function htmlBoard() {
   const board = boardEntries(), me = myDaily();
@@ -125,7 +128,7 @@ function htmlBoard() {
   <section class="cols">
     <div class="card"><h2>Your daily run</h2>${me && pl ? `
       <div class="hero-row">${img(classSprite(me.cls, CLASSES.find(c => c.id === me.cls)?.color ?? "#888"), 'px big char')}<div><b>${h(me.name)}</b> <span class="mute">${h(CLASSES.find(c => c.id === me.cls)?.name ?? '')}</span>
-        <div class="mute runline">${me.rooms >= DAILY_ROOMS && !(me.dead && me.rooms === DAILY_ROOMS) ? `Cleared all ${DAILY_ROOMS} rooms` : `Fell in room ${Math.min(me.rooms, DAILY_ROOMS - 1) + 1}`}${me.rooms > DAILY_ROOMS ? `, then reached room ${me.rooms + (me.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
+        <div class="mute runline">${me.rooms >= DAILY_ROOMS && !(me.dead && me.rooms === DAILY_ROOMS) ? `Cleared room ${DAILY_ROOMS}` : `Died in room ${Math.min(me.rooms, DAILY_ROOMS - 1) + 1}`}${me.rooms > DAILY_ROOMS ? `, then reached room ${me.rooms + (me.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
       <div class="place"><div><span>Score</span><b>${sc.toLocaleString()}</b></div><div><span>Rank</span><b>${pl.rank} / ${pl.n}</b></div><div><span>Percentile</span><b>${pl.pct}<small>th</small></b></div></div>
       <p class="mute small">${pl.n > 1 ? `You scored at least as high as ${pl.pct}% of the other ranked runs on today's ${showInfinite ? 'infinite' : 'daily'} board.` : 'Nobody else is on the board yet.'}</p>
       ${pl.on ? '' : '<p class="mute small">Your run isn\'t on this board (no infinite rooms).</p>'}
@@ -943,7 +946,7 @@ ui.addEventListener('mouseover', e => {
   const o = (e.target as HTMLElement).closest('[data-hover],[data-mod]') as HTMLElement | null;
   markCombos(o ? (o.dataset.hover ?? o.dataset.mod!) : '');
 });
-ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') name = (e.target as HTMLInputElement).value; });
+ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') { name = (e.target as HTMLInputElement).value; const t = name.trim().slice(0, 16); if (t) store.name = t; } });
 
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;

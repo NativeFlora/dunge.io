@@ -187,9 +187,11 @@ function heroBar() {
   return `<section class="bar-top">
     <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span>${lvTag(run)}</div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
+    ${purseHtml(run)}
     ${kitHtml(run)}
   </section>`;
 }
+const purseHtml = (r: Run) => `<div class="hpurse"><span data-tip="${h(`Gold: ${r.gold}\nBuys items and offers. Each unspent gold is worth ${SCORE.gold} points at the end.`)}">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold</span><span data-tip="${h(`XP: ${r.xp}\nBuys skills, spells and levels. Each unspent xp is worth ${SCORE.xp} points at the end.`)}">${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</span></div>`;
 const meter = (label: string, v: number, max: number, cls: string) =>
   `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
 
@@ -303,10 +305,21 @@ function tile(m: Mod, i: number) {
   const syn = !own && ownedMods().some(o => synergy(m, o));
   const cls = ['tile', own ? 'own' : ok ? '' : 'poor', cursor === i ? 'cursor' : '', syn ? 'syn' : ''].join(' ');
   const k = kindOf(m);
-  return `<button class="${cls}${k === 'spell' ? ' spellslot' : ''}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}">${syn ? '<i class="spark" title="Combos with your build">✦</i>' : ''}${k === 'item' ? '' : `<span class="kind ${k}">${k}</span>`}${img(spriteOf(m))}
+  return `<button class="${cls}${k === 'spell' ? ' spellslot' : ''}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}" data-tip="${h(modTip(m))}">${syn ? '<i class="spark">✦</i>' : ''}${k === 'item' ? '' : `<span class="kind ${k}">${k}</span>`}${img(spriteOf(m))}
     <span class="tname">${h(m.name)}</span><span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓ owned' : price(m) + (isItem(m) ? 'g' : 'xp')}</span></button>`;
 }
 const kindOf = (m: Mod) => (isItem(m) ? 'item' : spellOf(m.id) ? 'spell' : 'skill');
+/** Everything about one item/skill/spell, plainly, for its tooltip. */
+function modTip(m: Mod, opts: { kit?: boolean } = {}): string {
+  const k = kindOf(m), e = MOD_ELEM[m.id];
+  const lines = [`${m.name} (${k}${e ? `, ${ELEM_NAME[e]}` : ''})`, m.desc];
+  if (!opts.kit && run.day.price[m.id] !== undefined && !owned(m)) lines.push(`Costs ${price(m)} ${isItem(m) ? 'gold' : 'xp'}.`);
+  if (owned(m) && !opts.kit) lines.push('You own this.');
+  const mine = ownedMods().filter(o => o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
+  if (mine.length) lines.push('Combos with: ' + mine.map(([o, w]) => `${o.name} (${w})`).join(', ') + '.');
+  else if (!opts.kit) lines.push('No combos with what you carry yet.');
+  return lines.join('\n');
+}
 const ownedMods = () => [...run.owned.items, ...run.owned.skills].map(modById);
 const ELEM_NAME: Record<string, string> = { fire: 'fire', frost: 'frost', storm: 'storm', poison: 'poison', blood: 'blood', water: 'water', oil: 'oil', hunt: 'hunt', pet: 'pet', guard: 'guard', odd: 'oddity', power: 'power', mana: 'mana', life: 'life', gold: 'gold' };
 const elemTag = (m: Mod) => { const e = MOD_ELEM[m.id]; return e ? `<span class="tag el" style="--ec:${ELEM_COLOR[e]}">${ELEM_NAME[e]}</span>` : ''; };
@@ -380,7 +393,7 @@ function htmlNpc() {
     const used = run.used.includes(o.key), ok = run.gold >= o.gold && run.xp >= o.xp;
     const m = o.key.startsWith('item:') || o.key.startsWith('skill:') ? modById(o.key.split(':')[1]) : null;
     const syn = m && ownedMods().some(x => synergy(m, x));
-    return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(o.desc)}"${m ? ` data-mod="${m.id}"` : ''}>${img(offerIcon(o))}
+    return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(m ? modTip(m) : `${o.name}\n${o.desc}\nCosts ${cost(o)}.`)}"${m ? ` data-mod="${m.id}"` : ''}>${img(offerIcon(o))}
       <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50%.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${h(o.desc)}</div></div>
       <button class="${used ? '' : 'buy'}" data-act="npc:${o.key}" ${used || !ok ? 'disabled' : ''}>${used ? 'Done' : o.gain ? `${o.gold || o.xp ? cost(o) + ' → ' : ''}+${o.gain.gold ? o.gain.gold + ' gold' : o.gain.xp + ' xp'}` : cost(o)}</button></div>`;
   }).join('');
@@ -404,7 +417,7 @@ function htmlNpc() {
 }
 
 // ---------- reward choice ----------
-const CHOICES: Choice[] = ['loot', 'purse', 'skip'];
+const CHOICES: Choice[] = ['loot', 'purse', 'heal'];
 /** Level badge + level-up button next to the hero. Live runs only; replays show the badge. */
 const lvTag = (r: Run) => {
   const L = levelOf(r), c = nextLevelCost(r);
@@ -414,18 +427,18 @@ const lvTag = (r: Run) => {
 };
 let lvFlash = false;
 function htmlChoice() {
-  const n = run.room, loot = lootFor(run), p = purse(n);
-  const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string) =>
-    `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}" data-tip="${body}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
+  const n = run.room, loot = lootFor(run), p = purse(n), maxHp = heroStats(run.day, run.owned).stats.maxHp;
+  const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string, tip = `${title}\n${body}\n${note}`) =>
+    `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}" data-tip="${h(tip)}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
   return `
   ${heroBar()}
   <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
-    ${card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`)}
-    ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
-    ${card('skip', 2, img(starSprite(), 'px big'), `+${skipBonus(n).toLocaleString()} score`, 'Take nothing and bank the points.', 'best for lean builds')}
+    ${card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`, modTip(loot))}
+    ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it with the folk between rooms, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
+    ${card('heal', 2, img(itemSprite('potion'), 'px big'), 'Heal to full', hpOf(run) >= maxHp ? 'You are already at full HP.' : `Recover all ${maxHp - hpOf(run)} missing HP. No other reward.`, `HP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}`)}
   </section>
-  <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully. HP ${hpOf(run)} · MP ${mpOf(run)} · ${run.gold} gold · ${run.xp} xp · score ${finalScore(run).total.toLocaleString()}</p>`;
+  <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully.</p>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
   return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.'))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
@@ -478,6 +491,10 @@ function popAt(p: Pop) {
   const ms = Math.max(260, 900 / speed);
   el.style.animationDuration = `${ms}ms`;
   u.appendChild(el); setTimeout(() => el.remove(), ms + 30);
+  // keep the text inside the arena
+  const box = (u.closest('.stage') ?? screen).getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.right > box.right - 4) el.style.marginLeft = `${box.right - 4 - r.right}px`;
+  else if (r.left < box.left + 4) el.style.marginLeft = `${box.left + 4 - r.left}px`;
 }
 function drawBattle(ev: Ev, f: Frame, log: string[]) {
   const stage = byId('a-stage'); if (!stage) return;
@@ -526,7 +543,7 @@ function heroBadgeHtml(hs: string) {
 }
 /** Tiny icons of everything the hero carries: items, skills, spells. */
 function kitHtml(r: Run) {
-  const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-id="${id}" data-tip="${h(`${m.name}: ${m.desc}`)}">${img(spriteOf(m), 'px')}</span>`; }).join('');
+  const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-id="${id}" data-tip="${h(modTip(m, { kit: true }))}">${img(spriteOf(m), 'px')}</span>`; }).join('');
   const skills = r.owned.skills.filter(id => !spellOf(id)), spells = r.owned.skills.filter(id => spellOf(id));
   const any = r.owned.items.length + r.owned.skills.length;
   return `<div class="kit">${any ? list(r.owned.items, 'it') + list(skills, 'sk') + list(spells, 'sp') : '<span class="mute small">empty-handed</span>'}</div>`;
@@ -807,6 +824,37 @@ screen.addEventListener('click', e => {
   const [k, v] = t.dataset.bact!.split(':');
   if (k === 'speed') { speed = +v; refreshCtl(); } else if (k === 'skip') skip = true; else if (k === 'stop') stopWatching();
 });
+
+// ---------- tooltips: one floating box, kept inside the screen ----------
+const tipBox = document.createElement('div'); tipBox.id = 'tip'; document.body.appendChild(tipBox);
+let tipFor: HTMLElement | null = null, tipTimer = 0;
+function showTip(el: HTMLElement) {
+  if (document.body.classList.contains('notips')) return;
+  const text = el.dataset.tip; if (!text) return;
+  tipFor = el;
+  const [head, ...rest] = text.split('\n');
+  tipBox.innerHTML = `<b>${h(head)}</b>${rest.map(l => `<p>${h(l)}</p>`).join('')}`;
+  tipBox.className = 'on';
+  const r = el.getBoundingClientRect(), b = tipBox.getBoundingClientRect(), pad = 8;
+  let x = r.left + r.width / 2 - b.width / 2, y = r.top - b.height - 8;
+  if (y < pad) y = r.bottom + 8;
+  x = Math.max(pad, Math.min(window.innerWidth - b.width - pad, x));
+  y = Math.max(pad, Math.min(window.innerHeight - b.height - pad, y));
+  tipBox.style.left = `${x}px`; tipBox.style.top = `${y}px`;
+}
+function hideTip() { tipFor = null; tipBox.className = ''; }
+document.addEventListener('mouseover', e => {
+  const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
+  if (el === tipFor) return;
+  if (el) showTip(el); else hideTip();
+});
+document.addEventListener('scroll', hideTip, true);
+// touch: a tap shows the tip for a moment (the tap still does its normal job)
+document.addEventListener('touchstart', e => {
+  const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
+  clearTimeout(tipTimer);
+  if (el) { showTip(el); tipTimer = window.setTimeout(hideTip, 3500); } else hideTip();
+}, { passive: true });
 
 document.getElementById('date')!.textContent = DATE;
 render();

@@ -4,22 +4,22 @@
 // The outer silhouette of every layer gets one near-black outline; inner edges use shadow tones.
 export type Pal = Record<string, string>;
 export type Gender = 'm' | 'f';
-const SIZE = 24, GW = 16, GH = 20, OX = 4, OY = 2;
+const SIZE = 24, GW = 16, GH = 16, OX = 4, OY = 6;
 const HI: Record<string, string> = { i: 'h', o: 'c', v: 'm', u: 'w', y: 'g', z: 'x', j: 't', r: 'p', f: 's' };
 
 // Grids are written 12 wide and padded by two columns each side.
 const P = (rows: string[], top = 0) => [...Array(top).fill(''), ...rows.map(r => '..' + r)];
 
 // ---------- face (rows 3-8) ----------
-const FACE_M = ['....ssss....', '...ssssss...', '...ssesses..', '...sssssss..', '....sssS....', '.....sS.....'];
-const FACE_F = ['....ssss....', '...ssssss...', '...ssesses..', '...ssssks...', '....sssS....', '.....sS.....'];
-const FACE_SKULL = ['....ssss....', '...ssssss...', '...ssqssqs..', '...sssSsss..', '....sSsS....', '.....sS.....'];
+const FACE_M = ['....sssss...', '...sssssss..', '...ssessess.', '...sssssss..', '....ssssS...'];
+const FACE_F = ['....sssss...', '...sssssss..', '...ssessess.', '...sssssks..', '....ssssS...'];
+const FACE_SKULL = ['....sssss...', '...sssssss..', '...ssqsssqs.', '...ssssSss..', '....sSsSs...'];
 
 // ---------- hair (rows 0-8 + rows behind the shoulders) ----------
 const HAIR: Record<string, { front: string[]; back?: string[] }> = {
   short: { front: ['', '', '....hhhh....', '...hihhhhh..', '...hhhhhhh..', '...hh.......', '...h........'] },
   long: { front: ['', '', '....hhhh....', '...hihhhhh..', '..hhhhhhhh..', '..hhh.......', '..hhh.......', '..hhh.......', '..hhh.......'],
-    back: P(['..hhh.......', '..hhh.......', '...hh.......'], 9) },
+    back: P(['.hhh........', '.hhh........', '..hh........'], 8) },
   pony: { front: ['', '', '....hhhh....', '..hhihhhhh..', '.hhhhhhhhh..', '.hhh........', '.hh.........', '.hh.........', '..h.........'] },
   spiky: { front: ['', '...h.h.h....', '...hhhhhh...', '..hhihhhhh..', '...hhhhhhh..', '...hh.......', '...h........'] },
   wild: { front: ['', '..h.h.h.h...', '..hhhhhhhh..', '..hihhhhhhh.', '..hhhhhhhh..', '..hhh.......', '..hhh.......', '..hh........', '..h.........'] },
@@ -50,38 +50,38 @@ const HATS: Record<string, string[]> = {
   beak: ['', '', '...tttt.....', '..ttjjttt...', 'tttttttttt..', '...mmqmq....', '...mmmmmmmm.', '....mmmMM...', '.....mM.....'],
 };
 const HAT_HIDES_HAIR = new Set(['helm', 'plume', 'horned', 'hood', 'beak']);
-const BEARD = ['', '', '', '', '', '', '...hhhhhhh..', '....hhhhh...', '.....hhh....'];
+const BEARD = ['', '', '', '', '', '', '...hhhhhhhh.', '...hhhhhhh..', '....hhhhh...'];
 
 // ---------- bodies (rows 9-19) ----------
 const BODY_M: Record<string, string[]> = {
-  tunic: ['...cccccc...', '..cccccccc..', '..cCccccCc..', '..sCccccCs..', '..snnnnnns..', '..sllllllS..', '...ll..ll...', '...ll..ll...', '...ll..ll...', '...bb..bb...', '...bbb.bbb..'],
-  armor: ['..mmmmmmmm..', '..mmmmmmmm..', '..mMmmmmMm..', '..mMmmmmMm..', '..mnnnnnnm..', '..smmmmmmS..', '...ll..ll...', '...ll..ll...', '...mm..mm...', '...bb..bb...', '...bbb.bbb..'],
-  robe: ['...cccccc...', '..cccccccc..', '..cCccccCc..', '..cCccccCc..', '..cnnnnnnc..', '..sccccccS..', '...cccccc...', '...cccccc...', '..cccccccc..', '..cccccccc..', '..cccccccc..'],
-  sash: ['...jccccc...', '..ccjccccc..', '..cCcjccCc..', '..sCccjcCs..', '..snnnnnjs..', '..sllllllS..', '...ll..ll...', '...ll..ll...', '...ll..ll...', '...bb..bb...', '...bbb.bbb..'],
-  rags: ['...ccc.cc...', '..cccccc....', '..cCcccc.c..', '..s.ccccCs..', '..sc.ccc.s..', '..ssss.ssS..', '...ss..ss...', '...ss..ss...', '...ss..ss...', '...ss..ss...', '...sss.sss..'],
-  ghost: ['...cccccc...', '..cccccccc..', '..cCccccCc..', '..cCccccCc..', '..cccccccc..', '..cccccccc..', '...cccccc...', '...cccccc...', '....cccc....', '....c..c....', '...c....c...'],
-  bones: ['.....ss.....', '..s.ssss.s..', '..s.s..s.s..', '..s.ssss.s..', '.....ss.....', '..s.ssss.s..', '...s....s...', '...s....s...', '...s....s...', '...s....s...', '...ss...ss..'],
+  tunic: ['..cccccccc..', '.cccccccccc.', '.cCccccccCc.', '.sCccccccCs.', '.snnnnnnnns.', '..llllllll..', '..lll..lll..', '..bbb..bbbb.'],
+  armor: ['.mmmmmmmmmm.', '.mmmmmmmmmm.', '.mMmmmmmmMm.', '.sMmmmmmmMs.', '.snnnnnnnns.', '..llllllll..', '..mmm..mmm..', '..bbb..bbbb.'],
+  robe: ['..cccccccc..', '.cccccccccc.', '.cCccccccCc.', '.sCnnnnnnCs.', '.sccccccccs.', '..cccccccc..', '..cccccccc..', '.cccccccccc.'],
+  sash: ['..jccccccc..', '.ccjcccccccc'.slice(0, 12), '.cCccjccccCc'.slice(0, 12), '.sCccccjccCs'.slice(0, 12), '.snnnnnnnjs.', '..llllllll..', '..lll..lll..', '..bbb..bbbb.'],
+  rags: ['..ccc.cccc..', '.ccccccc.cc.', '.c.cccccc.c.', '.sCcc.cccCs.', '.sc.cccc.cs.', '..ssssssss..', '..sss..sss..', '..sss..ssss.'],
+  ghost: ['..cccccccc..', '.cccccccccc.', '.cCccccccCc.', '.cCccccccCc.', '.cccccccccc.', '..cccccccc..', '...cc.cc.c..', '..c...c...c.'],
+  bones: ['.....ss.....', '.s..ssss..s.', '.s.s.ss.s.s.', '.s..ssss..s.', '.s.s.ss.s.s.', '....ssss....', '...ss..ss...', '..sss..sss..'],
 };
 const BODY_F: Record<string, string[]> = {
-  tunic: ['....cccc....', '...cccccc...', '...cCccCc...', '...sCccCs...', '...snnnns...', '...sccccS...', '...cccccc...', '..cccccccc..', '....ss.ss...', '....ss.ss...', '....bb.bbb..'],
-  armor: ['...mmmmmm...', '...mmmmmm...', '...mMmmMm...', '...mMmmMm...', '...mnnnnm...', '...smmmmS...', '...mmmmmm...', '..mmmmmmmm..', '....ll.ll...', '....mm.mm...', '....bb.bbb..'],
-  robe: ['....cccc....', '...cccccc...', '...cCccCc...', '...cCccCc...', '...cnnnnc...', '...sccccS...', '...cccccc...', '...cccccc...', '..cccccccc..', '..cccccccc..', '..cccccccc..'],
-  sash: ['....jccc....', '...ccjccc...', '...cCcjCc...', '...sCccjs...', '...snnnnj...', '...sccccS...', '...cccccc...', '..cccccccc..', '....ss.ss...', '....ss.ss...', '....bb.bbb..'],
-  rags: ['....ccc.....', '...cccccc...', '...c.ccCc...', '...sCcc.s...', '...sc.ccs...', '...scc.cS...', '...cc.ccc...', '..c.cc.c.c..', '....ss.ss...', '....ss.ss...', '....ss.sss..'],
+  tunic: ['...cccccc...', '..cccccccc..', '..cCccccCc..', '..sCnnnnCs..', '..sccccccS..', '.cccccccccc.', '...ll..ll...', '...bb..bbb..'],
+  armor: ['..mmmmmmmm..', '..mmmmmmmm..', '..mMmmmmMm..', '..sMnnnnMs..', '..smmmmmmS..', '.mmmmmmmmmm.', '...ll..ll...', '...bb..bbb..'],
+  robe: ['...cccccc...', '..cccccccc..', '..cCccccCc..', '..sCnnnnCs..', '..sccccccS..', '.cccccccccc.', '.cccccccccc.', '.cccccccccc.'],
+  sash: ['...jccccc...', '..ccjccccc..', '..cCcjccCc..', '..sCnnjnCs..', '..sccccjcS..', '.cccccccccc.', '...ll..ll...', '...bb..bbb..'],
+  rags: ['...ccc.cc...', '..cccccc.c..', '..c.ccccCc..', '..sCcc.cCs..', '..scc.cccS..', '.c.cccc.cc.', '...ss..ss...', '...ss..sss..'],
   ghost: BODY_M.ghost,
   bones: BODY_M.bones,
 };
 // where the weapon hand is (grid coordinates)
-const HAND: Record<Gender, [number, number]> = { m: [11, 14], f: [10, 14] };
+const HAND: Record<Gender, [number, number]> = { m: [12, 12], f: [11, 12] };
 
 // ---------- behind the body ----------
 const BACKS: Record<string, string[]> = {
-  cape: P(['..pp........', '.ppp........', '.ppp........', '.ppp........', '.ppp........', '.ppp........', '.ppp........', '..pp........', '..pp........'], 9),
-  wings: P(['qq..........', 'qqq.........', 'qqqq........', '.qqqq.......', '.qqqq.......', '..qqq.......', '..qq........', '...q........'], 6),
+  cape: P(['.pp.........', 'ppp.........', 'ppp.........', 'ppp.........', 'ppp.........', 'ppp.........', '.pp.........', '.pp.........'], 8),
+  wings: P(['qq..........', 'qqq.........', 'qqqq........', 'qqqq........', '.qqq........', '.qqq........', '..qq........', '...q........'], 3),
 };
 // worn in front, on the far arm
 const OVER: Record<string, string[]> = {
-  shield: P(['mmmm........', 'mjjjm.......', 'mjyjm.......', 'mjjjm.......', '.mjm........', '..m.........'], 12),
+  shield: P(['mmmm........', 'mjjjm.......', 'mjyjm.......', 'mjjjm.......', '.mjm........', '..m.........'], 9),
 };
 
 // ---------- weapons: '@' marks the grip, placed on the near hand ----------
@@ -175,7 +175,7 @@ export function folk(spec: FolkSpec, flip = false): HTMLCanvasElement {
   const pal = { ...DEF, ...spec.pal };
   const c = document.createElement('canvas'); c.width = SIZE; c.height = SIZE;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = 'rgba(20,12,8,.25)'; ctx.fillRect(OX + (flip ? 5 : 4), OY + GH, 7, 1);
+  ctx.fillStyle = 'rgba(20,12,8,.25)'; ctx.fillRect(OX + 3, OY + GH, 10, 1);
   const g = spec.g;
   const hairKey = spec.hair ?? (g === 'f' ? 'long' : 'short');
   const hair = HAIR[hairKey] ?? HAIR.short;
@@ -186,7 +186,7 @@ export function folk(spec: FolkSpec, flip = false): HTMLCanvasElement {
   // figure: body, face, hair, beard, hat
   const fig = blank();
   const bodies = g === 'f' ? BODY_F : BODY_M;
-  stamp(fig, P(bodies[spec.body ?? 'tunic'] ?? bodies.tunic, 9));
+  stamp(fig, P(bodies[spec.body ?? 'tunic'] ?? bodies.tunic, 8));
   stamp(fig, P(spec.face === 'skull' ? FACE_SKULL : g === 'f' ? FACE_F : FACE_M, 3));
   if (!(hat && HAT_HIDES_HAIR.has(spec.hat!))) stamp(fig, P(hair.front));
   if (spec.beard) stamp(fig, P(BEARD));

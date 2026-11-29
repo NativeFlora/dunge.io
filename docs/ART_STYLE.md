@@ -3,14 +3,14 @@
 Small, cute chibi pixel art in the spirit of the reference sheets: clean silhouettes, a heavy dark outline, chunky 3-tone shading, readable gear.
 
 ## Canvas and proportions
-- Sprite canvas: 24x24. A figure sits on a 16x20 grid (12 columns wide plus room for weapons), with a ground shadow under the feet.
-- Grounded, not chibi: the head is about 1/3.5 of the height. Head and neck take 6 rows (about 7 px wide), the body takes 11 rows.
-- Body: shoulders, 4 rows of torso with arms at the sides, hands, hips, 3 rows of legs, feet. Hands are skin pixels at the end of each arm.
+- Sprite canvas: 24x24. A figure sits on a 16x16 grid with a ground shadow under the feet.
+- Squat and sturdy: the body fits roughly in a square, about as wide as it is tall (around 12 wide by 14 tall). Weapons and staves may stick out of that square.
+- Head: 5 rows, about 7 px wide, with no separate neck. Body: 8 rows: shoulders, 3 rows of torso with arms at the sides, hands on the belt row, hips, a short row of legs, feet.
 
 ## Gender
 - Every class has a set gender, so the roster reads as distinct people.
-- Men: broader shoulders (8 px), short hair by default, can carry a beard.
-- Women: narrower shoulders (6 px) and waist, a skirt or dress line, long hair falling behind the shoulders by default, and a blush pixel on the cheek.
+- Men: broad shoulders (10 px), short hair by default, can carry a beard.
+- Women: narrower shoulders (8 px) and waist, a flared skirt or dress line, long hair falling behind the shoulders by default, and a blush pixel on the cheek.
 
 ## View and facing
 - 3/4 view. Heroes face right, foes are mirrored to face left, so the two sides look at each other in battle.
@@ -30,7 +30,7 @@ Small, cute chibi pixel art in the spirit of the reference sheets: clean silhoue
 - Hair has a highlight streak upper left and a few shadow strands in the bangs. Keep clusters of 2+ pixels. Avoid single-pixel noise.
 
 ## Face
-- Two eyes on the 3rd head row: the far eye at x 5, the near eye at x 8, and a nose pixel at x 9.
+- Two eyes on the 3rd head row: the far eye at x 5, the near eye at x 9, and a nose pixel at x 10.
 - Skin under hair, hats and helmets takes a warm shadow. No mouth.
 
 ## Colour

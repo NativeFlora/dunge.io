@@ -451,6 +451,60 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
 /* pre-run stat grades vs a standard hero */
 .stat.g-red b { color: #e0503a !important; } .stat.g-orange b { color: #f0903a !important; }
 .stat.g-yellow b { color: #f0d060 !important; } .stat.g-green b { color: #7ad05a !important; }
+
+/* floating tooltip (replaces the CSS-only one) */
+[data-tip]:hover::after { display: none !important; content: none !important; }
+#tip { position: fixed; z-index: 200; left: -999px; top: -999px; max-width: min(300px, calc(100vw - 16px)); pointer-events: none; opacity: 0;
+  background: var(--parch, #e8d8b0); color: var(--parch-ink, #3a2a1a); border: 3px solid #2a1a10; box-shadow: 3px 3px 0 rgba(0,0,0,.5);
+  padding: 7px 10px; font: 400 14px/1.3 var(--body, monospace); }
+#tip.on { opacity: 1; }
+#tip b { display: block; font-family: Silkscreen, monospace; font-size: 12px; margin-bottom: 3px; }
+#tip p { margin: 2px 0 0; }
+.hpurse { display: flex; gap: 12px; align-items: center; white-space: nowrap; font-family: Silkscreen, monospace; font-size: 12px; }
+.hpurse span { display: inline-flex; align-items: center; gap: 4px; }
+.hpurse b { font-size: 15px; } .hpurse span:first-child b { color: #ffd84a; } .hpurse span:last-child b { color: #8ad0ff; }
+
+/* shop detail: fixed size so the shop never jumps; long text is clamped (full text is in the tooltip) */
+.detail { height: 148px !important; min-height: 0 !important; overflow: hidden; align-items: start !important; box-sizing: border-box; }
+.detail > img { align-self: center; }
+.detail > div:not(.d-price) { min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow: hidden; height: 100%; }
+.detail .d-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 18px !important; }
+.detail .d-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+.detail .combos { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.3; }
+.detail .mute.small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail .d-price { align-self: center; }
+@media (max-width: 600px) {
+  .detail { height: 214px !important; grid-template-columns: 40px minmax(0, 1fr) !important; gap: 8px !important; padding: 10px !important; }
+  .detail > img { width: 40px !important; height: 40px !important; align-self: start; }
+  .detail .d-desc { -webkit-line-clamp: 4; }
+  .detail .mute.small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .detail .d-price { grid-column: 1 / -1; grid-row: 2; display: flex !important; gap: 10px; align-items: baseline; justify-items: start; }
+}
+
+/* ---------- phones ---------- */
+@media (max-width: 600px) {
+  header { flex-wrap: wrap; gap: 6px 8px !important; padding: 8px 10px !important; }
+  header .logo { font-size: 18px !important; } header .pill { font-size: 10px !important; padding: 2px 6px !important; }
+  header .sp { display: none; }
+  header .hscore { margin-left: auto; font-size: 10px !important; } header .hscore b { font-size: 14px !important; }
+  header .nav { flex: 1 1 100%; display: flex; gap: 6px; }
+  header .nav button { flex: 1; min-width: 0; padding: 6px 4px !important; font-size: 9px !important; letter-spacing: 0 !important; white-space: nowrap; }
+  main { padding-left: 8px !important; padding-right: 8px !important; }
+  .card, .bar-top, .hud { padding: 12px !important; }
+  .bar-top .who { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; row-gap: 4px; }
+  .bar-top .who b { font-size: 16px !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45vw; }
+  .bar-top .who .mute.small { white-space: nowrap; }
+  .bar-top .who .lvbtn { margin-left: auto; }
+  .detail .d-name { white-space: normal !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 15px !important; line-height: 1.3; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; }
+  .tile .tname { font-size: 12px !important; overflow-wrap: anywhere; }
+  .choices { grid-template-columns: 1fr !important; }
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .stat { min-width: 0; padding: 6px 8px !important; } .stat span { font-size: 9px !important; }
+  h1 { font-size: 28px !important; overflow-wrap: anywhere; }
+  .offer { grid-template-columns: 40px minmax(0, 1fr) !important; } .offer button { grid-column: 1 / -1; }
+  .npc-head { flex-wrap: wrap; } .npc-head .purse { display: none; }
+}
 </style>
 </head>
 <body>

@@ -15,7 +15,7 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [6.89, 4.67, 2.73, 3.42, 5.45, 9.39]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [6.89, 5.11, 3.02, 3.68, 5.45, 9.62]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -138,7 +138,7 @@ export interface Ev {
   hs?: string;      // hero badges, e.g. 'barrier12 poison2 atk+4'
 }
 
-export type Choice = 'loot' | 'purse' | 'skip';
+export type Choice = 'loot' | 'purse' | 'heal' | 'skip'; // 'skip' kept for old replays
 
 export interface Points { rooms: number; boss: number; kills: number; damage: number; pace: number; vitality: number; skips: number }
 
@@ -677,7 +677,8 @@ export function choose(run: Run, c: Choice) {
     run.owned.items.push(m.id);
   } else if (c === 'purse') {
     const p = purse(n); run.gold += p.gold; run.xp += p.xp;
-  } else run.pts.skips += skipBonus(n);
+  } else if (c === 'heal') run.lost = 0;
+  else run.pts.skips += skipBonus(n);
   run.choices.push(c);
   run.pending = false;
   run.stages.push({ items: [], skills: [], npc: [], lv: run.lvPending || undefined });
@@ -787,7 +788,7 @@ export function randomNpc(run: Run, r: Rng) {
     if (k === ok.length) levelUp(run); else if (!npcBuy(run, ok[k].key)) return;
   }
 }
-export const randomChoice = (r: Rng): Choice => (['loot', 'purse', 'skip'] as Choice[])[Math.floor(r() * 3)];
+export const randomChoice = (r: Rng): Choice => (['loot', 'purse', 'heal'] as Choice[])[Math.floor(r() * 3)];
 /** One random build played through the daily rooms. */
 export function randomPlay(date: string, r: Rng, d = day(date)): Run {
   const run = randomRun(date, r, d);

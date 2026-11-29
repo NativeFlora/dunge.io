@@ -5,102 +5,82 @@ export type Pal = Record<string, string>;
 
 const HI: Record<string, string> = { i: 'h', o: 'c', v: 'm', u: 'w', y: 'g', z: 'x', j: 't', r: 'p', f: 's' };
 
-// ---------- heads (rows 0-11) ----------
-// Front-facing, symmetric: tops are written as left halves and mirrored, then the right edge of each run is shaded.
-const HIGHLIGHTS = new Set(Object.keys(HI));
-const MATS = 'hmtsgwacpnyj';
-function mirror(l: string) {
-  if (l.length >= 16) return l;
-  const r = [...l].reverse().map(ch => (HIGHLIGHTS.has(ch) ? HI[ch] : ch)).join('');
-  return l + r;
-}
-function shadeRight(rows: string[], from = 0) {
-  return rows.map((row, y) => {
-    const a = row.split('');
-    if (y < from) return row;
-    for (let x = 0; x < 16; x++) {
-      const ch = a[x];
-      if (!MATS.includes(ch) || ch === 'y' || ch === 'j') continue;
-      if (a[x + 1] === undefined || a[x + 1] === '.') {
-        let run = 0; for (let k = x; k >= 0 && a[k].toLowerCase() === ch; k--) run++;
-        if (run >= 3) { a[x] = ch.toUpperCase(); if (y >= 4 && run >= 6) a[x - 1] = ch.toUpperCase(); }
-      }
-    }
-    return a.join('');
-  });
-}
-const top = (rows: string[]) => shadeRight(rows.map(mirror));
+// ---------- heads (rows 0-11), 3/4 view facing right ----------
+// rows 0-6: hair or hat; rows 7-11: face. E = eye white, e = pupil, k = blush.
+const chk = (rows: string[]) => rows.map(r => r.padEnd(16, '.').slice(0, 16));
 type Side = { c: string; long?: boolean; ears?: boolean };
 function face(side: Side) {
-  const L = side.c, R = side.c.toUpperCase();
+  const L = side.c, l = side.long;
   const rows = [
-    '.' + L + L + 'ssssssssss' + R + R + '.',
-    '.' + L + L + 'ssessssess' + R + R + '.',
-    side.long ? '.' + L + L + 'ssessssess' + R + R + '.' : '..s' + 'ssessssess' + 'S..',
-    side.long ? '.' + L + L + 'skssssssks' + R + R + '.' : '..s' + 'skssssssks' + 'S..',
-    side.long ? '.' + L + R + 'SSssssssSS' + R + R + '.' : '....SssssssS....',
-  ];
-  if (side.ears) { rows[1] = 's' + rows[1].slice(1, 15) + 'S'; rows[2] = '.s' + rows[2].slice(2, 14) + 'S.'; }
+    '.' + L + L + L + 'hsshssshsss' + L + '.',
+    '.' + L + L + L + 'sEesssEesS' + L + '.',
+    '.' + L + L + L + 'ssesssseS' + 's' + L + '.',
+    (l ? '.' + L + L + L : '..' + L + L) + 'sksssssskS' + (l ? L : '.') + '.',
+    (l ? '.' + L + L + L : '...' + L) + 'SssssssSS' + (l ? '.' + L : '..') + '.',
+  ].map(r => r.padEnd(16, '.').slice(0, 16));
+  // the bang row uses hair colour h unless the side is a hat/hood colour
+  if (L !== 'h') rows[0] = rows[0].replace(/h/g, L);
+  if (side.ears) { rows[1] = 's' + rows[1].slice(1, 15) + 's'; rows[2] = 's' + rows[2].slice(1); }
   return rows;
 }
-const H = (t: string[], side: Side = { c: 'h' }) => [...top(t), ...face(side)];
-const DOME = ['........', '.....hhh', '...hhiih', '..hiihhh', '.hiihhhh', '.hhhhhhh', '.hhhhhhs'];
+const DOME = ['.....hhhhh......', '...hhhiihhhh....', '..hhiihhhhhhh...', '.hhiihhhhhhHhh..', '.hhihhhhhhHhhhh.', '.hhhhhhhHhhhhhh.', '.hHhhhHhhhhHhhh.'];
+const H = (top: string[], side: Side = { c: 'h' }) => chk([...top, ...face(side)]);
+const withTop = (rows: string[]) => [...rows, ...DOME.slice(rows.length)];
+const HELM = ['.....mmmmm......', '...mmmvvmmmm....', '..mmvvmmmmmmm...', '.mmvvmmmmmmmmm..', '.mvvmmmmmmmmmmm.', '.mmmmmmmmmmmmmm.', '.MMMMMMMMMMMMMM.'];
 export const HEADS: Record<string, string[]> = {
   short: H(DOME),
   long: H(DOME, { c: 'h', long: true }),
-  pony: H(['........', '.....hhh', '.hh.hiih', 'hihiihhh', 'hhiihhhh', '.hhhhhhh', '.hhhhhhs'], { c: 'h', long: true }),
-  spiky: H(['...h..h.', '...hh.hh', '..hhhiih', '.hhiihhh', '.hiihhhh', '.hhhhhhh', '.hhhhhhs']),
-  wild: H(['.h..h..h', '..hhhh.h', '.hhhhiih', '..hiihhh', '.hiihhhh', '.hhhhhhh', '.hhhhhhs'], { c: 'h', long: true }),
-  bald: H(['........', '.....sss', '...ssffs', '..sffsss', '.sffssss', '.sssssss', '.sssssss'], { c: 's' }),
-  helm: H(['........', '.....mmm', '...mmvvm', '..mvvmmm', '.mvmmmmm', '.mmmmmmm', '.MMMMMMM'], { c: 'm', long: true }),
-  plume: H(['......tj', '....mmjj', '...mvvmm', '..mvvmmm', '.mvmmmmm', '.mmmmmmm', '.MMMMMMM'], { c: 'm', long: true }),
-  horned: H(['.a......', '.aa..mmm', '..aamvvm', '..mvvmmm', '.mvmmmmm', '.mmmmmmm', '.MMMMMMM'], { c: 'm', long: true }),
-  hood: H(['........', '.....ttt', '...tjjtt', '..tjjttt', '.tjttttt', '.ttttttt', '.ttTTTTT'], { c: 't', long: true }),
-  wizard: H(['.......t', '......tt', '.....jtt', '....jttt', '...ggggg', 'tttttttt', '.hhhhhhs'], { c: 'h', long: true }),
-  witch: H(['...........jT...', '..........jtT...', '.........jttT...', '.......jjtttT...', '......jtttttTT..', 'tttttttttttttttT', '.hhhhhhsshhhhhh.'], { c: 'h', long: true }),
-  cap: H(['........', '........', '....tjjt', '..tjjttt', '.ttttttt', '.TTTTTTT', '.hhhhhhs']),
-  tricorn: H(['........', '........', '......tt', 't..ttjjt', 'tttttttt', '.ggggggg', '.hhhhhhs']),
-  turban: H(['........', '.....ttt', '...tjjtt', '..tjtttt', '.ttttttg', '.TTTTTTT', '.hhhhhhs']),
-  crown: H(['........', '...g..gy', '...ggggg', '..hGGGGG', '.hiihhhh', '.hhhhhhh', '.hhhhhhs']),
-  antlers: H(['.w.w....', '.www.hhh', '..wwhiih', '..hiihhh', '.hiihhhh', '.hhhhhhh', '.hhhhhhs']),
+  pony: H(DOME),
+  spiky: H(['...h..h..h......', '...hhhhhhhhh.h..', ...DOME.slice(2)]),
+  wild: H(['.h..h..h..h.....', '..hhhhhhhhhhh...', '.hhhiihhhhhhhh..', ...DOME.slice(3)], { c: 'h', long: true }),
+  bald: H(DOME.map(r => r.replace(/[hH]/g, 's').replace(/i/g, 'f')), { c: 's' }),
+  helm: H(HELM, { c: 'm' }),
+  plume: H(['....jjt.........', '...mjjtmmmm.....', ...HELM.slice(2)], { c: 'm' }),
+  horned: H(['.a...........a..', '.aa..mmmmm..aa..', '..aammvvmmmaa...', ...HELM.slice(3)], { c: 'm' }),
+  hood: H(['.....ttttt......', '...ttttttttt....', '..tttjjtttttt...', '.ttjjtttttttttt.', '.tjtttttttttttt.', '.tttttttttttttt.', '.ttTTTTTTTTTTTt.'], { c: 't', long: true }),
+  wizard: H(['....t...........', '....ttt.........', '....tttt........', '...tjtttt.......', '..yggggggggg....', 'tttttttttttttttt', '.hhhhhhhhhhhhhh.'], { c: 'h', long: true }),
+  witch: H(['.tt.............', '..ttt...........', '...tttt.........', '...tjtttt.......', '..ttttttttt.....', 'tttttttttttttttt', '.hhhhhhhhhhhhhh.'], { c: 'h', long: true }),
+  cap: H(['................', '.....tttt.......', '...tttjjtttt....', '.ttttjjttttttt..', '.TTTTTTTTTTTTT..', '.hhhhhhhhhhhhhh.', '.hhhhhhhhhhhhhh.']),
+  tricorn: H(['................', '................', '.t....tttt...t..', '.tt.tttjjttt.tt.', 'tttttttttttttttt', '.ggggggggggggg..', '.hhhhhhhhhhhhhh.']),
+  turban: H(['.....ttt........', '...tttjjttt.....', '..ttjjttttttt...', '.tttttttttttttt.', '.ttttttttttgyg..', '.TTTTTTTTTTTgT..', '.hhhhhhhhhhhhhh.']),
+  crown: H(withTop(['...g...g...g....', '...gygggggygg...', '..hGGGGGGGGGGh..'])),
+  antlers: H(withTop(['.w.w.......w.w..', '.www.hhhhh.www..', '..wwhiihhhhww...'])),
   ears: H(DOME, { c: 'h', ears: true }),
-  halo: H(['....gggg', '...g....', '...hhiih', '..hiihhh', '.hiihhhh', '.hhhhhhh', '.hhhhhhs']),
-  topknot: H(['.......h', '......ih', '...hhhhh', '..hiihhh', '.hiihhhh', '.hhhhhhh', '.hhhhhhs']),
-  goggles: H(['........', '.....hhh', '...hhiih', '..hiihhh', '.hiihhhh', '.hgggggg', '.hgqqggg']),
-  horns2: H(['........', 'a.......', 'aa...hhh', '.aahiihh', '..hihhhh', '.hhhhhhh', '.hhhhhhs']),
-  bandana: H(['........', '.....hhh', '...hhiih', '..tttttt', '.tjjtttt', '.TTTTTTT', '.hhhhhhs']),
-  jester: H(['.t............g.', '.tT..........gG.', '..ttT......ggG..', '...tttttgggggG..', '..ttttttggggggG.', '.TTTTTTTGGGGGGG.', '.hhhhhhsshhhhhh.']),
-  feather: H(['...........p....', '..........pr....', '.....ttttp......', '....tjjtttT.....', '..tttttttttttT..', '.TTTTTTTTTTTTTT.', '.hhhhhhsshhhhhh.']),
-  skull: [...top(['........', '.....sss', '...ssffs', '..sffsss', '.sfsssss', '.sssssss', '.sssssss']),
-    ...shadeRight(['..ssssss', '..sseeqs', '..sseess', '...sssss', '....sSsS'].map(mirror))],
-  beak: [...shadeRight(['................', '.....tttttt.....', '....tjjttttT....', '....tttttttT....', 'tttttttttttttttT', '..mmmmmmmmmmmm..', '.mmmmmmmmmmmmmM.']),
-    '.mmqqmmmmqqmmM..', '.mmqqmmmmqqmmmmv', '.mmmmmmmmmmmmmmM', '..mmmmmmmmmMMM..', '...MMMMMMMM.....'],
+  halo: H(withTop(['...gggggg.......', '..g.hhhhh.g.....'])),
+  topknot: H(withTop(['.....hhh........', '.....hih........'])),
+  goggles: H([...DOME.slice(0, 5), '.hhgggggggggggh.', '.hgqqgggggqqggh.']),
+  horns2: H(withTop(['a.............a.', 'aa...hhhhh...aa.', '.aahhiihhhhhaa..'])),
+  bandana: H([...DOME.slice(0, 3), '.tttttttttttttt.', 'tjjtttttttttttt.', 't.TTTTTTTTTTTT..', '.hhhhhhhhhhhhhh.']),
+  jester: H(['y...........y...', 'tt.........gg...', '.ttt.....ggg....', '.ttttttggggggg..', '.tttttttggggggg.', '.TTTTTTTGGGGGGG.', '.hhhhhhhhhhhhhh.']),
+  feather: H(['...p............', '..pr............', '..pr.ttttt......', '...ttttjjttt....', '.tttttttttttttt.', '.TTTTTTTTTTTTTT.', '.hhhhhhhhhhhhhh.']),
+  skull: chk([...DOME.map(r => r.replace(/[hH]/g, 's').replace(/i/g, 'f')),
+    '.ssssssssssssss.', '.sssseqssseqssS.', '.sssseessseessS.', '..sssssSsssssS..', '...sSsSsSsSsS...']),
+  beak: chk(['................', '....tttttt......', '...tjjttttt.....', '...ttttttttt....', 'tttttttttttttt..', '.TTTTTTTTTTTTT..', '.mmmmmmmmmmmmm..',
+    '.mmmmmqqmmmqqm..', '.mmmmmqqmmmqqmm.', '.mmmmmmmmmmmmmmm', '..mmmmmmmmmmMMM.', '...MMMMMMMM.....']),
 };
-// beard, drawn over the face without outlining onto it
-const BEARD = ['', '', '', '', '', '', '', '', '', '', '...h........H...', '...hhhhhhhhhH...', '....hhhhhhhH....', '.....hhhhhH.....', '......hhH.......'];
+const BEARD = ['', '', '', '', '', '', '', '', '', '', '....h.......h...', '...hhhhhhhhhH...', '....hhhhhhhH....', '.....hhhhhH.....', '......hhH.......'];
 
-// ---------- bodies (rows 12-17) ----------
+// ---------- bodies (rows 12-17), stubby arms with the hands out to the sides ----------
 export const BODIES: Record<string, string[]> = {
-  tunic: ['.....cocccC.....', '....ccocccCC....', '....scccccCs....', '.....nnnnnN.....', '.....ll..lL.....', '.....bb..bB.....'],
-  armor: ['.....mvmmmM.....', '....mmvmmmMM....', '....sMmmmmMs....', '.....nnnnnN.....', '.....ll..lL.....', '.....bb..bB.....'],
-  robe: ['.....cocccC.....', '....ccocccCC....', '....scccccCs....', '....ccccccCC....', '...cccccccCCC...', '...CCCCCCCCCC...'],
-  sash: ['.....jocccC.....', '....ccjcccCC....', '....scccjcCs....', '.....nnnnjN.....', '.....ll..lL.....', '.....bb..bB.....'],
-  rags: ['.....coc.cC.....', '....cocccc.C....', '....sc.cccCs....', '.....c.cc.C.....', '.....ss..sS.....', '.....ss..sS.....'],
-  ghost: ['.....cocccC.....', '....ccocccCC....', '....cccccccC....', '.....cccccC.....', '.....cc.cC.c....', '......C...C.....'],
-  bones: ['......sfsS......', '....s.SsSS.S....', '....f.SsSS.S....', '......SSSS......', '......S..S......', '.....SS..SS.....'],
+  tunic: ['.....cccccc.....', '....ccoccccc....', '...sccccccccs...', '....nnnnnnnn....', '.....ll..ll.....', '.....bb..bbb....'],
+  armor: ['.....mmmmmm.....', '....mmvmmmmm....', '...smmmmmmmms...', '....nnnnnnnn....', '.....ll..ll.....', '.....bb..bbb....'],
+  robe: ['.....cccccc.....', '....ccoccccc....', '...sccccccccs...', '....cccccccc....', '...cccccccccc...', '...cccccccccc...'],
+  sash: ['.....jccccc.....', '....ccjccccc....', '...scccjccccs...', '....nnnnjnnn....', '.....ll..ll.....', '.....bb..bbb....'],
+  rags: ['.....ccc.cc.....', '....ccocccc.....', '...scc.ccccs....', '....c.cc.cc.....', '.....ss..ss.....', '.....ss..sss....'],
+  ghost: ['.....cccccc.....', '....ccoccccc....', '...cccccccccc...', '....cccccccc....', '....cc.cc.cc....', '.....c...c......'],
+  bones: ['.......ss.......', '....s.ssss.s....', '...s..ssss..s...', '......ssss......', '......s..s......', '.....ss..ss.....'],
 };
 const pad12 = (rows: string[]) => [...Array(12).fill(''), ...rows];
-// back layers (drawn first)
 export const BACKS: Record<string, string[]> = {
-  cape: pad12(['..ppp......pPP..', '..pPp......PPP..', '..pPp......PPP..', '..PPP......PPP..', '...PP......PP...']),
-  wings: ['', '', '', '', '', '', '.qq..........QQ.', 'qqqq........QQQQ', 'qQqqq......QQQQQ', 'QQqqqq....QQQQQQ', '.QQqqqq..QQQQQQ.', '..QQqqq..QQQQQ..', '...QQqq..QQQ....', '....QQ....QQ....'],
-  long: pad12(['.hH.........HH..', '.HH.........HH..', '..H..........H..']),
+  cape: pad12(['..ppp...........', '..pppp..........', '..pppp..........', '..pppp..........', '...ppp..........']),
+  wings: ['', '', '', '', '', '.qq.............', 'qqqq............', 'qqqqq...........', 'qqqqqq..........', '.qqqqqq.........', '..qqqqq.........', '...qqqq.........', '....qq..........'],
+  long: pad12(['.hhh............', '.hhh............', '..hh............']),
+  pony: ['', '', '', '', '...hh...........', '..hhh...........', '.hhh............', '.hhh............', '.hh.............', '.hh.............', '..h.............'],
 };
-// worn in front of the body
 const OVER: Record<string, string[]> = {
-  shield: pad12(['.mmmmm..........', '.mjjjM..........', '.mjyjM..........', '.MjjjM..........', '..MMM...........']),
+  shield: pad12(['..........mmmmm.', '..........mjjjm.', '..........mjyjm.', '..........mjjjm.', '...........mmm..']),
 };
-// front layers (weapons and held things), front hand around (12,14)
+// front layers (weapons and held things); written for the right hand, drawn mirrored into the back hand
 export const FRONT: Record<string, string[]> = {
   none: [],
   sword: ['', '', '', '', '', '.............z..', '.............xX.', '.............xX.', '.............xX.', '.............xX.', '.............xX.', '.............xX.', '............gyg.', '.............w..', '............sw..', '.............g..'],
@@ -140,11 +120,14 @@ const toHex = (r: number, g: number, b: number) => '#' + [r, g, b].map(v => Math
 function mixTo(c: string, t: [number, number, number], f: number) { const [r, g, b] = hex(c); return toHex(r + (t[0] - r) * f, g + (t[1] - g) * f, b + (t[2] - b) * f); }
 export const shadowOf = (c: string) => { const [r, g, b] = hex(c); return mixTo(toHex(r * 0.72, g * 0.7, b * 0.78), [60, 40, 90], 0.18); };
 export const lightOf = (c: string) => mixTo(c, [255, 244, 210], 0.32);
-const outlineOf = (c: string) => { const [r, g, b] = hex(shadowOf(c)); return mixTo(toHex(r * 0.5, g * 0.45, b * 0.5), [30, 18, 24], 0.35); };
+const OUTLINE = '#1a1216';
+const outlineOf = (_c: string) => OUTLINE;
 
 function colourOf(ch: string, pal: Pal): string | undefined {
   if (ch === '.') return undefined;
   if (ch === 'e' || ch === 'k' || ch === 'q') return pal[ch];
+  if (ch === 'E') return '#f6f2ea';
+  if (ch === 'S' && !pal.S) return mixTo(pal.s, [176, 84, 84], 0.38);
   if (ch === 'Q') return shadowOf(pal.q);
   if (HI[ch]) return lightOf(pal[HI[ch]]);
   const lo = ch.toLowerCase();
@@ -153,6 +136,20 @@ function colourOf(ch: string, pal: Pal): string | undefined {
 }
 const baseOf = (ch: string, pal: Pal) => (HI[ch] ? pal[HI[ch]] : ch === 'Q' ? pal.q : pal[ch.toLowerCase()]) ?? '#444444';
 
+/** Auto rim shading: lower/right edges go to the shadow tone, skin under hair or a hat is shadowed. */
+const SHADE = 'hmtscnlbgwapdj';
+function shade(g: string[][]) {
+  const h = g.length, w = g[0].length;
+  const at = (x: number, y: number) => (y >= 0 && y < h && x >= 0 && x < w ? g[y][x] : '.');
+  const out = g.map(r => [...r]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const ch = g[y][x]; if (!SHADE.includes(ch)) continue;
+    const up = at(x, y - 1);
+    if (ch === 's' && up !== '.' && up !== 's' && up !== 'S' && up !== 'f' && up !== 'E' && up !== 'e' && up !== 'k') { out[y][x] = 'S'; continue; }
+    if (at(x + 1, y) === '.' || at(x, y + 1) === '.') out[y][x] = ch.toUpperCase();
+  }
+  return out;
+}
 function grid(rows: string[], w = 16, h = 18) {
   const g = Array.from({ length: h }, (_, y) => (rows[y] ?? '').padEnd(w, '.').slice(0, w).split(''));
   return g;
@@ -180,17 +177,15 @@ export function folk(spec: FolkSpec, flip = false): HTMLCanvasElement {
   const ox = 2, oy = 1;
   ctx.fillStyle = 'rgba(20,12,8,.25)'; ctx.fillRect(ox + 4, oy + 18, 8, 1); ctx.fillRect(ox + 3, oy + 18, 10, 1);
   const backs = [...(spec.back ?? [])];
-  if (spec.head === 'long' || spec.head === 'pony' || spec.head === 'wild' || spec.head === 'wizard' || spec.head === 'witch') backs.push('long');
-  for (const b of backs) if (BACKS[b]) layer(ctx, grid(BACKS[b]), pal, ox, oy, flip, true);
-  const body = grid([...(HEADS[spec.head] ?? HEADS.short), ...(BODIES[spec.body ?? 'tunic'] ?? BODIES.tunic)]);
-  // weapon arm reaches out one pixel so the held weapon clears the face
-  const armed = (FRONT[spec.weapon] ?? []).length > 0;
-  if (armed && body[13][12] === '.' && body[13][11] !== '.') { body[13][12] = body[13][11].toUpperCase(); }
-  if (armed && body[14][11] === 's') { body[14][11] = body[13][11]; body[14][12] = 's'; }
+  if (spec.head === 'long' || spec.head === 'wild' || spec.head === 'wizard' || spec.head === 'witch') backs.push('long');
+  if (spec.head === 'pony') backs.push('pony');
+  for (const b of backs) if (BACKS[b]) layer(ctx, shade(grid(BACKS[b])), pal, ox, oy, flip, true);
+  const body = shade(grid([...(HEADS[spec.head] ?? HEADS.short), ...(BODIES[spec.body ?? 'tunic'] ?? BODIES.tunic)]));
   layer(ctx, body, pal, ox, oy, flip, true);
-  if (spec.beard) layer(ctx, grid(BEARD), pal, ox, oy, flip, false);
-  for (const b of spec.back ?? []) if (OVER[b]) layer(ctx, grid(OVER[b]), pal, ox, oy, flip, true);
-  const f = FRONT[spec.weapon]; if (f && f.length) layer(ctx, grid(f.map(r => (r ? '.' + r : r)), 17), pal, ox, oy, flip, true);
+  if (spec.beard) layer(ctx, shade(grid(BEARD)), pal, ox, oy, flip, false);
+  for (const b of spec.back ?? []) if (OVER[b]) layer(ctx, shade(grid(OVER[b])), pal, ox, oy, flip, true);
+  const f = FRONT[spec.weapon];
+  if (f && f.length) layer(ctx, grid(f.map(r => r.padEnd(16, '.').slice(0, 16).split('').reverse().join(''))), pal, ox, oy, flip, true);
   return c;
 }
 

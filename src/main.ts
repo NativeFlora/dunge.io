@@ -1,4 +1,4 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, purse, skipBonus } from './data';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
 import {
   newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
   Run, Ev, Foe, Choice, Build,
@@ -120,6 +120,8 @@ function render() {
   ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
+  const hs = document.getElementById('hscore')!; const live = mode !== 'title' && !run.dead || mode === 'end';
+  hs.innerHTML = mode === 'title' ? '' : `score <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
   document.getElementById('nav-daily')!.classList.toggle('on', !isRandom());
   document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
@@ -154,6 +156,14 @@ function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
     s.potions - r.potionsUsed > 0 && `${s.potions - r.potionsUsed} potion${s.potions - r.potionsUsed > 1 ? 's' : ''}`,
     s.revives - r.revivesUsed > 0 && `${s.revives - r.revivesUsed} revive`,
   ].filter(Boolean).map(t => `<span class="chip">${t}</span>`).join('');
+}
+function heroBar() {
+  const s = heroStats(run.day, run.owned).stats;
+  return `<section class="bar-top">
+    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span>${lvTag(run)}</div>
+    ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
+    ${kitHtml(run)}
+  </section>`;
 }
 const meter = (label: string, v: number, max: number, cls: string) =>
   `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
@@ -190,6 +200,7 @@ function htmlTitle() {
         <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
         <ul class="abil">${boss.abil.map(a => `<li data-tip="${h(ABILITY_TIP[a])}">${h(ABILITY_DESC[a])}</li>`).join('')}</ul></div>
       </div>
+      ${THEMES[boss.name] ? `<p class="lair">Its lair: ${h(THEMES[boss.name].note)}</p>` : ''}
       <p class="mute small">Rooms 1 to 4 are built to wear you down. The boss is built to finish the job.</p>
     </div>
   </section>
@@ -287,18 +298,13 @@ function htmlShop() {
   if (!say) say = oneOf(SHOP_HELLO);
   return `
   <section class="keeper">${img(classSprite('rogue', '#ffb84a'), 'px big char')}<div><div class="npc-name">Mumble, the shopkeeper</div>${talk(say)}</div></section>
-  <section class="bar-top">
-    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span>${lvTag(run)}</div>
-    ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
-    <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
-    ${kitHtml(run)}
-  </section>
+  ${heroBar()}
   <section class="card">
+    <div id="detail" class="detail"></div>
     <div class="row-head"><h2>Items</h2><div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold</div></div>
     <div class="tiles">${run.day.shop.items.map((m, i) => tile(m, i)).join('')}</div>
     <div class="row-head"><h2>Skills</h2><div class="purse">${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="tiles">${run.day.shop.skills.map((m, i) => tile(m, i + 10)).join('')}</div>
-    <div id="detail" class="detail"></div>
     ${legend()}
   </section>
   <section class="cols">
@@ -310,6 +316,11 @@ function htmlShop() {
       <button class="primary" data-act="fight">${boss ? `Fight ${h(run.day.bossName)}` : run.room === 0 ? 'Enter room 1' : `Fight room ${next}`}</button>
     </div>
   </section>`;
+}
+/** Light up the carried things that combo with the hovered item/skill. */
+function markCombos(id: string) {
+  const m = id ? modById(id) : null;
+  ui.querySelectorAll<HTMLElement>('.kit-i').forEach(k => k.classList.toggle('combo', !!m && k.dataset.id !== id && !!synergy(m, modById(k.dataset.id!))));
 }
 function showDetail(id: string) {
   const el = document.getElementById('detail'); if (!el) return;
@@ -344,17 +355,12 @@ function htmlNpc() {
     const used = run.used.includes(o.key), ok = run.gold >= o.gold && run.xp >= o.xp;
     const m = o.key.startsWith('item:') || o.key.startsWith('skill:') ? modById(o.key.split(':')[1]) : null;
     const syn = m && ownedMods().some(x => synergy(m, x));
-    return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(o.desc)}">${img(offerIcon(o))}
+    return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(o.desc)}"${m ? ` data-mod="${m.id}"` : ''}>${img(offerIcon(o))}
       <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50%.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${h(o.desc)}</div></div>
       <button class="${used ? '' : 'buy'}" data-act="npc:${o.key}" ${used || !ok ? 'disabled' : ''}>${used ? 'Done' : o.gain ? `${o.gold || o.xp ? cost(o) + ' → ' : ''}+${o.gain.gold ? o.gain.gold + ' gold' : o.gain.xp + ' xp'}` : cost(o)}</button></div>`;
   }).join('');
   return `
-  <section class="bar-top">
-    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}</span>${lvTag(run)}</div>
-    ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
-    <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
-    ${kitHtml(run)}
-  </section>
+  ${heroBar()}
   <section class="card npc">
     <div class="npc-head">${img(classSprite(npc.look[0], npc.look[1]), 'px big char npc-spr')}
       <div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
@@ -387,7 +393,8 @@ function htmlChoice() {
   const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string) =>
     `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}" data-tip="${body}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
   return `
-  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p><div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b>${lvTag(run)}<span class="mute small">${run.xp} xp</span></div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
+  ${heroBar()}
+  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
     ${card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`)}
     ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it in the shop, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
@@ -494,7 +501,7 @@ function heroBadgeHtml(hs: string) {
 }
 /** Tiny icons of everything the hero carries: items, skills, spells. */
 function kitHtml(r: Run) {
-  const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-tip="${h(`${m.name}: ${m.desc}`)}">${img(spriteOf(m), 'px')}</span>`; }).join('');
+  const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-id="${id}" data-tip="${h(`${m.name}: ${m.desc}`)}">${img(spriteOf(m), 'px')}</span>`; }).join('');
   const skills = r.owned.skills.filter(id => !spellOf(id)), spells = r.owned.skills.filter(id => spellOf(id));
   const any = r.owned.items.length + r.owned.skills.length;
   return `<div class="kit">${any ? list(r.owned.items, 'it') + list(skills, 'sk') + list(spells, 'sp') : '<span class="mute small">empty-handed</span>'}</div>`;
@@ -715,15 +722,15 @@ function act(a: string) {
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
 }
 function setInfo(on: boolean) {
-  document.body.classList.toggle('info', on); document.body.classList.toggle('lite', !on);
-  try { localStorage.setItem('dunge.info', on ? '1' : '0'); } catch { /* private mode */ }
-  const b = document.getElementById('nav-info'); if (b) { b.classList.toggle('on', on); b.textContent = on ? 'Info: on' : 'Info: off'; }
+  document.body.classList.add('lite'); document.body.classList.toggle('notips', !on);
+  try { localStorage.setItem('dunge.tips', on ? '1' : '0'); } catch { /* private mode */ }
+  const b = document.getElementById('nav-info'); if (b) { b.classList.toggle('on', on); b.textContent = on ? 'Tooltips: on' : 'Tooltips: off'; }
 }
-setInfo((() => { try { return localStorage.getItem('dunge.info') === '1'; } catch { return false; } })());
+setInfo((() => { try { return localStorage.getItem('dunge.tips') !== '0'; } catch { return true; } })());
 document.querySelector('header')!.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
-  if (t.dataset.nav === 'info') { setInfo(!document.body.classList.contains('info')); return; }
+  if (t.dataset.nav === 'info') { setInfo(document.body.classList.contains('notips')); return; }
   token++; watching = null; infinite = false;
   preview(t.dataset.nav === 'random' ? randomDate() : DATE); window.scrollTo(0, 0);
 });
@@ -734,6 +741,8 @@ ui.addEventListener('click', e => {
 ui.addEventListener('mouseover', e => {
   const t = (e.target as HTMLElement).closest('[data-hover]') as HTMLElement | null;
   if (t && mode === 'shop' && t.dataset.hover !== hover) { hover = t.dataset.hover!; showDetail(hover); }
+  const o = (e.target as HTMLElement).closest('[data-hover],[data-mod]') as HTMLElement | null;
+  markCombos(o ? (o.dataset.hover ?? o.dataset.mod!) : '');
 });
 ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') name = (e.target as HTMLInputElement).value; });
 

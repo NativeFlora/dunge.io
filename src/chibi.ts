@@ -108,6 +108,39 @@ export const CHIBI_CLASS: Record<string, string> = {
 };
 
 export const CHIBI_MON: Record<string, [string, string, string?]> = {
+  skeleton: [`
+...aaaa...
+..aaaaaa..
+..aeaaea..
+..aaaaaa..
+...acaca..
+....aa....
+..acaaca..
+.a.aaaa.a.
+...a..a...
+..aa..aa..`, '#e8e0cc', '#8a8070'],
+  goblin: [`
+..........
+a..aaaa..a
+aaaaaaaaaa
+.aiaaaaia.
+.aeaaaaea.
+..aacca...
+...cccc...
+..acccca..
+...a..a...
+..aa..aa..`, '#8ab04a', '#7a5a3a'],
+  drake: [`
+.c......c.
+.cc.aa.cc.
+..caaaac..
+..aeaaea..
+..aaaaaa.c
+...acca.cc
+..aaaaaac.
+.aaaaaaa..
+..a.a..a..
+..........`, '#b85a3a', '#e8b04a'],
   rat: [`
 ..........
 .cc....cc.

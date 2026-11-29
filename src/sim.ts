@@ -1,6 +1,6 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
-  CLASSES, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
+  CLASSES, THEMES, MINIONS, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
 } from './data';
 import { DIFFICULTY } from './difficulty';
 import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
@@ -14,7 +14,7 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [6.89, 5.62, 3.87, 3.53, 5.45, 6.0]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [5.15, 3.5, 2.15, 2.7, 5.45, 6.04]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -110,8 +110,13 @@ export function roomFoes(d: Day, n: number): Foe[] {
     foes.push(mk(boss, true, mult * 0.62, n === DAILY_ROOMS ? d.bossName : `${boss.name} lord`, dmult * 0.62));
     if (n > DAILY_ROOMS) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.5));
   } else {
-    const count = Math.min(4, 2 + Math.floor((n - 1) / 2) + (r() < 0.4 ? 1 : 0));
-    for (let i = 0; i < count; i++) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.72));
+    const base = Math.min(4, 2 + Math.floor((n - 1) / 2) + (r() < 0.4 ? 1 : 0));
+    const th = THEMES[d.boss.name];
+    if (th) { // the boss's minions: room n draws from the first n+1 of its roster
+      const k = Math.min(th.foes.length, n + 1), roster = th.foes.slice(Math.max(0, k - 3), k).map(nm => [...MONSTERS, ...MINIONS].find(m => m.name === nm)!);
+      const count = Math.max(1, Math.min(6, base + th.count));
+      for (let i = 0; i < count; i++) foes.push(mk(roster[rint(r, 0, roster.length - 1)], false, mult * 0.72 * th.str));
+    } else for (let i = 0; i < base; i++) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.72));
   }
   return foes;
 }

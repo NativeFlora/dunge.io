@@ -4,6 +4,7 @@ Daily dungeon autobattler (the daily delve). Each UTC day seeds three classes to
 
 - Start with 120 gold / 40 XP. Items (15-90g) and skills (6-36xp) are expensive and strong: a run affords a couple.
 - Classes, each with one big ability: Knight (40% less damage, +1 DEF/RES per hit taken), Rogue (4x first hit per room and after each kill), Mage (half-cost spells, 2 casts a turn), Cleric (3% HP regen per turn, 15% per kill), Ranger (volley at every foe at the start and every 3rd turn), Berserker (+2 ATK per hit, double strikes below half HP), Monk (every attack strikes twice), Warlock (30% siphon, +1 stack on every status). The title shows the day's three with their stat spreads and ability tooltips; pick one. Plus 25 more (Druid, Paladin, Necromancer, Bard, Alchemist, Shaman, Samurai, Gladiator, Witch, Templar, Pyromancer, Cryomancer, Pirate, Valkyrie, Fallen Angel, Goblin Deserter, Plague Doctor, Clockwork Knight, Vampire, Ghost, Lich, Merchant, Scholar, Dragonborn, Jester); each day offers 3 of the 33.
+- Each boss sets its dungeon's roster: the Lich brings hordes of weak undead (more, weaker foes), the Dragon few fierce drakes (fewer, stronger), the Goblin King goblins and orcs, and so on (`THEMES` in data.ts).
 - Barrier: each source (a spell, item or ability) tops your barrier up to its own value; the same source never stacks with itself, different sources do.
 - Levels: the button next to your hero buys the next level with XP any time outside battle (level L costs 10*L: 20, 30, 40...). Level 2 gives +25 HP, +8 MP, +5 ATK, +4 DEF, +5 MAG, +4 RES, +2 SPD, and each later level gives 25% more. Takes effect from the next room. Random builds treat a level as one more thing to buy.
 - Crit, Evade and Double are +ratings that lower a turn counter from 7: +1 = every 6th, +5 = every 2nd, then it flips negative (+6 = -2: two in a row, then one miss).
@@ -26,7 +27,7 @@ npm run balance    # held-out random builds: deaths per room, boss kill rate, re
 npm run calibrate -- 2028-01-01 2028-12-31   # regenerate src/difficulty.ts
 ```
 
-`?date=YYYY-MM-DD` plays any day. The header has Info (show every rule inline; off by default so you can pick on vibes and hover for details), Daily and Random. "Random delve" on the title starts an unranked run on a random calibrated day.
+`?date=YYYY-MM-DD` plays any day. The wooden header beam shows the live score, a Tooltips on/off switch, Daily and Random. Hovering an item lights up the things you carry that combo with it. "Random delve" on the title starts an unranked run on a random calibrated day.
 
 | File | Role |
 | --- | --- |

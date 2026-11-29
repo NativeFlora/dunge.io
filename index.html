@@ -197,6 +197,7 @@ img.char { filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)); }
 .side { position: relative; display: flex; align-items: end; justify-content: center; gap: 4%; z-index: 1; }
 .side.f { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 10px 6%; }
 .side.f.n1 { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.side.f.n5, .side.f.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 3%; } .side.f.n5 .spr, .side.f.n6 .spr { width: clamp(44px, 7vw, 66px); }
 .unit { position: relative; display: grid; justify-items: center; transition: transform var(--t) ease-out, opacity calc(var(--t) * 2), filter var(--t); }
 .unit .spr { image-rendering: pixelated; width: clamp(64px, 12vw, 104px); height: auto; aspect-ratio: 1; display: block;
   filter: drop-shadow(0 4px 0 rgba(0,0,0,.4)); animation: bob 1.6s ease-in-out infinite; }
@@ -365,6 +366,16 @@ h1 { color: #f2e8d4; } .npc-role { color: #e8a050 !important; }
 .kit-i.it { border-color: #7a5a3a; } .kit-i.sk { border-color: #4a6a7a; } .kit-i.sp { border-color: #6a5a8a; }
 .kit .mute.small { font-size: 16px; padding: 2px 6px; }
 
+body.notips [data-tip]:hover::after { display: none !important; }
+.hscore { font: 400 12px Silkscreen, monospace; letter-spacing: 2px; color: #f2e8d4; text-shadow: 2px 2px 0 #2a1a0e; margin-right: 8px; }
+.hscore b { font-size: 20px; color: #ffd87a; margin-left: 6px; }
+.bar-top .meter.hp { flex: 3 1 260px; } .bar-top .meter.mp { flex: 1 1 120px; }
+#a-hp { flex: 3 1 260px; } #a-mp { flex: 1 1 120px; }
+.kit-i.combo { border-color: #ffd87a !important; box-shadow: 0 0 0 2px #ffd87a, 0 0 10px rgba(255,216,122,.8); position: relative; }
+.kit-i.combo::before { content: '✦'; position: absolute; top: -9px; right: -5px; color: #ffd87a; font-size: 12px; text-shadow: 1px 1px 0 #000; }
+.lair { margin: 10px 0 0; color: #e8a050; font-size: 19px; }
+#nav-info.on { background: #9ab05a; color: #1a2008; }
+
 @media (prefers-reduced-motion: reduce) { .spr, .torch::before, .torch::after, body::after { animation: none !important; } }
 
 /* interactions */
@@ -439,7 +450,7 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
 </style>
 </head>
 <body>
-<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><nav class="nav"><button id="nav-info" data-nav="info" data-tip="Show every rule and description on screen. Off: pick on vibes, hover anything for details.">Info: off</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
+<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><nav class="nav"><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
 <main><div id="ui"></div><div id="screen" class="arena" style="display:none"></div></main>
 <footer>A new dungeon every day at 00:00 UTC.</footer>
 <script>/*BUNDLE*/</script>

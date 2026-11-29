@@ -1,4 +1,4 @@
-import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, purse, skipBonus } from './data';
+import { ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, purse, skipBonus } from './data';
 import {
   newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
   Run, Ev, Foe, Choice, Build,
@@ -128,12 +128,13 @@ function render() {
 }
 
 const STAT_TIP: Record<string, string> = {
-  HP: 'Health. At 0 the run ends. HP does NOT refill between rooms: only Rest, healing and NPCs restore it.',
-  MP: 'Mana for spells. Refills completely after every room.',
-  ATK: 'Weapon damage per hit, minus the foe\'s DEF.', DEF: 'Reduces physical damage you take.',
-  MAG: 'Spell power. Spells deal a multiple of MAG, minus the foe\'s RES.', RES: 'Reduces magic damage you take.',
-  SPD: 'How often you act. Foes act on their own speed.', CRIT: 'Each +1 lowers the crit counter (starts at 7). At 6 you crit every 6th hit; past 2 it flips negative: -2 means 2 crits in a row, then 1 normal hit. Crits deal x2. No luck involved.',
-  EVADE: 'Each +1 lowers the dodge counter (starts at 7). At 6 you dodge every 6th blow; past 2 it flips negative: -2 means dodge 2, get hit once, dodge 2 more.', REST: 'HP you recover after clearing each room.',
+  HP: 'Health. Carries over between rooms.', MP: 'Mana for spells. Refills after each room.',
+  ATK: 'Damage per weapon hit.', DEF: 'Blocks physical damage.', MAG: 'Spell power.', RES: 'Blocks magic damage.',
+  SPD: 'How often you act.', CRIT: 'Space between crits.', EVADE: 'Space between dodges.', REST: 'HP healed after each room.',
+};
+const countTip = (k: 'CRIT' | 'EVADE', rating: number) => {
+  const c = counter(rating), verb = k === 'CRIT' ? 'crit' : 'dodge', what = k === 'CRIT' ? 'attacks' : 'blows';
+  return c === 0 ? `Currently never ${verb}.` : c > 0 ? `Currently ${verb} once every ${c} ${what}.` : `Currently ${verb} ${-c} times in a row, then miss once.`;
 };
 function statGrid(s: ReturnType<typeof heroStats>['stats'], base?: ReturnType<typeof heroStats>['stats']) {
   const cells: [string, string, string][] = [
@@ -142,7 +143,7 @@ function statGrid(s: ReturnType<typeof heroStats>['stats'], base?: ReturnType<ty
   ];
   const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', RES: 'res', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
   const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
-  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ` Turn counter now: ${counterText(s[key[k]] as number)}.` : ''))}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : ''))}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -161,7 +162,7 @@ const meter = (label: string, v: number, max: number, cls: string) =>
 function classCard(c: HeroClass) {
   const on = run.day.cls.id === c.id;
   const lean = Object.entries(c.stats).map(([k, v]) => `+${v} ${({ maxHp: 'HP', maxMp: 'MP', atk: 'ATK', def: 'DEF', mag: 'MAG', res: 'RES', spd: 'SPD', crit: 'CRIT', evade: 'EVADE', rest: 'REST' } as Record<string, string>)[k] ?? k}`).join(', ');
-  return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(`${c.ability}: ${c.desc} Also ${lean}.`)}">
+  return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(`${c.ability}: ${c.desc}`)}">
     ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${h(c.desc)}</span><span class="lean">${h(lean)}</span></button>`;
 }
 function htmlTitle() {
@@ -226,7 +227,7 @@ function keepName() {
 }
 function preview(date: string, cls?: string) { keepName(); runDate = date; run = newRun(runDate, cls); view = { run, name }; mode = 'title'; render(); }
 function startRun() {
-  keepName();
+  keepName(); speed = 1;
   run = newRun(runDate, run.cls); view = { run, name }; infinite = false; cursor = 0; hover = '';
   mode = 'shop'; say = ''; render();
 }
@@ -290,6 +291,7 @@ function htmlShop() {
     <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span>${lvTag(run)}</div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
     <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
+    ${kitHtml(run)}
   </section>
   <section class="card">
     <div class="row-head"><h2>Items</h2><div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold</div></div>
@@ -343,7 +345,7 @@ function htmlNpc() {
     const m = o.key.startsWith('item:') || o.key.startsWith('skill:') ? modById(o.key.split(':')[1]) : null;
     const syn = m && ownedMods().some(x => synergy(m, x));
     return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(o.desc)}">${img(offerIcon(o))}
-      <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50% because nobody else sells down here.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${h(o.desc)}</div></div>
+      <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50%.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${h(o.desc)}</div></div>
       <button class="${used ? '' : 'buy'}" data-act="npc:${o.key}" ${used || !ok ? 'disabled' : ''}>${used ? 'Done' : o.gain ? `${o.gold || o.xp ? cost(o) + ' → ' : ''}+${o.gain.gold ? o.gain.gold + ' gold' : o.gain.xp + ' xp'}` : cost(o)}</button></div>`;
   }).join('');
   return `
@@ -351,6 +353,7 @@ function htmlNpc() {
     <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}</span>${lvTag(run)}</div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
     <div class="score">score <b>${finalScore(run).total.toLocaleString()}</b></div>
+    ${kitHtml(run)}
   </section>
   <section class="card npc">
     <div class="npc-head">${img(classSprite(npc.look[0], npc.look[1]), 'px big char npc-spr')}
@@ -376,7 +379,7 @@ const lvTag = (r: Run) => {
   const L = levelOf(r), c = nextLevelCost(r);
   if (r !== run || watching || mode === 'battle') return `<span class="lv">LV ${L}</span>`;
   const ok = r.xp >= c && !r.dead;
-  return `<span class="lv">LV ${L}</span><button class="lvbtn ${ok ? 'ready' : ''}" data-act="lvl" ${ok ? '' : 'disabled'} data-tip="${h(`Level ${L + 1} for ${c} xp: ${levelText(L + 1)}. Kicks in from the next room.`)}">▲ LV ${L + 1} · ${c}xp</button>`;
+  return `<span class="lv">LV ${L}</span><button class="lvbtn ${ok ? 'ready' : ''}" data-act="lvl" ${ok ? '' : 'disabled'} data-tip="${h(`Level up: ${levelText(L + 1)}. From the next room.`)}">▲ LV ${L + 1} · ${c}xp</button>`;
 };
 let lvFlash = false;
 function htmlChoice() {
@@ -430,7 +433,7 @@ function setupArena(foes: Foe[], ev: Ev) {
     <div class="banner" id="a-ban"></div>
   </div>
   <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span>${lvTag(view.run)}</div>
-    <div id="a-hp" class="m"></div><div id="a-mp" class="m"></div></div>
+    <div id="a-hp" class="m"></div><div id="a-mp" class="m"></div><div class="badges hb" id="a-hs"></div>${kitHtml(view.run)}</div>
   <div class="log" id="a-log"></div>
   ${controls()}`;
   refreshCtl();
@@ -468,6 +471,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   }
   byId('a-hp')!.innerHTML = meter('HP', ev.hp, ev.maxHp, 'hp' + (ev.hp < ev.maxHp * 0.3 ? ' low' : ''));
   byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
+  byId('a-hs')!.innerHTML = heroBadgeHtml(ev.hs ?? '');
   byId('a-k')!.textContent = String(shownKills);
   const ban = byId('a-ban')!;
   ban.textContent = f.banner?.[0] ?? ''; ban.className = 'banner ' + (f.banner ? 'on ' + f.banner[1] : '');
@@ -476,6 +480,25 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
 }
 
 const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : undefined);
+const HERO_BADGE: Record<string, [string, string, string]> = {
+  barrier: ['🛡', '#7ad4ff', 'Barrier: soaks damage before HP.'], poison: ['☠', '#8ae05a', 'Poisoned: lose this much HP each turn.'],
+  atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
+  res: ['◈', '#7ad4ff', 'RES changed this room.'], spd: ['»', '#6ee87a', 'SPD changed this room.'],
+  stand: ['✚', '#ffd84a', 'Last Stand ready: survive one killing blow.'], wind: ['❦', '#6ee87a', 'Second Wind ready: heal 50% once below 25%.'],
+};
+function heroBadgeHtml(hs: string) {
+  return hs.split(' ').filter(Boolean).map(t => {
+    const k = t.match(/^[a-z]+/)![0], n = t.slice(k.length), b = HERO_BADGE[k];
+    return b ? `<b class="bdg" style="--bc:${b[1]}" data-tip="${h(b[2])}">${b[0]}${n}</b>` : '';
+  }).join('');
+}
+/** Tiny icons of everything the hero carries: items, skills, spells. */
+function kitHtml(r: Run) {
+  const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-tip="${h(`${m.name}: ${m.desc}`)}">${img(spriteOf(m), 'px')}</span>`; }).join('');
+  const skills = r.owned.skills.filter(id => !spellOf(id)), spells = r.owned.skills.filter(id => spellOf(id));
+  const any = r.owned.items.length + r.owned.skills.length;
+  return `<div class="kit">${any ? list(r.owned.items, 'it') + list(skills, 'sk') + list(spells, 'sp') : '<span class="mute small">empty-handed</span>'}</div>`;
+}
 function badgeHtml(fs: string) {
   return fs.split(' ').filter(Boolean).map(t => {
     if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff" data-tip="Frozen: skips its next turn; your next hit deals +50%.">🧊</b>';

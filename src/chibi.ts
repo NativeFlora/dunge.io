@@ -333,3 +333,69 @@ cccaaccaaccc
 ...aaaaaa...
 ...aa..aa...`, '#ff6a5a', '#ffd84a'],
 };
+
+// ---------- 25 more classes, composed from tops (hair/hats), faces and bodies ----------
+const TOP: Record<string, string[]> = {
+  antlers: ['.w........w.', '.ww.hhhh.ww.', '..whhhhhhw..', '..hhhhhhhh..'],
+  plume:   ['......gg....', '....ppgp....', '...pppppp...', '..pppppppp..'],
+  hood:    ['....bbbb....', '...bbbbbb...', '..bbbbbbbb..', '..bbbbbbbb..'],
+  feather: ['.........kk.', '...hhhhhhk..', '..hhhhhhhh..', '.hhhhhhhhhh.'],
+  goggles: ['....hhhh....', '...hhhhhh...', '..pgppppgp..', '..hhhhhhhh..'],
+  feathers:['.g..g..g....', '.hhhhhhhh...', '..hhhhhhhh..', '..hhhhhhhh..'],
+  topknot: ['.....bb.....', '.....bb.....', '...bbbbbb...', '..bbbbbbbb..'],
+  helmet:  ['............', '...pppppp...', '..pppppppp..', '..pppppppp..'],
+  witch:   ['.....h......', '....hhh.....', '...hhhhh....', 'hhhhhhhhhhhh'],
+  cowl:    ['....pppp....', '...pggggp...', '..pppppppp..', '..pppppppp..'],
+  wild:    ['..h..h..h...', '...hhhhhhh..', '..hhhhhhhh..', '..hhhhhhhh..'],
+  tricorn: ['............', 'hhhhhhhhhhhh', '.hhhhghhhhh.', '..hhhhhhhh..'],
+  winged:  ['p.........p.', 'pp.ggggg.pp.', '.ppphhhhppp.', '..hhhhhhhh..'],
+  halo:    ['...dddddd...', '..d......d..', '...hhhhhh...', '..hhhhhhhh..'],
+  ears:    ['............', 'f...hhhh...f', 'ff.hhhhhh.ff', '.fhhhhhhhhf.'],
+  beak:    ['...hhhhhh...', '..hhhhhhhh..', 'hhhhhhhhhhhh', '..dddddddd..'],
+  gear:    ['....p..p....', '...pppppp...', '..pgppppgp..', '..pppppppp..'],
+  widow:   ['...hhhhhh...', '..hhhhhhhh..', '..hhh..hhh..', '..hh....hh..'],
+  sheet:   ['....ffff....', '...ffffff...', '..ffffffff..', '..ffffffff..'],
+  crown:   ['..g.g..g.g..', '..gggggggg..', '..pppppppp..', '..hhhhhhhh..'],
+  turban:  ['....gg......', '...hhghhh...', '..hhhhhhhh..', '..hhhhhhhh..'],
+  cap:     ['............', '...hhhhhh...', '..hhhhhhhh..', '.hhhhhhhhhh.'],
+  horns:   ['.w........w.', '.ww......ww.', '..whhhhhhw..', '..hhhhhhhh..'],
+  jester:  ['.g........g.', '.hh.hhhh.kk.', '..hhhhkkkk..', '..hhhhkkkk..'],
+};
+const FACE: Record<string, string[]> = {
+  hair: ['..hffffffh..', '..hfiffifh..', '..hfeffefh..', '..hkffffkh..'],
+  hood: ['..bffffffb..', '..bfiffifb..', '..bfeffefb..', '..bkffffkb..'],
+  bare: ['..ffffffff..', '..fiffffif..', '..feffffef..', '..kffffffk..'],
+  mask: ['..pffffffp..', '..pfiffifp..', '..pfeffefp..', '..pffffffp..'],
+  plague: ['..dffffffd..', '..dgffffgd..', '..dfppppfd..', '...dpppp....'],
+  ghost: ['..ffffffff..', '..fdffffdf..', '..fdffffdf..', '..ffffffff..'],
+  skull: ['..ffffffff..', '..fddffddf..', '..fdgffgdf..', '...ffddff...'],
+};
+const BODY: Record<string, string[]> = {
+  robe:   ['...hhhhhh...', '..hbbbbbbh..', '..hbbbbbbh..', '..hhhhhhhh..'],
+  tunic:  ['...bbbbbb...', '..bbbbbbbb..', '..fbbbbbbf..', '...bb..bb...'],
+  armor:  ['...pppppp...', '..pbbbbbbp..', '..pbbbbbbp..', '...pp..pp...'],
+  leaf:   ['...hhhhhh...', '..hbwbbwbh..', '..hbbbbbbh..', '...ww..ww...'],
+  coat:   ['...dhhhhd...', '..dhbbbbhd..', '..dhbbbbhd..', '...dd..dd...'],
+  rags:   ['...bbbbbb...', '..bbfbbfbb..', '..b.bbbb.b..', '...b...b....'],
+  wisp:   ['...ffffff...', '..ffffffff..', '..f.ffff.f..', '...f.ff.f...'],
+  gears:  ['...pppppp...', '..pgbbbbgp..', '..pbbggbbp..', '...pp..pp...'],
+  cape:   ['..dhhhhhhd..', '.ddbbbbbbdd.', '.ddbbbbbbdd.', '..dbb..bbd..'],
+  motley: ['...hkhkhk...', '..khkhkhkh..', '..hkhkhkhk..', '...hh..kk...'],
+};
+// [top, face, body, right-hand prop column (4 rows from row 8) or '']
+const LOOK: Record<string, [string, string, string, string]> = {
+  druid: ['antlers', 'hair', 'leaf', 'wwww'], paladin: ['plume', 'mask', 'armor', 'gpgp'], necro: ['hood', 'hood', 'robe', 'wwwd'],
+  bard: ['feather', 'hair', 'tunic', 'ww.w'], alchemist: ['goggles', 'hair', 'coat', '.gg.'], shaman: ['feathers', 'hair', 'leaf', 'wwgw'],
+  samurai: ['topknot', 'hair', 'armor', 'pppp'], gladiator: ['helmet', 'mask', 'tunic', 'ppp.'], witch: ['witch', 'hair', 'robe', 'wwww'],
+  templar: ['cowl', 'mask', 'armor', 'gppp'], pyro: ['wild', 'hair', 'robe', 'gggw'], cryo: ['hood', 'hood', 'robe', 'ppgp'],
+  pirate: ['tricorn', 'hair', 'coat', 'pp..'], valkyrie: ['winged', 'hair', 'armor', 'pppw'], fallen: ['halo', 'hair', 'cape', 'dddd'],
+  goblin: ['ears', 'hair', 'rags', 'p...'], plague: ['beak', 'plague', 'coat', 'wwww'], clock: ['gear', 'mask', 'gears', 'pppp'],
+  vampire: ['widow', 'hair', 'cape', '....'], ghost: ['sheet', 'ghost', 'wisp', '....'], lich: ['crown', 'skull', 'robe', 'wwgw'],
+  merchant: ['turban', 'hair', 'coat', 'gg..'], scholar: ['cap', 'hair', 'robe', 'pw..'], dragonborn: ['horns', 'hair', 'armor', 'pppw'],
+  jester: ['jester', 'hair', 'motley', 'g.g.'],
+};
+for (const [id, [t, f, b, prop]] of Object.entries(LOOK)) {
+  const rows = [...TOP[t], ...FACE[f], ...BODY[b]].map(r => r.padEnd(12, '.').slice(0, 12).split(''));
+  prop.split('').forEach((c, k) => { if (c !== '.') rows[8 + k][11] = c; });
+  CHIBI_CLASS[id] = '\n' + rows.map(r => r.join('')).join('\n');
+}

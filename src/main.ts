@@ -7,7 +7,7 @@ import { hashStr, utcDate } from './rng';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { DIFFICULTY } from './difficulty';
-import { itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
+import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
 import { BOONS, boonIcon, Offer } from './npc';
 
 const screen = document.getElementById('screen') as HTMLDivElement;
@@ -119,6 +119,8 @@ function render() {
   ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
+  document.getElementById('nav-daily')!.classList.toggle('on', !isRandom());
+  document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
   typeTalk();
@@ -262,9 +264,11 @@ function tile(m: Mod, i: number) {
   const own = owned(m), ok = afford(m);
   const syn = !own && ownedMods().some(o => synergy(m, o));
   const cls = ['tile', own ? 'own' : ok ? '' : 'poor', cursor === i ? 'cursor' : '', syn ? 'syn' : ''].join(' ');
-  return `<button class="${cls}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}">${syn ? '<i class="spark" title="Combos with your build">✦</i>' : ''}${img(spriteOf(m))}
-    <span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓' : price(m)}</span></button>`;
+  const k = kindOf(m);
+  return `<button class="${cls}${k === 'spell' ? ' spellslot' : ''}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}">${syn ? '<i class="spark" title="Combos with your build">✦</i>' : ''}${k === 'item' ? '' : `<span class="kind ${k}">${k}</span>`}${img(spriteOf(m))}
+    <span class="tname">${h(m.name)}</span><span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓ owned' : price(m) + (isItem(m) ? 'g' : 'xp')}</span></button>`;
 }
+const kindOf = (m: Mod) => (isItem(m) ? 'item' : spellOf(m.id) ? 'spell' : 'skill');
 const ownedMods = () => [...run.owned.items, ...run.owned.skills].map(modById);
 const ELEM_NAME: Record<string, string> = { fire: 'fire', frost: 'frost', storm: 'storm', poison: 'poison', blood: 'blood', water: 'water', oil: 'oil', hunt: 'hunt', pet: 'pet', guard: 'guard', odd: 'oddity', power: 'power', mana: 'mana', life: 'life', gold: 'gold' };
 const elemTag = (m: Mod) => { const e = MOD_ELEM[m.id]; return e ? `<span class="tag el" style="--ec:${ELEM_COLOR[e]}">${ELEM_NAME[e]}</span>` : ''; };
@@ -314,7 +318,7 @@ function showDetail(id: string) {
   const mine = ownedMods().filter(o => o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
   const shop = shopMods().filter(o => !owned(o) && o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
   const combos = [...mine.map(([o, w]) => `<span class="cb own">${h(o.name)} <i>${h(w)}</i></span>`), ...shop.slice(0, 4).map(([o, w]) => `<span class="cb">${h(o.name)} <i>${h(w)}</i></span>`)];
-  el.innerHTML = `${img(spriteOf(m), 'px big')}<div><div class="d-name">${h(m.name)} <span class="tag">${item ? 'item' : 'skill'}</span>${elemTag(m)}</div>
+  el.innerHTML = `${img(spriteOf(m), 'px big')}<div><div class="d-name">${h(m.name)} <span class="tag kind-${kindOf(m)}">${kindOf(m)}</span>${elemTag(m)}</div>
     <div class="d-desc">${h(m.desc)}</div>${combos.length ? `<div class="combos">✦ Combos: ${combos.join('')}</div>` : ''}<div class="mute small">${h(status)}</div></div>
     <div class="d-price"><b class="${item ? 'g' : 'x'}">${pc} ${item ? 'gold' : 'xp'}</b>
     <span class="${dv > 0 ? 'up' : dv < 0 ? 'down' : 'mute'}">${dv === 0 ? 'standard price' : `${dv > 0 ? '+' : ''}${dv}% today`}</span></div>`;
@@ -674,6 +678,12 @@ function act(a: string) {
   else if (k === 'copy') copyShare();
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
 }
+document.querySelector('header')!.addEventListener('click', e => {
+  const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
+  if (!t) return;
+  token++; watching = null; infinite = false;
+  preview(t.dataset.nav === 'random' ? randomDate() : DATE); window.scrollTo(0, 0);
+});
 ui.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
   if (t) act(t.dataset.act!);

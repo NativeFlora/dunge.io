@@ -1,6 +1,8 @@
 import { NEW_SHAPES, NEW_SYMS } from './shapes';
 import { CHIBI_CLASS, CHIBI_MON, CHIBI_BOSS } from './chibi';
 import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
+import { SKILLS } from './data';
+import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
 
@@ -792,30 +794,82 @@ export function itemSprite(id: string): string {
   return url;
 }
 
+/** Spell a skill teaches, if any. */
+export function spellOf(id: string): string | undefined {
+  const f = SKILLS.find(m => m.id === id)?.flags?.find(x => x.startsWith('sp:'));
+  return f ? f.slice(3) : undefined;
+}
+
+/** Glow: soft halo around bright pixels, like Noita's spell icons. */
+function glow(ctx: CanvasRenderingContext2D, rows: string[], ox: number, oy: number, col: string, hot: string) {
+  const H = rows.length, W = rows[0].length;
+  const at = (x: number, y: number) => (y >= 0 && y < H && x >= 0 && x < W ? rows[y][x] : '.');
+  ctx.fillStyle = col;
+  for (let y = -1; y <= H; y++) for (let x = -1; x <= W; x++) {
+    if (at(x, y) !== '.') continue;
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (hot.includes(at(x + dx, y + dy))) n++;
+    if (n) { ctx.globalAlpha = Math.min(0.6, 0.18 * n); ctx.fillRect(ox + x, oy + y, 1, 1); }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function spellIcon(sp: string): string {
+  const [mask, rk] = SPELL_ICON[sp] ?? ['bolt', 'arcane'];
+  const ramp = RAMP[rk];
+  const c = canvas(), ctx = c.getContext('2d')!;
+  const rows = grid(SPELL_MASKS[mask], 16);
+  while (rows.length < 16) rows.push('.'.repeat(16));
+  glow(ctx, rows, 0, 0, ramp[2], '34');
+  const rock: Record<string, string> = { k: '#3a2e2e', r: '#6a5a5a', l: '#9a8a8a' };
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const ch = rows[y][x]; if (ch === '.') continue;
+    ctx.fillStyle = rock[ch] ?? ramp['1234'.indexOf(ch)] ?? ramp[1];
+    ctx.fillRect(x, y, 1, 1);
+  }
+  return c.toDataURL();
+}
+
+function perkIcon(sym: string, col: string): string {
+  const c = canvas(), ctx = c.getContext('2d')!;
+  // round rune-stone badge with an element rim
+  const disc = grid(`
+....rrrrrr....
+..rrddddddrr..
+.rddddddddddr.
+.rddddddddddr.
+rddddddddddddr
+rddddddddddddr
+rddddddddddddr
+rddddddddddddr
+rddddddddddddr
+rddddddddddddr
+.rddddddddddr.
+.rddddddddddr.
+..rrddddddrr..
+....rrrrrr....`, 14);
+  for (let y = 0; y < 14; y++) for (let x = 0; x < 14; x++) {
+    const ch = disc[y][x]; if (ch === '.') continue;
+    ctx.fillStyle = ch === 'r' ? (y < 7 ? shade(col, 0.15) : shade(col, -0.35)) : shade(col, -0.78);
+    ctx.fillRect(1 + x, 1 + y, 1, 1);
+  }
+  const rows = grid(SYM[sym] ?? SYM.star, 8);
+  glow(ctx, rows, 4, 4, shade(col, 0.2), 'sh');
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < 8; x++) {
+    const ch = rows[y][x]; if (ch === '.') continue;
+    const top = y === 0 || rows[y - 1][x] === '.';
+    ctx.fillStyle = ch === 'h' ? '#ffffff' : top ? shade(col, 0.75) : shade(col, 0.45);
+    ctx.fillRect(4 + x, 4 + y, 1, 1);
+  }
+  return c.toDataURL();
+}
+
 export function skillSprite(id: string): string {
   const k = 's:' + id;
   if (cache.has(k)) return cache.get(k)!;
+  const sp = spellOf(id);
   const [sym, col] = SKILL_ART[id] ?? ['star', SPC];
-  const c = canvas(), ctx = c.getContext('2d')!;
-  // rune tile
-  const tile = grid(`
-.cccccccccccc.
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-cccccccccccccc
-.cccccccccccc.`, 14);
-  drawMask(ctx, tile, 1, 1, ch => (ch === 'c' ? shade(col, -0.25) : undefined));
-  const rows = grid(SYM[sym], 8);
-  drawMask(ctx, rows, 4, 4, ch => (ch === 's' ? '#f4f0e8' : ch === 'h' ? shade(col, 0.4) : undefined));
-  const url = c.toDataURL();
+  const url = sp ? spellIcon(sp) : perkIcon(sym, col);
   cache.set(k, url);
   return url;
 }

@@ -7,7 +7,7 @@
 <title>dunge.io</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=VT323&family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /*
 VOICE: a daily delve, cute and vibrant: candy-coloured dungeon, chibi heroes, glowing pixel loot, chunky sticker buttons.
@@ -229,6 +229,78 @@ img.char { filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)); }
 .ctl button { padding: 6px 12px; min-height: 36px; font-size: 13px; } .ctl button.on { border-color: var(--teal); color: var(--teal); }
 .arena .y { color: var(--gold); } .arena .g { color: var(--hp); } .arena .r { color: var(--red); } .arena .p { color: var(--violet); }
 .arena .c { color: var(--xp); } .arena .w { color: var(--ink); } .arena .b { color: var(--xp); } .arena .d { color: var(--mute); } .arena .bs { color: var(--boss); }
+
+/* ===== pixel dungeon pass: blocky stone bricks, pixel type ===== */
+:root { --brick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32' shape-rendering='crispEdges'%3E%3Crect width='64' height='32' fill='black' fill-opacity='.35'/%3E%3Crect x='0' y='0' width='30' height='14' fill='white' fill-opacity='0.035'/%3E%3Crect x='0' y='0' width='30' height='2' fill='white' fill-opacity='.05'/%3E%3Crect x='0' y='12' width='30' height='2' fill='black' fill-opacity='.18'/%3E%3Crect x='32' y='0' width='30' height='14' fill='white' fill-opacity='0.06'/%3E%3Crect x='32' y='0' width='30' height='2' fill='white' fill-opacity='.05'/%3E%3Crect x='32' y='12' width='30' height='2' fill='black' fill-opacity='.18'/%3E%3Crect x='-16' y='16' width='30' height='14' fill='white' fill-opacity='0.05'/%3E%3Crect x='-16' y='16' width='30' height='2' fill='white' fill-opacity='.05'/%3E%3Crect x='-16' y='28' width='30' height='2' fill='black' fill-opacity='.18'/%3E%3Crect x='16' y='16' width='30' height='14' fill='white' fill-opacity='0.025'/%3E%3Crect x='16' y='16' width='30' height='2' fill='white' fill-opacity='.05'/%3E%3Crect x='16' y='28' width='30' height='2' fill='black' fill-opacity='.18'/%3E%3Crect x='48' y='16' width='30' height='14' fill='white' fill-opacity='0.05'/%3E%3Crect x='48' y='16' width='30' height='2' fill='white' fill-opacity='.05'/%3E%3Crect x='48' y='28' width='30' height='2' fill='black' fill-opacity='.18'/%3E%3Crect x='8' y='4' width='2' height='2' fill='black' fill-opacity='.2'/%3E%3Crect x='44' y='9' width='2' height='2' fill='black' fill-opacity='.2'/%3E%3Crect x='26' y='22' width='2' height='2' fill='white' fill-opacity='.06'/%3E%3C/svg%3E"); --slab: #150d22; --edge: #0a0512; --stone: #3a2c55; --stone-hi: rgba(255,255,255,.14); --stone-lo: rgba(0,0,0,.45);
+  --body: VT323, monospace; --disp: Silkscreen, monospace; }
+*:not(.shadow):not(.torch) { border-radius: 0 !important; }
+body { font-family: var(--body); font-weight: 400; font-size: 21px; line-height: 1.15; -webkit-font-smoothing: none; font-smooth: never; }
+body, button, input, .tag, .bdg, .talk, [data-tip]:hover::after { text-rendering: optimizeSpeed; }
+h1, h2, h3, .logo, .pill, .d-name, .boss-name, .who, .clscard b, .offer b, .npc-role, .a-top, .banner, .stage.inter p:first-of-type, .legend summary, .choice h3 { font-family: var(--disp) !important; font-weight: 400 !important; }
+.small, .mute.small { font-size: 18px; } .tag, .chip, .cb, .bdg, .field span, .foes span, .clscard .lean, .rot .mp, .nm, .meter, .spk { font-family: var(--body) !important; font-size: 17px !important; font-weight: 400 !important; }
+.lede { font-size: 22px; } input { font: 400 22px var(--body); }
+.stat { font-size: 19px; } .stat span { font-size: 11px; } .log { font-size: 19px; } .score-table { font-size: 19px; } .board li { font-size: 19px; }
+[data-tip]:hover::after { font: 400 18px/1.15 var(--body) !important; border: 3px solid var(--edge) !important; box-shadow: inset 2px 2px 0 var(--stone-hi), 4px 4px 0 var(--edge) !important; background: #241a36 !important; }
+h1 { letter-spacing: 2px; text-shadow: 3px 3px 0 var(--edge), 0 0 0 transparent; }
+h2 { font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--mute); }
+h3 { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; }
+.logo { font-size: 20px; letter-spacing: 1px; }
+header { background: #120a1e; backdrop-filter: none; border-bottom: 4px solid var(--edge); box-shadow: 0 4px 0 rgba(0,0,0,.3); background-image: var(--brick); }
+body::before { background-image: var(--brick); background-size: 128px 64px; image-rendering: pixelated; opacity: .9; background-position: 0 0; }
+
+/* panels = dungeon brick walls */
+.card, .stage, .hud, .legend, .detail { background: var(--stone) var(--brick) !important; background-blend-mode: normal;
+  border: 4px solid var(--edge) !important; box-shadow: inset 3px 3px 0 var(--stone-hi), inset -3px -3px 0 var(--stone-lo), 6px 6px 0 var(--edge) !important; }
+.card.boss, .boss { background-color: #4a2048 !important; }
+.stage { box-shadow: inset 0 0 60px rgba(0,0,0,.55), 6px 6px 0 var(--edge) !important; }
+/* insets = carved slabs */
+.stat, .tile, .foes li, .offer, .clscard, .choice, .board li, .cls, input, .meter .bar, .nm .bar, .detail .d-price {
+  background-color: var(--slab) !important; background-image: none !important; border: 3px solid var(--edge) !important;
+  box-shadow: inset 2px 2px 0 rgba(0,0,0,.55), inset -2px -2px 0 rgba(255,255,255,.06) !important; }
+.detail .d-price { border: 0 !important; box-shadow: none !important; background: none !important; }
+.meter .bar, .nm .bar { border-width: 2px !important; } .meter i, .nm i { box-shadow: inset 0 -3px 0 rgba(0,0,0,.25), inset 0 2px 0 rgba(255,255,255,.3); }
+.stat.up, .tile.own, .clscard.on { border-color: var(--teal) !important; }
+.clscard.on { border-color: var(--cc) !important; background-color: color-mix(in srgb, var(--cc) 16%, var(--slab)) !important; box-shadow: inset 0 0 0 2px var(--cc), 4px 4px 0 var(--edge) !important; }
+.tile.own { background-color: #10302c !important; }
+.tile.cursor { outline: 3px solid var(--gold); outline-offset: 0; }
+
+/* buttons = stone blocks */
+button { font-family: var(--disp); font-weight: 400; font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase; background: #4a3a6a; border: 3px solid var(--edge) !important;
+  box-shadow: inset 3px 3px 0 rgba(255,255,255,.18), inset -3px -3px 0 rgba(0,0,0,.4), 4px 4px 0 var(--edge); transition: none; }
+button:hover { background: #5a4880; transform: none; }
+button:active { transform: translate(3px, 3px); box-shadow: inset 3px 3px 0 rgba(0,0,0,.4), inset -3px -3px 0 rgba(255,255,255,.1); }
+button.primary { font-size: 16px; letter-spacing: 3px; background: #ff5aa8; text-shadow: 2px 2px 0 #8a1a50;
+  box-shadow: inset 4px 4px 0 rgba(255,255,255,.35), inset -4px -4px 0 rgba(120,10,60,.5), 5px 5px 0 var(--edge) !important; }
+button.primary:hover { background: #ff6ab4; filter: none; }
+button.primary:active { box-shadow: inset 4px 4px 0 rgba(120,10,60,.5) !important; }
+.offer button.buy { background: #ffc83a !important; color: #3a2000; text-shadow: none; box-shadow: inset 3px 3px 0 rgba(255,255,255,.45), inset -3px -3px 0 rgba(140,80,0,.45), 3px 3px 0 var(--edge) !important; }
+.offer b { font-size: 13px; letter-spacing: 1px; line-height: 1.3; }
+body { font-synthesis: none; }
+.tile, .clscard, .choice { font-family: var(--body); font-size: 19px; text-transform: none; letter-spacing: 0; }
+[data-tip]:hover::after, .talk::before, .talk::after { border-radius: 0 !important; }
+.choice p { font-size: 19px; }
+.tile:hover, .clscard:hover, .choice:hover { border-color: var(--gold) !important; }
+.pill, .tag, .chip, .cb, .bdg { border-width: 2px; }
+.talk { border-radius: 0 !important; }
+footer { font-size: 18px; }
+
+/* top nav */
+.nav { display: flex; gap: 8px; }
+.nav button { padding: 8px 12px; min-height: 36px; font-size: 11px; }
+.nav button.on { background: var(--teal); color: #08221d; box-shadow: inset 3px 3px 0 rgba(255,255,255,.4), inset -3px -3px 0 rgba(0,0,0,.25), 3px 3px 0 var(--edge); }
+
+/* shop tiles with names */
+.tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 720px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tile { grid-template-rows: auto auto auto; gap: 2px; padding: 8px 4px 6px; place-items: center; align-content: start; }
+.tile img { max-width: 48px; }
+.tile .tname { font-size: 18px; line-height: 1; color: var(--ink); text-align: center; min-height: 2em; display: flex; align-items: center; }
+.tile .price { position: static; font-size: 12px; }
+.tile .kind { position: absolute; top: 4px; left: 4px; font: 400 9px Silkscreen, monospace; letter-spacing: 1px; padding: 0 3px; color: #120a1e; background: var(--mute); }
+.tile .kind.spell { background: #c8a0ff; } .tile .kind.skill { background: #7ad4ff; }
+.tile.spellslot img { background: #0b0614; outline: 2px solid #6a4ad0; }
+.tag.kind-spell { color: #c8a0ff; border-color: #c8a0ff; } .tag.kind-skill { color: #7ad4ff; border-color: #7ad4ff; }
+
 @media (prefers-reduced-motion: reduce) { .spr, .torch::before, .torch::after, body::after { animation: none !important; } }
 
 /* interactions */
@@ -303,7 +375,7 @@ footer { text-align: center; color: #8a70a8; font-size: 12px; padding: 0 16px 28
 </style>
 </head>
 <body>
-<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="pill">daily delve</span></header>
+<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><nav class="nav"><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
 <main><div id="ui"></div><div id="screen" class="arena" style="display:none"></div></main>
 <footer>A new dungeon every day at 00:00 UTC.</footer>
 <script>/*BUNDLE*/</script>

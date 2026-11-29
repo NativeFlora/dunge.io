@@ -1,0 +1,16 @@
+name = "dunge-io-board"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# One SQLite-backed Durable Object per UTC day holds that day's runs (free plan, nothing to pre-create).
+[[durable_objects.bindings]]
+name = "DAY"
+class_name = "Day"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Day"]
+
+# To serve from api.dunge.io once dunge.io's DNS is on Cloudflare, uncomment:
+# routes = [{ pattern = "api.dunge.io", custom_domain = true }]

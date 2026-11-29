@@ -15,7 +15,7 @@ Daily dungeon autobattler (the daily delve). Each UTC day seeds three classes to
 - The starting shop is the only full shop and closes once you enter room 1. After each cleared room pick a free loot item, a purse of gold+XP, or skip for bonus score, then meet one of 30 NPCs (trader, teacher, nurse, smith, archmage, altar, pawnbroker, enchanter...) who sell items, skills, heals, upgrades, spells, effects and pets. The stop before the boss is always Mumble's shop: a cornered market with some shelves at +50%. Shopkeepers talk in Jump King-style bubbles.
 - Kill the room-5 boss to conquer the day, then finish or continue into infinite mode.
 - Score sums rooms, bosses, kills, damage dealt, pace, HP after each room, skip bonuses and unspent gold/XP/HP/MP, with odd weights so runs rarely tie. Cheaper builds score more.
-- Daily board: as a Claude artifact it stores each player's ranked run in the artifact db (`runs/<uid>`); on GitHub Pages it uses Firestore (`runs/<date>_<uid>`, see Hosting). Either way every entry is re-simulated before it is shown. "Watch top run" replays the leader's purchases, fights and choices.
+- Daily board: as a Claude artifact it stores each player's ranked run in the artifact db (`runs/<uid>`); on GitHub Pages it uses the board Worker in `worker/` (one Durable Object per day, see Hosting). Either way every entry is re-simulated before it is shown. "Watch top run" replays the leader's purchases, fights and choices.
 
 Look: cute and vibrant. Voxel-shaded loot sprites, chibi heroes and monsters, candy-coloured torchlit dungeon.
 
@@ -48,4 +48,4 @@ npm run calibrate -- 2028-01-01 2028-12-31   # regenerate src/difficulty.ts
 `.github/workflows/pages.yml` builds and deploys `dist/` on every push to `main`. One-time setup:
 
 1. Settings > Pages > Source: **GitHub Actions** (free Pages needs a public repo).
-2. Shared board (optional; without it the board is per-browser): create a free Firebase project, add a Web app, enable Authentication > Anonymous, create a Firestore database and paste `firestore.rules` into its Rules tab. Then set repo variables `FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` (Settings > Secrets and variables > Actions > Variables) and re-run the workflow.
+2. Shared board: `worker/` is a Cloudflare Worker (free plan) that stores each day's runs; `.github/workflows/worker.yml` deploys it on pushes that touch `worker/`. Needs repo secrets `CLOUDFLARE_API_TOKEN` (template "Edit Cloudflare Workers") and `CLOUDFLARE_ACCOUNT_ID`. Point the game at it with `BOARD_API` in `scripts/build.mjs`; empty keeps the board per-browser.

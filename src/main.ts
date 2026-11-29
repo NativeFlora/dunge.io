@@ -9,7 +9,7 @@ import { MOD_ELEM, ELEM_COLOR } from './content';
 import { DIFFICULTY } from './difficulty';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
 import { BOONS, boonIcon, levelText, Offer } from './npc';
-import { firebaseDb, firebaseUid } from './firebase';
+import { boardDb, boardUid } from './board';
 
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
@@ -39,11 +39,11 @@ let sharedState: 'off' | 'loading' | 'ok' = 'off';
 async function connect() {
   const c = (window as any).claude;
   if (!c?.use) {
-    // Hosted off-Claude (e.g. GitHub Pages): Firestore stands in for the artifact db.
-    const f = firebaseDb();
+    // Hosted off-Claude (e.g. GitHub Pages): the board Worker stands in for the artifact db.
+    const f = boardDb();
     if (!f) return;
-    db = f;
-    await Promise.all([loadShared(), firebaseUid().then(u => { uid = u; }, () => {})]);
+    db = f; uid = boardUid();
+    await loadShared();
     return;
   }
   try {

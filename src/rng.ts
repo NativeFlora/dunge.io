@@ -34,3 +34,7 @@ export function shuffle<T>(r: Rng, arr: T[]): T[] {
 export function utcDate(d = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
+
+/** Seed for anything that depends on the date. The salt jumbles every day's dungeon; change it to reshuffle them all. */
+export const SEED_SALT = 'mossy-anvil-7f3e';
+export const seedOf = (key: string) => hashStr(`${SEED_SALT}|${key}`);

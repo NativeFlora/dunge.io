@@ -21,7 +21,7 @@ const ls = {
   set(k: string, v: string) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} },
 };
 interface Entry {
-  name: string; date: string; cls: string; score: number; rooms: number; dead: boolean; killer: string;
+  name: string; date: string; cls: string; score: number; rooms: number; dead: boolean; killer: string; daily?: number;
   stages: Build[]; choices: Choice[]; at: number; ranked?: boolean; mine?: boolean; shared?: boolean;
 }
 const store = {
@@ -47,12 +47,19 @@ async function connect() {
   } catch { db = null; }
 }
 /** Re-simulate an entry and keep it only if its claimed score is real. */
+/** Score at the end of the 5 daily rooms (or at death inside them). Infinite runs are re-simulated up to room 5. */
+function withDaily(e: Entry): Entry {
+  if (e.daily !== undefined) return e;
+  if (e.rooms < DAILY_ROOMS || (e.rooms === DAILY_ROOMS && !e.dead && e.choices.length <= DAILY_ROOMS)) return { ...e, daily: e.score };
+  const r = replay(e.date, e.cls, e.stages.slice(0, DAILY_ROOMS), e.choices.slice(0, DAILY_ROOMS), true);
+  return { ...e, daily: typeof r === 'string' ? e.score : finalScore(r).total };
+}
 function verified(e: any): Entry | null {
   try {
     if (!e || e.date !== DATE || !Array.isArray(e.stages) || !Array.isArray(e.choices)) return null;
     const r = replay(DATE, String(e.cls), e.stages, e.choices, !e.dead);
     if (typeof r === 'string' || r.dead !== !!e.dead || finalScore(r).total !== e.score) return null;
-    return { ...e, name: String(e.name ?? '???').slice(0, 16), rooms: r.room, killer: r.killer };
+    return withDaily({ ...e, name: String(e.name ?? '???').slice(0, 16), rooms: r.room, killer: r.killer });
   } catch { return null; }
 }
 async function loadShared() {
@@ -76,11 +83,13 @@ async function submitShared(e: Entry) {
   } catch {}
 }
 function boardEntries(): Entry[] {
-  const local = store.board().map(e => ({ ...e, mine: true }));
+  const local = store.board().map(e => withDaily({ ...e, mine: true }));
   const all = [...shared];
   for (const e of local) if (!all.some(x => x.at === e.at && x.score === e.score)) all.push(e);
-  return all.sort((a, b) => b.score - a.score);
+  const key = (e: Entry) => (showInfinite ? e.score : e.daily ?? e.score);
+  return all.filter(e => !showInfinite || e.rooms > DAILY_ROOMS || (e.rooms === DAILY_ROOMS && e.dead)).sort((a, b) => key(b) - key(a));
 }
+let showInfinite = false;
 
 // ---------- state ----------
 type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'end';
@@ -238,16 +247,16 @@ function htmlTitle() {
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
     <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
-    <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${top.score.toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
+    <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
 /** The day's base spread without the class lean, for highlighting. */
 function withClassStats() { const b = { ...run.day.base }; for (const [k, v] of Object.entries(run.day.cls.stats)) (b as any)[k] -= v as number; return b; }
 const ABILITY_TIP: Record<string, string> = {
   swift: 'Dodges every 6th weapon hit.', poison: 'Its hits poison you: damage at the start of your turns.', drain: 'Heals itself for half the damage it deals.',
-  regen: 'Heals 4% of its HP every turn.', enrage: 'Hits 50% harder below half HP.', bolt: 'Every 3rd turn casts a bolt (magic damage, uses your RES).',
-  heal: 'Every 3rd turn heals the most hurt foe.', breath: 'Every 4th turn breathes fire for heavy magic damage.', ethereal: 'Attacks with magic (uses your RES) and can\'t be evaded.',
-  armored: 'Very high DEF: magic and statuses work better.',
+  regen: 'Heals 4% of its HP every turn.', enrage: 'Hits 50% harder below half HP.', bolt: 'Every 3rd turn casts a magic bolt.',
+  heal: 'Every 3rd turn heals the most hurt foe.', breath: 'Every 4th turn breathes fire for heavy magic damage.', ethereal: 'Attacks with magic. Can\'t be dodged.',
+  armored: 'Heavily armoured: very high DEF.',
 };
 /** Random delve: a random calibrated day other than today, unranked and kept off the board. */
 let runDate = DATE;
@@ -430,6 +439,7 @@ function htmlChoice() {
   const n = run.room, loot = lootFor(run), p = purse(n), maxHp = heroStats(run.day, run.owned).stats.maxHp;
   const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string, tip = `${title}\n${body}\n${note}`) =>
     `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}" data-tip="${h(tip)}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
+  if (n % DAILY_ROOMS === 0) return htmlBossReward(n, loot, p, maxHp);
   return `
   ${heroBar()}
   <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
@@ -439,6 +449,18 @@ function htmlChoice() {
     ${card('heal', 2, img(itemSprite('potion'), 'px big'), 'Heal to full', hpOf(run) >= maxHp ? 'You are already at full HP.' : `Recover all ${maxHp - hpOf(run)} missing HP. No other reward.`, `HP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}`)}
   </section>
   <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully.</p>`;
+}
+function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, maxHp: number) {
+  const tile = (pic: string, title: string, body: string, tip: string) => `<div class="choice all" data-tip="${h(tip)}">${pic}<h3>${title}</h3><p>${body}</p></div>`;
+  return `
+  ${heroBar()}
+  <section class="hero-band win"><h1>Boss slain</h1><p class="lede">The boss drops everything: take all three rewards.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
+  <section class="choices">
+    ${tile(img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), modTip(loot))}
+    ${tile(img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it, or keep it for points.', `+${p.gold} gold, +${p.xp} xp\nWorth ${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} points if unspent.`)}
+    ${tile(img(itemSprite('potion'), 'px big'), 'Heal to full', `HP ${hpOf(run)} → ${maxHp}`, `Heal to full\nHP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}`)}
+  </section>
+  <section class="btns center"><button class="primary" data-act="choose:all">Take all three</button></section>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
   return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.'))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
@@ -729,7 +751,9 @@ function htmlEnd() {
     ${isRandom() ? `<div class="card"><h2>Random delve</h2><p>Random delves are practice: they are not ranked and stay off the board.</p>
       <p class="mute small">This dungeon: ${h(run.day.cls.name)} hero, ${h(run.day.bossName)} (${h(run.day.boss.name)}) in room ${DAILY_ROOMS}.</p>
       <button class="primary" data-act="random">Another random delve</button>` : `<div class="card"><h2>${sharedState === 'ok' ? "Today's board" : "Today's runs (this browser)"}${sharedState === 'loading' ? ' <span class="mute small">loading…</span>' : ''}</h2>
-      <ol class="board">${board.slice(0, 12).map(e => `<li class="${e.at === lastAt ? 'me' : ''}"><span>${h(e.name)}</span><span class="mute">${e.dead ? `room ${e.rooms + 1}` : `${e.rooms} rooms ✓`}${e.ranked === false ? ' · practice' : ''}</span><b>${e.score.toLocaleString()}</b></li>`).join('')}</ol>
+      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label>
+      <ol class="board">${board.slice(0, 12).map(e => { const daily = !showInfinite, sc = daily ? e.daily ?? e.score : e.score, rooms = daily ? Math.min(e.rooms, DAILY_ROOMS) : e.rooms, died = daily ? e.dead && e.rooms < DAILY_ROOMS : e.dead;
+        return `<li class="${e.at === lastAt ? 'me' : ''}"><span>${h(e.name)}</span><span class="mute">${died ? `room ${rooms + 1}` : `${rooms} rooms ✓`}${e.ranked === false ? ' · practice' : ''}</span><b>${sc.toLocaleString()}</b></li>`; }).join('') || `<li class="empty"><span class="mute">${showInfinite ? 'No infinite runs yet.' : 'No runs yet.'}</span></li>`}</ol>
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
     `}</div>
   </section>
@@ -737,7 +761,7 @@ function htmlEnd() {
 }
 function shareText() {
   const path = Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
-    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : run.choices[i] === 'loot' ? '🗡️' : run.choices[i] === 'purse' ? '🪙' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
+    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : run.choices[i] === 'loot' ? '🗡️' : run.choices[i] === 'purse' ? '🪙' : run.choices[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
   return `dunge.io ${isRandom() ? 'random delve' : DATE}\n${lastFinal.total.toLocaleString()} pts · ${run.room} rooms\n${path}`;
 }
 function copyShare() {
@@ -758,6 +782,7 @@ function act(a: string) {
   else if (k === 'choose') pick(v as Choice);
   else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; render(); }
   else if (k === 'fin') finish();
+  else if (k === 'infboard') { showInfinite = !showInfinite; render(); }
   else if (k === 'new') preview(DATE);
   else if (k === 'random') preview(randomDate());
   else if (k === 'copy') copyShare();
@@ -805,6 +830,7 @@ document.addEventListener('keydown', e => {
     else return;
     e.preventDefault(); hover = ''; render();
   } else if (mode === 'choice') {
+    if (run.room % DAILY_ROOMS === 0) { if (k === 'Enter' || k === ' ') pick('all'); return; }
     if (k >= '1' && k <= '3') pick(CHOICES[+k - 1]);
     else if (k === 'ArrowRight') { cursor = (cursor + 1) % 3; render(); }
     else if (k === 'ArrowLeft') { cursor = (cursor + 2) % 3; render(); }

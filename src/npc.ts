@@ -1,7 +1,7 @@
 // Between rooms the hero meets one NPC. Every offer can be taken once per visit and is paid in gold or xp.
 import { ITEMS, SKILLS, Mod, Stats, Fx, Flag, Status, STATUS_INFO } from './data';
 import { PETS } from './content';
-import { Rng, mulberry32, hashStr, shuffle } from './rng';
+import { Rng, mulberry32, seedOf, shuffle } from './rng';
 
 // ---------- boons: permanent upgrades bought from NPCs (never in the shop) ----------
 const B = (id: string, name: string, desc: string, icon: string, stats?: Partial<Stats>, fx?: Fx[], flags?: Flag[]): Mod =>
@@ -146,12 +146,12 @@ export const LAST_SHOP: Npc = {
 /** Which NPC waits after room n (n >= 1), and what they offer right now. */
 export function npcAt(date: string, n: number): Npc {
   if (n === 4) return LAST_SHOP;
-  const r = mulberry32(hashStr(`${date}:npc:${n}`));
+  const r = mulberry32(seedOf(`${date}:npc:${n}`));
   return NPCS[Math.floor(r() * NPCS.length)];
 }
 export function offersAt(date: string, n: number, v: View): Offer[] {
   const npc = npcAt(date, n);
-  const r = mulberry32(hashStr(`${date}:npc:${n}:offers`));
+  const r = mulberry32(seedOf(`${date}:npc:${n}:offers`));
   r();
   return npc.offers(v, r);
 }

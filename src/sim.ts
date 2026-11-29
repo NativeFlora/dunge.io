@@ -1,11 +1,11 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
   CLASSES, THEMES, MINIONS, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
-  spellMp, SPELL_POWER,
+  spellMp, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFFICULTY } from './difficulty';
 import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
-import { hashStr, mulberry32, rint, shuffle, Rng } from './rng';
+import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
 
 export interface Build { items: string[]; skills: string[]; boons?: string[]; npc?: string[]; lv?: number }
 export interface Shop { items: Mod[]; skills: Mod[] }
@@ -15,7 +15,7 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [6.89, 5.11, 3.02, 3.68, 5.45, 9.62]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [6.89, 5.52, 3.16, 3.75, 5.45, 10.02]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -32,7 +32,7 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
 }
 
 export function day(date: string, diff?: number[]): Day {
-  const r = mulberry32(hashStr(date + ':day'));
+  const r = mulberry32(seedOf(date + ':day'));
   const items = shuffle(r, ITEMS).slice(0, SHOP_SIZE.items).sort((a, b) => a.cost - b.cost);
   const skills = shuffle(r, SKILLS).slice(0, SHOP_SIZE.skills).sort((a, b) => a.cost - b.cost);
   const price: Record<string, number> = {};
@@ -89,7 +89,7 @@ export interface Foe {
 const BOSS_THREAT = 1250;
 
 export function roomFoes(d: Day, n: number): Foe[] {
-  const r = mulberry32(hashStr(`${d.date}:room:${n}`));
+  const r = mulberry32(seedOf(`${d.date}:room:${n}`));
   // rooms 1-5 use the calibrated multipliers; infinite rooms keep climbing from rooms 4 and 5
   const grow = 1 + 0.3 * Math.max(0, n - DAILY_ROOMS);
   const mult = n <= DAILY_ROOMS ? d.diff[n - 1] : (n % DAILY_ROOMS === 0 ? d.diff[4] : d.diff[3] * 1.15) * grow;
@@ -138,7 +138,7 @@ export interface Ev {
   hs?: string;      // hero badges, e.g. 'barrier12 poison2 atk+4'
 }
 
-export type Choice = 'loot' | 'purse' | 'heal' | 'skip'; // 'skip' kept for old replays
+export type Choice = 'loot' | 'purse' | 'heal' | 'all' | 'skip'; // 'all' after a boss; 'skip' kept for old replays
 
 export interface Points { rooms: number; boss: number; kills: number; damage: number; pace: number; vitality: number; skips: number }
 
@@ -262,6 +262,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const harm = (i: number, raw: number, mode: 'phys' | 'magic' | 'true' | 'dot'): number => {
     const f = foes[i], R = S[i];
     if (f.hp <= 0) return 0;
+    if (mode === 'dot') raw *= DOT_POWER; // status damage on foes (burn, poison, bleed)
     let base = mode === 'phys' ? raw - f.def : mode === 'magic' ? raw - f.res : raw;
     base = Math.max(1, base);
     let mult = dmgMul * (1 + 0.1 * R.mark);
@@ -567,7 +568,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
     if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
     if (hp <= 0 && run.revivesUsed < s.revives) {
-      run.revivesUsed++; hp = s.maxHp * 0.5; poison = 0;
+      run.revivesUsed++; hp = s.maxHp * (cls === 'lich' && run.revivesUsed === 1 ? 0.25 : 0.5); poison = 0;
       ev('revive', 'A holy light restores you!', -1, -1, Math.round(hp));
     }
   };
@@ -664,7 +665,7 @@ const STATUS_LABEL: Record<Status, string> = { burn: 'Burn', chill: 'Chill', sho
 
 /** The free item offered after clearing room n (never one you own). */
 export function lootFor(run: Run, n = run.room): Mod {
-  const r = mulberry32(hashStr(`${run.day.date}:loot:${n}`));
+  const r = mulberry32(seedOf(`${run.day.date}:loot:${n}`));
   const pool = ITEMS.filter(m => !run.owned.items.includes(m.id) && m.cost <= 30 + 12 * n);
   return pool[Math.floor(r() * pool.length)] ?? ITEMS[0];
 }
@@ -672,7 +673,12 @@ export function lootFor(run: Run, n = run.room): Mod {
 export function choose(run: Run, c: Choice) {
   if (!run.pending) return;
   const n = run.room;
-  if (c === 'loot') {
+  if (n % DAILY_ROOMS === 0) c = 'all'; // a slain boss gives every reward
+  if (c === 'all') {
+    run.owned.items.push(lootFor(run, n).id);
+    const p = purse(n); run.gold += p.gold; run.xp += p.xp;
+    run.lost = 0;
+  } else if (c === 'loot') {
     const m = lootFor(run, n);
     run.owned.items.push(m.id);
   } else if (c === 'purse') {

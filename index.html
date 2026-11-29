@@ -505,6 +505,11 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
   .offer { grid-template-columns: 40px minmax(0, 1fr) !important; } .offer button { grid-column: 1 / -1; }
   .npc-head { flex-wrap: wrap; } .npc-head .purse { display: none; }
 }
+
+.infbox{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-size:13px;cursor:pointer;user-select:none}
+.infbox input{all:revert;width:16px;height:16px;margin:0;accent-color:#e0a040;cursor:pointer;flex:none}
+.board li.empty{counter-increment:none;grid-template-columns:1fr}
+.board li.empty::before{content:none}
 </style>
 </head>
 <body>

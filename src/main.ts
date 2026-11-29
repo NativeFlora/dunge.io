@@ -95,9 +95,10 @@ function boardEntries(): Entry[] {
   const all = [...shared];
   for (const e of local) if (!all.some(x => x.at === e.at && x.score === e.score)) all.push(e);
   const key = (e: Entry) => (showInfinite ? e.score : e.daily ?? e.score);
-  return all.filter(e => !showInfinite || e.rooms > DAILY_ROOMS || (e.rooms === DAILY_ROOMS && e.dead)).sort((a, b) => key(b) - key(a));
+  return all.filter(e => !(hidePractice && e.ranked === false)).filter(e => !showInfinite || e.rooms > DAILY_ROOMS || (e.rooms === DAILY_ROOMS && e.dead)).sort((a, b) => key(b) - key(a));
 }
 let showInfinite = false;
+let hidePractice = ls.get('dungeio:hidePractice') === '1';
 /** Today's ranked run from this browser, if it's been played. */
 function myDaily(): Entry | null { const e = store.board().find(x => x.ranked); return e ? withDaily({ ...e, mine: true }) : null; }
 const boardKey = (e: Entry) => (showInfinite ? e.score : e.daily ?? e.score);
@@ -131,7 +132,7 @@ function htmlBoard() {
       <button data-act="watchme">Watch your run</button>` : '<p class="mute">Finish today\'s ranked run to see where you place.</p>'}
     </div>
     <div class="card"><h2>${showInfinite ? 'Infinite scores' : 'Daily scores'}</h2>
-      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label>
+      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label><label class="infbox"><input type="checkbox" data-act="hideprac" ${hidePractice ? 'checked' : ''}> Hide my practice runs</label>
       <div class="board-scroll">${boardRows(board, 100, me ?? undefined)}</div>
       <p class="mute small">Press ▶ to watch a run. Click the arena or press Space to pause.</p>
     </div>
@@ -813,7 +814,7 @@ function htmlEnd() {
     ${isRandom() ? `<div class="card"><h2>Random delve</h2><p>Random delves are practice: they are not ranked and stay off the board.</p>
       <p class="mute small">This dungeon: ${h(run.day.cls.name)} hero, ${h(run.day.bossName)} (${h(run.day.boss.name)}) in room ${DAILY_ROOMS}.</p>
       <button class="primary" data-act="random">Another random delve</button>` : `<div class="card"><h2>${sharedState === 'ok' ? "Today's board" : "Today's runs (this browser)"}${sharedState === 'loading' ? ' <span class="mute small">loading…</span>' : ''}</h2>
-      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label>
+      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label><label class="infbox"><input type="checkbox" data-act="hideprac" ${hidePractice ? 'checked' : ''}> Hide my practice runs</label>
       ${boardRows(board, 12)}
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
     `}</div>
@@ -844,6 +845,7 @@ function act(a: string) {
   else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; render(); }
   else if (k === 'fin') finish();
   else if (k === 'infboard') { showInfinite = !showInfinite; render(); }
+  else if (k === 'hideprac') { hidePractice = !hidePractice; ls.set('dungeio:hidePractice', hidePractice ? '1' : '0'); render(); }
   else if (k === 'new') preview(DATE);
   else if (k === 'random') preview(randomDate());
   else if (k === 'copy') copyShare();

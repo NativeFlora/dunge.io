@@ -4,6 +4,7 @@ import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
 import { SKILLS, CLASSES } from './data';
 import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
+import { kClass, kMonster, kItemTile, kSnap } from './kenney';
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
 
@@ -787,10 +788,11 @@ export function itemSprite(id: string): string {
   const k = 'i:' + id;
   if (cache.has(k)) return cache.get(k)!;
   const [shape, pal] = ITEM_ART[id] ?? ['potion', ['#888']];
+  const tile = kItemTile(shape, pal as (string | undefined)[]);
   const c = canvas(), ctx = c.getContext('2d')!;
   const rows = grid(S[shape], 12);
-  drawMask(ctx, rows, 2, 1, ch => (ch === '.' ? undefined : pal['abcd'.indexOf(ch)] ?? pal[0]));
-  const url = c.toDataURL();
+  if (!tile) drawMask(ctx, rows, 2, 1, ch => (ch === '.' ? undefined : pal['abcd'.indexOf(ch)] ?? pal[0]));
+  const url = (tile ?? kSnap(c)).toDataURL();
   cache.set(k, url);
   return url;
 }
@@ -862,7 +864,7 @@ rddddddddddddr
     ctx.fillStyle = ch === 'h' ? '#ffffff' : top ? shade(col, 0.75) : shade(col, 0.45);
     ctx.fillRect(4 + x, 4 + y, 1, 1);
   }
-  return c.toDataURL();
+  return kSnap(c).toDataURL();
 }
 
 export function skillSprite(id: string): string {
@@ -888,7 +890,7 @@ export function coinSprite(): string {
 .abbccbba.
 ..abbbba..
 ...aaaa...`, 10), 3, 3, ch => ({ a: '#b07a1a', b: '#ffd84a', c: '#b07a1a' } as Record<string, string>)[ch]);
-  const url = c.toDataURL(); cache.set('coin', url); return url;
+  const url = kSnap(c).toDataURL(); cache.set('coin', url); return url;
 }
 export function starSprite(): string {
   if (cache.has('star')) return cache.get('star')!;
@@ -903,7 +905,7 @@ aaaaaaaaaaa
 ..aaaaaaa..
 .aaaa.aaaa.
 .aa.....aa.`, 11), 2, 3, ch => (ch === 'a' ? '#c08aff' : undefined));
-  const url = c.toDataURL(); cache.set('star', url); return url;
+  const url = kSnap(c).toDataURL(); cache.set('star', url); return url;
 }
 
 export const HERO_PIX = `
@@ -1285,21 +1287,21 @@ export function shapeSprite(shape: string, key: string): string {
   const pal = ['#ffd84a', '#b48aff', '#fff3a0', '#ff7ac0'];
   const c = canvas(), ctx = c.getContext('2d')!;
   drawMask(ctx, grid(S[shape] ?? S.gem, 12), 2, 1, ch => (ch === '.' ? undefined : pal['abcd'.indexOf(ch)] ?? pal[0]));
-  const url = c.toDataURL(); cache.set(k, url); return url;
+  const url = kSnap(c).toDataURL(); cache.set(k, url); return url;
 }
 
 export function classSprite(id: string, color: string): string {
   const k = 'c:' + id + color;
   if (cache.has(k)) return cache.get(k)!;
   const spec = CLASS_FOLK[id] ?? CLASS_FOLK.rogue;
-  const url = folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
+  const url = kClass(id) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
   cache.set(k, url); return url;
 }
 
 export function monsterSprite(name: string): string {
   const k = 'm:' + name;
   if (cache.has(k)) return cache.get(k)!;
-  const url = monsterFolk(name).toDataURL();
+  const url = kMonster(name) ?? monsterFolk(name).toDataURL();
   cache.set(k, url); return url;
 }
 const hexShade = (h: string, f: number) => { const [r, g, b] = hex(h), m = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 + f)))); return '#' + [m(r), m(g), m(b)].map(v => v.toString(16).padStart(2, '0')).join(''); };

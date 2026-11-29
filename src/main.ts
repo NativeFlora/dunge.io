@@ -11,6 +11,9 @@ import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, 
 import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
+import { kArena, kWall } from './kenney';
+// Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
+{ const r = document.documentElement.style; r.setProperty('--k-arena', `url(${kArena()})`); r.setProperty('--k-wall', `url(${kWall()})`); }
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
 const DATE = new URLSearchParams(location.search).get('date') ?? utcDate();

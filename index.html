@@ -549,6 +549,25 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
 .place small{font-size:11px}
 .runline{font-size:12px;margin-top:4px}
 .bname em{font-style:normal;font-size:12px;color:#e0a040;margin-left:8px;letter-spacing:.5px}
+
+/* ---------- Kenney Tiny Dungeon skin ---------- */
+:root { --ink: #e4edf9; --mute: #aab7cc; --gold: #feae34; --torch: #feae34; --hp: #43e1b3; --mp: #75e3ff; --xp: #75e3ff; --violet: #d176d0; --red: #ff706d; --teal: #43e1b3;
+  --wood-hi: #bd6c4a; --wood: #763b36; --wood-lo: #3f2631; --parch: #f7c282; --parch-lo: #eaa56c; --parch-ink: #3f2631; --edge: #1d1418;
+  --wood-frame: inset 0 0 0 3px var(--wood-hi), inset 0 0 0 6px var(--wood), inset 0 0 0 8px var(--wood-lo), inset 0 0 0 10px #1d1418; }
+body { background: linear-gradient(rgba(29,20,24,.78), rgba(29,20,24,.78)), var(--k-wall) 0 0 / 96px 96px #1d1418 !important; image-rendering: pixelated; color: var(--ink); }
+body::before { background-image: linear-gradient(rgba(29,20,24,.78), rgba(29,20,24,.78)), var(--k-wall) !important; background-size: auto, 96px 96px !important; image-rendering: pixelated; opacity: 1 !important; }
+header { background-image: none !important; background-color: var(--wood) !important; }
+.card, .hud, .bar-top, .legend { background: linear-gradient(rgba(38,43,68,.9), rgba(38,43,68,.9)), var(--k-wall) 0 0 / 96px 96px !important; image-rendering: auto; border-color: #1d1418 !important; }
+.stage { background: #eaa56c var(--k-arena) left bottom / auto 100% repeat-x !important; image-rendering: pixelated; border-color: #1d1418 !important; }
+.stage .torch { display: none; }
+button { background: var(--wood); }
+button.primary { background: #feae34 !important; color: #3f2631 !important; box-shadow: inset 3px 3px 0 #fee761, inset -3px -3px 0 #bd6c4a, 4px 4px 0 #1d1418 !important; }
+.stat, .tile, .offer, .choice, .board li, .place div, .kit, .alm-card { background-color: #1f1a2e !important; border-color: #1d1418 !important; }
+.tile.own, .offer.used { background-color: #2c2440 !important; }
+#tip { background: var(--parch) !important; color: var(--parch-ink) !important; border-color: #3f2631 !important; }
+.alm-head { background: #3f2631 !important; }
+.alm-card { box-shadow: 0 0 0 3px #bd6c4a, 6px 6px 0 #1d1418 !important; }
+.unit .nm span { background: rgba(38,43,68,.85); color: #e4edf9; padding: 1px 5px; box-shadow: 0 0 0 2px #1d1418; }
 </style>
 </head>
 <body>

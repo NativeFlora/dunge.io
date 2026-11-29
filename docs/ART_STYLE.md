@@ -1,3 +1,14 @@
+# Art style
+
+**Current skin: Kenney "Tiny Dungeon" (CC0, www.kenney.nl).** The pack's 132 16x16 tiles are embedded in `src/kenneydata.ts` (source sheet and licence in `assets/`). `src/kenney.ts` builds everything from them:
+
+- **Heroes:** each class is a pack character, recoloured (outfit, hair, skin), with a hat overlay drawn in the pack style where needed, holding a pack weapon tile. Heroes face right; monsters are mirrored to face left.
+- **Monsters and bosses:** pack creatures and characters recoloured per kind. The snake is drawn in the pack style, because the pack has none.
+- **Items:** swords, daggers, axes, hammers, staffs, wands, spears, shields and potions use the pack tiles. Every other icon is snapped to the pack's 27-colour palette and given its 1px plum outline (`#3f2631`).
+- **Backdrops:** the arena is a pack wall band (windows and banners) over a sand floor. Pages and panels use the pack stone wall, darkened. UI colours come from the pack palette.
+
+The notes below describe the earlier hand-drawn style. They are kept for reference, and the fallback drawers in `folk.ts` still follow them.
+
 # dunge.io art style
 
 Small, cute chibi pixel art in the spirit of the reference sheets: clean silhouettes, a heavy dark outline, chunky 3-tone shading, readable gear.

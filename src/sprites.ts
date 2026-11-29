@@ -734,9 +734,9 @@ const SKILL_ART: Record<string, [string, string]> = {
   hide: ['heartplus', VIT], training: ['blade', OFF], ironskin: ['plates', DEF], keen: ['eye', OFF],
   arcane: ['orb', MAG], retaliate: ['spikes', DEF], pstrike: ['burst', OFF], endure: ['heart', SPC],
   wall: ['bricks', DEF], spellward: ['rune', DEF], deadly: ['target', SPC], regen: ['leaf', VIT],
-  ambi: ['twin', OFF], heal: ['cross', VIT], cleave: ['arc', OFF], wind: ['swirl', VIT],
+  brace: ['shield', SPC], heal: ['cross', VIT], cleave: ['arc', OFF], wind: ['swirl', VIT],
   evade: ['feather', SPD], frost: ['flake', MAG], drain: ['dropskull', MAG], ambush: ['dagger', SPD],
-  flurry: ['triple', SPD], assassin: ['skull', OFF], bolt: ['bolt', MAG], berserk: ['flame', OFF],
+  steady: ['leaf', SPD], assassin: ['skull', OFF], bolt: ['bolt', MAG], berserk: ['flame', OFF],
   laststand: ['banner', SPC], vamp: ['fangs', OFF], shield: ['bubble', MAG], giant: ['muscle', OFF],
   fireball: ['fireball', MAG], trance: ['spiral', SPD], ward: ['halo', SPC], phoenix: ['phoenix', SPC],
 };

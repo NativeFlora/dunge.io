@@ -510,10 +510,34 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
 .infbox input{all:revert;width:16px;height:16px;margin:0;accent-color:#e0a040;cursor:pointer;flex:none}
 .board li.empty{counter-increment:none;grid-template-columns:1fr}
 .board li.empty::before{content:none}
+
+.alm{position:fixed;inset:0;z-index:50;background:rgba(10,8,6,.72);display:flex;align-items:flex-start;justify-content:center;padding:72px 16px 16px}
+.alm[hidden]{display:none}
+.alm-card{width:min(760px,100%);max-height:calc(100vh - 90px);display:flex;flex-direction:column;background:#2a2320;border:4px solid #15110e;box-shadow:0 0 0 3px #8a5a32,6px 6px 0 #15110e}
+.alm-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-bottom:3px solid #15110e;background:#3a2e26}
+.alm-head h2{margin:0;font-family:Silkscreen,monospace;font-size:18px;color:#f0c860}
+.alm-head nav{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.alm-head nav a{font-size:12px;color:#e8dcc8;text-decoration:none;padding:4px 8px;border:2px solid #15110e;background:#4a3a2e}
+.alm-head nav a:hover{background:#6a523e}
+.alm-x{min-height:32px;padding:4px 10px}
+.alm-body{overflow-y:auto;padding:6px 16px 16px}
+.alm-body section{padding-top:10px}
+.alm-body h3{font-family:Silkscreen,monospace;font-size:14px;color:#f0c860;margin:8px 0 4px;letter-spacing:1px}
+.alm-body h4{font-family:Silkscreen,monospace;font-size:12px;color:#e0a040;margin:12px 0 4px}
+.alm-row{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:13px;line-height:1.4}
+.alm-row b{color:#fff2d8}
+.alm-row i{font-style:normal}
+@media (max-width:600px){.alm{padding:56px 6px 6px}.alm-card{max-height:calc(100vh - 64px)}.alm-row{grid-template-columns:1fr;gap:2px}}
+
+.lvbtn { padding: 7px 12px !important; min-height: 32px !important; font-size: 12px !important; margin-left: 10px; background: #5a4630; color: #e8dcc8; border: 2px solid #15110e; box-shadow: 3px 3px 0 var(--edge); }
+.lvbtn.ready { background: #ffd84a; color: #2a1800; font-weight: 700; box-shadow: 0 0 0 2px #fff2a0, 0 0 14px 4px rgba(255,200,60,.75), 3px 3px 0 var(--edge); animation: lvglow 1s ease-in-out infinite alternate; }
+.lvbtn.ready:hover { background: #fff07a; }
+.lvbtn:disabled { opacity: .7; }
+@keyframes lvglow { from { box-shadow: 0 0 0 2px #fff2a0, 0 0 6px 1px rgba(255,200,60,.5), 3px 3px 0 var(--edge); } to { box-shadow: 0 0 0 2px #fff2a0, 0 0 18px 6px rgba(255,200,60,.9), 3px 3px 0 var(--edge); } }
 </style>
 </head>
 <body>
-<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><nav class="nav"><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
+<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><nav class="nav"><button id="nav-alm" data-nav="almanac">Almanac</button><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
 <main><div id="ui"></div><div id="screen" class="arena" style="display:none"></div></main>
 <footer>A new dungeon every day at 00:00 UTC.</footer>
 <script>/*BUNDLE*/</script>

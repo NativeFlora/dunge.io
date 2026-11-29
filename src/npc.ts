@@ -25,7 +25,7 @@ export const BOONS: Mod[] = [
   B('b_mpr1', 'Still Mind', '+1 MP per turn', 'globe', { mpRegen: 1 }), B('b_regen2', 'Herbal Tonic', '+2 HP per turn', 'herbs', { regen: 2 }),
   B('b_potion', 'Healing Potion', '1 potion: heal 50% below 30%', 'potion', { potions: 1 }), B('b_revive', 'Blessing of Return', 'Revive once at 50% HP', 'ankh', { revives: 1 }),
   B('b_spd3', 'Marching Song', '+3 SPD', 'boots', { spd: 3 }), B('b_res10', 'Blessing of Warding', '+10 RES', 'amulet', { res: 10 }),
-  B('b_crit', 'Keen Edge', 'Crit +1', 'dagger', { crit: 1 }), B('b_critx', 'Wicked Edge', '+50% crit damage', 'rapier', { critMult: 0.5 }), B('b_evade', 'Light Step', 'Evade +1', 'boots', { evade: 1 }), B('b_double', 'Quick Hands', 'Double +1', 'gauntlet', { double: 1 }),
+  B('b_crit', 'Keen Edge', 'Crit +1', 'dagger', { crit: 1 }), B('b_critx', 'Wicked Edge', '+50% crit damage', 'rapier', { critMult: 0.5 }), B('b_evade', 'Light Step', 'Evade +1', 'boots', { evade: 1 }), B('b_focus', 'Focus Stone', '+4 MAG, +1 MP per turn', 'gem', { mag: 4, mpRegen: 1 }),
   B('b_life', 'Blood Pact', '-15 max HP, +6 ATK, 10% lifesteal', 'fang', { maxHp: -15, atk: 6, lifesteal: 0.1 }), B('b_steal', 'Velvet Kiss', '15% lifesteal', 'fang', { lifesteal: 0.15 }),
   B('b_first', 'Scout Report', 'Always act first', 'spyglass', undefined, undefined, ['firstStrike']), B('b_power', 'Drill: Power Strike', 'Every 3rd attack x3', 'mace', undefined, undefined, ['powerStrike']),
   B('b_vol12', 'Arrow Bundle', 'Battle start: 12 dmg to all', 'crossbow', { opener: 12 }), B('b_vol25', 'Ballista Bolts', 'Battle start: 25 dmg to all', 'crossbow', { opener: 25 }),
@@ -57,11 +57,11 @@ const byId = (id: string) => [...ITEMS, ...SKILLS].find(m => m.id === id)!;
 
 export const NPCS: Npc[] = [
   { id: 'trader', name: 'Pip', role: 'Trader', line: 'Fresh from the deep! Five fine wares, one each.', look: ['rogue', '#e0a040'],
-    offers: (v, r) => pick(r, ITEMS.filter(m => !v.items.includes(m.id)), 5).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'item', swing(r, m.cost))) },
+    offers: (v, r) => pick(r, ITEMS, 5).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'item', swing(r, m.cost))) },
   { id: 'teacher', name: 'Old Moss', role: 'Teacher', line: 'Sit, sit. I can teach you a trick or five.', look: ['monk', '#7ab05a'],
-    offers: (v, r) => pick(r, SKILLS.filter(m => !isSpell(m) && !v.skills.includes(m.id)), 5).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'skill', swing(r, m.cost))) },
+    offers: (v, r) => pick(r, SKILLS.filter(m => !isSpell(m)), 5).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'skill', swing(r, m.cost))) },
   { id: 'archmage', name: 'Vell', role: 'Archmage', line: 'Spells, darling. Three of them, very sparkly.', look: ['mage', '#6a8aff'],
-    offers: (v, r) => pick(r, SKILLS.filter(m => isSpell(m) && !v.skills.includes(m.id)), 3).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'skill', swing(r, m.cost))) },
+    offers: (v, r) => pick(r, SKILLS.filter(m => isSpell(m)), 3).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'skill', swing(r, m.cost))) },
   { id: 'nurse', name: 'Hollis', role: 'Nurse', line: 'Oh dear, look at you. Hold still.', look: ['cleric', '#ff9ac8'],
     offers: v => [
       { key: 'heal:25', name: 'Patch up', desc: 'Heal 25 HP', gold: 10, xp: 0, icon: 'i:herbs', spend: true },
@@ -94,9 +94,9 @@ export const NPCS: Npc[] = [
   { id: 'fletcher', name: 'Quill', role: 'Fletcher', line: 'Arrows for the opening salvo?', look: ['ranger', '#6fcf5a'],
     offers: () => [boon('b_vol12', 18), boon('b_vol25', 34)] },
   { id: 'beasts', name: 'Mother Hen', role: 'Beastmaster', line: 'These little ones need a home.', look: ['ranger', '#c8a060'],
-    offers: (v, r) => pick(r, ITEMS.filter(m => PETS.has(m.id) && !v.items.includes(m.id)), 2).map(m => mod(m, 'item', swing(r, m.cost))) },
+    offers: (v, r) => pick(r, ITEMS.filter(m => PETS.has(m.id)), 2).map(m => mod(m, 'item', swing(r, m.cost))) },
   { id: 'jeweler', name: 'Glim', role: 'Jeweler', line: 'Sparkle with purpose.', look: ['rogue', '#6ae0e0'],
-    offers: () => [boon('b_crit', 20), boon('b_evade', 22), boon('b_double', 28)] },
+    offers: () => [boon('b_crit', 20), boon('b_evade', 22), boon('b_focus', 24)] },
   { id: 'scout', name: 'Fennick', role: 'Scout', line: "I've seen what's ahead. Want the edge?", look: ['ranger', '#4a8a5a'],
     offers: () => [boon('b_mark2', 14), boon('b_first', 25)] },
   { id: 'cook', name: 'Auntie Brisket', role: 'Cook', line: 'Eat! You look like a skeleton. Not that kind.', look: ['cleric', '#ff9a5a'],
@@ -125,7 +125,7 @@ export const NPCS: Npc[] = [
   { id: 'tutor', name: 'Wick', role: 'Spell Tutor', line: 'Order matters! Which spell goes first?', look: ['mage', '#ffd84a'],
     offers: v => v.spells.slice(1).map(id => byId(id)).map(m => ({ key: `front:${m.id}`, name: `${m.name} first`, desc: 'Move it to the front of your rotation', gold: 0, xp: 2, icon: `s:${m.id}`, spend: true })) },
   { id: 'curio', name: 'Madame Odd', role: 'Curio Dealer', line: 'Strange things for strange heroes.', look: ['warlock', '#b48aff'],
-    offers: (v, r) => pick(r, ITEMS.filter(m => !!m.spec?.length && !v.items.includes(m.id)), 3).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'item', swing(r, m.cost))) },
+    offers: (v, r) => pick(r, ITEMS.filter(m => !!m.spec?.length), 3).sort((a, b) => a.cost - b.cost).map(m => mod(m, 'item', swing(r, m.cost))) },
   { id: 'elemental', name: 'Ember & Brook', role: 'Elementalists', line: 'Fire, water, sparks and slick. Pick a mood.', look: ['mage', '#ff7a3c'],
     offers: (v, r) => pick(r, ['burn', 'wet', 'shock', 'oil'], 3).map(s => boon(`b_start_${s}`, 15)) },
   { id: 'vampire', name: 'Count Velvet', role: 'Vampire', line: 'A little nibble? It makes you stronger. Promise.', look: ['warlock', '#c03a5a'],
@@ -137,8 +137,8 @@ export const LAST_SHOP: Npc = {
   id: 'lastshop', name: 'Mumble', role: 'Shopkeeper', line: "Last shop before the big one. Only shop, actually. Prices reflect that.", look: ['rogue', '#ffb84a'],
   offers: (v, r) => {
     const markup = (i: number) => i % 2 === 0; // every other shelf is "premium"
-    const items = pick(r, ITEMS.filter(m => !v.items.includes(m.id)), 4).sort((a, b) => a.cost - b.cost);
-    const skills = pick(r, SKILLS.filter(m => !v.skills.includes(m.id)), 3).sort((a, b) => a.cost - b.cost);
+    const items = pick(r, ITEMS, 4).sort((a, b) => a.cost - b.cost);
+    const skills = pick(r, SKILLS, 3).sort((a, b) => a.cost - b.cost);
     return [...items.map((m, i) => ({ m, kind: 'item' as const, up: markup(i) })), ...skills.map((m, i) => ({ m, kind: 'skill' as const, up: markup(i + 1) }))]
       .map(({ m, kind, up }) => ({ ...mod(m, kind, Math.round(swing(r, m.cost) * (up ? 1.5 : 1))), markup: up }));
   },

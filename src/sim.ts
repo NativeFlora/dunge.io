@@ -15,7 +15,7 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [6.89, 5.52, 3.16, 3.75, 5.45, 10.02]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [7.46, 5.75, 3.4, 3.94, 5.45, 10.23]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -505,9 +505,9 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       const spl = Math.max(1, Math.round(dmg * s.splash));
       let any = false;
       foes.forEach((o, i) => { if (i !== ti && o.hp > 0) { dealt(o, spl); any = true; } });
-      if (any) ev('spell', `The blow carries! (${spl} to others)`, -1, -2, spl);
+      if (any) ev('spell', `Splash! (${spl} to others)`, -1, -2, spl);
     }
-    if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'You drain life.');
+    if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'Lifesteal heals you.');
     trig('hit', ti, dmg);
     if (crit) trig('crit', ti, dmg);
     reap(); flushSiphon();
@@ -526,7 +526,6 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (cls === 'ranger' && actions % 3 === 0 && alive()) volley();
     if (alive()) { // ...then a weapon attack, every turn
       strike();
-      if (procs(s.double, actions) && alive()) strike();
       if ((cls === 'monk' || (cls === 'berserker' && hp < s.maxHp * 0.5)) && alive()) strike();
     }
     if (cls === 'cleric') heroHeal(Math.round(s.maxHp * 0.03), '');
@@ -539,7 +538,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   if (sp('tome')) { const b = Math.floor(run.xp / 3); if (b) { s.mag += b; ev('status', `Scholar: +${b} MAG from unspent xp.`, -1, -1, b, false, 'buff'); } }
   if (s.opener > 0) {
     foes.forEach((f, i) => harm(i, s.opener, 'phys'));
-    ev('spell', `Opening volley! (${s.opener} to all)`, -1, -2, s.opener);
+    ev('spell', `Battle start: ${s.opener} to all!`, -1, -2, s.opener);
     reap();
   }
   if (cls === 'ranger') volley();
@@ -605,7 +604,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (R.blind) { R.blind = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} swings blindly through the steam.`, i, -1, 0, false, 'wet'); return; }
     if (has(f, 'breath') && t % 4 === 0) { hurt(f, i, f.mag * 2.2, true, 'breathes fire on'); afterHit(); return; }
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
-    if (ward > 0) { ward--; ev('block', `Your ward absorbs ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
+    if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
     const ethereal = has(f, 'ethereal');
     if (!ethereal && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
@@ -615,7 +614,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
       const th = harm(i, refl(i, d * s.thorns), 'true');
-      ev('hit', `Thorns strike ${the(f)} for ${th}.`, -1, i, th);
+      ev('hit', `Reflect hits ${the(f)} for ${th}.`, -1, i, th);
     }
     reap();
     afterHit();
@@ -663,24 +662,26 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 }
 const STATUS_LABEL: Record<Status, string> = { burn: 'Burn', chill: 'Chill', shock: 'Shock', poison: 'Poison', bleed: 'Bleed', wet: 'Wet', oil: 'Oil', mark: 'Mark' };
 
-/** The free item offered after clearing room n (never one you own). */
+/** The free item after clearing room n. Fixed for the day, whatever the hero owns or plays as. */
 export function lootFor(run: Run, n = run.room): Mod {
   const r = mulberry32(seedOf(`${run.day.date}:loot:${n}`));
-  const pool = ITEMS.filter(m => !run.owned.items.includes(m.id) && m.cost <= 30 + 12 * n);
+  const pool = ITEMS.filter(m => m.cost <= 30 + 12 * n);
   return pool[Math.floor(r() * pool.length)] ?? ITEMS[0];
 }
+/** Loot the hero already owns is paid out as its shop value in gold instead. */
+export const lootOwned = (run: Run, n = run.room) => run.owned.items.includes(lootFor(run, n).id);
+const takeLoot = (run: Run, n: number) => { const m = lootFor(run, n); if (run.owned.items.includes(m.id)) run.gold += m.cost; else run.owned.items.push(m.id); };
 
 export function choose(run: Run, c: Choice) {
   if (!run.pending) return;
   const n = run.room;
   if (n % DAILY_ROOMS === 0) c = 'all'; // a slain boss gives every reward
   if (c === 'all') {
-    run.owned.items.push(lootFor(run, n).id);
+    takeLoot(run, n);
     const p = purse(n); run.gold += p.gold; run.xp += p.xp;
     run.lost = 0;
   } else if (c === 'loot') {
-    const m = lootFor(run, n);
-    run.owned.items.push(m.id);
+    takeLoot(run, n);
   } else if (c === 'purse') {
     const p = purse(n); run.gold += p.gold; run.xp += p.xp;
   } else if (c === 'heal') run.lost = 0;
@@ -711,6 +712,11 @@ export function npcView(run: Run) {
 }
 export { npcAt };
 
+/** Not taken yet this visit, and not something the hero already owns. */
+export const offerOpen = (run: Run, o: Offer) => {
+  const [k, id] = o.key.split(':');
+  return !run.used.includes(o.key) && !(k === 'item' && run.owned.items.includes(id)) && !(k === 'skill' && run.owned.skills.includes(id));
+};
 /** Take one NPC offer (once per visit). */
 export function npcBuy(run: Run, key: string): boolean {
   const o = run.offers.find(x => x.key === key);
@@ -787,7 +793,7 @@ export function randomShopper(run: Run, r: Rng) {
 }
 export function randomNpc(run: Run, r: Rng) {
   for (;;) {
-    const ok = run.offers.filter(o => o.spend && !run.used.includes(o.key) && run.gold >= o.gold && run.xp >= o.xp);
+    const ok = run.offers.filter(o => o.spend && offerOpen(run, o) && run.gold >= o.gold && run.xp >= o.xp);
     const lv = run.xp >= nextLevelCost(run) ? 1 : 0;
     if (!ok.length && !lv) return;
     const k = Math.floor(r() * (ok.length + lv));

@@ -125,7 +125,7 @@ export const NEW_ITEMS: Mod[] = [
   I('plaguemask', 'Plague Mask', 66, '+6 DEF. Each turn: Poison 1 to all', 'poison', ['mask', pal('oil')], { stats: { def: 6 }, fx: [on('turn', st('poison', 1, 'all'))] }),
   // blood
   I('serrated', 'Serrated Knife', 21, '+4 ATK. Hits Bleed 1', 'blood', ['dagger', pal('blood')], { stats: { atk: 4 }, fx: [on('hit', st('bleed', 1))] }),
-  I('whip', 'Thorn Whip', 30, '+15 HP. When hurt: Bleed 2 the attacker', 'blood', ['whip', pal('green')], { stats: { maxHp: 15 }, fx: [on('hurt', st('bleed', 2))] }),
+  I('whip', 'Briar Whip', 30, '+15 HP. When hurt: Bleed 2 the attacker', 'blood', ['whip', pal('green')], { stats: { maxHp: 15 }, fx: [on('hurt', st('bleed', 2))] }),
   I('hook', 'Butcher Hook', 36, 'Hits on bleeding foes deal +30% ATK', 'blood', ['hook', pal('steel')], { fx: [vs('hit', 'bleed', dmg('atk', 0.3))] }),
   I('batpet', 'Pet Bat', 39, 'Each turn it nips the weakest foe: 2 dmg + Bleed 1, and you heal 2', 'blood', ['batpet', ['#7a5aa8', '#3a2a5a', '#c8b0ff', '#ff5a7a']], { fx: [pet('Your bat nips', dmg('flat', 2, 'lowest'), st('bleed', 1, 'lowest'), heal('flat', 2))] }),
   I('leechjar', 'Leech Jar', 42, 'You heal for all Bleed damage foes take', 'blood', ['jar', pal('blood')], { spec: ['leech'] }),
@@ -169,7 +169,7 @@ export const NEW_ITEMS: Mod[] = [
   I('buckler', 'Buckler', 21, 'Battle start: 12 barrier', 'guard', ['buckler', pal('steel')], { fx: [on('start', bar('flat', 12))] }),
   I('overflowcup', 'Overflow Cup', 39, 'Healing past full HP becomes barrier', 'guard', ['chalice', pal('gold')], { spec: ['overflow'] }),
   I('spikebuckler', 'Spiked Buckler', 45, 'Barrier hits back: deals what it absorbs to the attacker. Battle start: 10 barrier', 'guard', ['buckler', pal('blood')], { spec: ['bash'], fx: [on('start', bar('flat', 10))] }),
-  I('windcloak', 'Wind Cloak', 48, 'Evade +2. Dodges cut the attacker for 8', 'guard', ['cloak', pal('glass')], { stats: { evade: 2 }, fx: [on('evade', dmg('flat', 8))] }),
+  I('windcloak', 'Wind Cloak', 48, 'Evade +2. Evades cut the attacker for 8', 'guard', ['cloak', pal('glass')], { stats: { evade: 2 }, fx: [on('evade', dmg('flat', 8))] }),
   I('shell', 'Turtle Shell', 51, '+10 DEF, -2 SPD. Each turn: 3 barrier', 'guard', ['turtle', pal('green')], { stats: { def: 10, spd: -2 }, fx: [on('turn', bar('flat', 3))] }),
   I('mirror', 'Mirror Shield', 66, 'Reflect all spell damage you take', 'guard', ['mirror', pal('glass')], { spec: ['mirror'] }),
   I('aegis', 'Aegis', 84, '+12 DEF. Battle start: 30 barrier. Blocks heal 5', 'guard', ['tower', pal('gold')], { stats: { def: 12 }, fx: [on('start', bar('flat', 30)), on('block', heal('flat', 5))] }),
@@ -229,7 +229,7 @@ export const NEW_SKILLS: Mod[] = [
   // storm
   K('static', 'Static', 9, 'Hits Shock 1', 'storm', 'bolt', { fx: [on('hit', st('shock', 1))] }),
   K('surge', 'Storm Surge', 15, 'Battle start: Shock 2 to all', 'storm', 'arc', { fx: [on('start', st('shock', 2, 'all'))] }),
-  K('reflexes', 'Lightning Reflexes', 18, '+4 SPD. Dodges Shock 3 the attacker', 'storm', 'wing', { stats: { spd: 4 }, fx: [on('evade', st('shock', 3))] }),
+  K('reflexes', 'Lightning Reflexes', 18, '+4 SPD. Evades Shock 3 the attacker', 'storm', 'wing', { stats: { spd: 4 }, fx: [on('evade', st('shock', 3))] }),
   K('overcharge', 'Overcharge', 21, 'Crits zap all foes: 0.8x MAG (magic) + Shock 1', 'storm', 'burst', { fx: [on('crit', dmg('mag', 0.8, 'all', true), st('shock', 1, 'all'))] }),
   K('thunderstruck', 'Thunderstruck', 24, 'When a foe falls: Shock 3 to all', 'storm', 'arc', { fx: [on('kill', st('shock', 3, 'all'))] }),
   K('stormheart', 'Storm Heart', 27, 'Conduct arcs to every foe, wet or not', 'storm', 'heart', { spec: ['stormheart'] }),
@@ -282,7 +282,7 @@ export const NEW_SKILLS: Mod[] = [
   K('sing', 'Sing', 18, 'Every 3rd turn: heal 6', 'life', 'note', { fx: [nth('turn', 3, heal('flat', 6))] }),
   K('adrenaline', 'Adrenaline', 18, 'First drop under 50% HP each battle: +8 ATK, +4 SPD', 'power', 'muscle', { fx: [on('low', buff('atk', 8), buff('spd', 4))] }),
   K('barriermastery', 'Barrier Mastery', 21, 'Battle start: barrier 2x MAG', 'guard', 'shield', { fx: [on('start', bar('mag', 2))] }),
-  K('parry', 'Parry', 24, 'Evade +1. Dodges riposte for 1x ATK', 'guard', 'blade', { stats: { evade: 1 }, fx: [on('evade', dmg('atk', 1))] }),
+  K('parry', 'Parry', 24, 'Evade +1. Evades strike back for 1x ATK', 'guard', 'blade', { stats: { evade: 1 }, fx: [on('evade', dmg('atk', 1))] }),
   // power
   K('sharpen', 'Sharpen', 9, 'Battle start: +3 ATK this battle', 'power', 'blade', { fx: [on('start', buff('atk', 3))] }),
   K('hiccups', 'Hiccups', 6, 'Every 5th turn: 10 dmg to all. Hic!', 'odd', 'bubble', { fx: [nth('turn', 5, dmg('flat', 10, 'all'))] }),

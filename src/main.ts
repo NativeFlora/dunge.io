@@ -166,6 +166,18 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 const nth = (rating: number) => counterText(rating);
 const plus = (rating: number) => (rating > 0 ? `+${rating}` : '0');
 const h = (s: unknown) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+/** Keyword colours: statuses (and their adjectives), reactions and stats, so the eye finds them in any description. */
+const KW_COL: Record<string, string> = {};
+{
+  const adj: Record<string, string> = { burn: 'burning', chill: 'chilled', shock: 'shocked', poison: 'poisoned', bleed: 'bleeding', wet: 'wet', oil: 'oiled', mark: 'marked', confuse: 'confused', tracked: 'Tracked' };
+  for (const [k, v] of Object.entries(STATUS_INFO)) { KW_COL[v.name] = v.color; if (adj[k]) KW_COL[adj[k]] = v.color; }
+  KW_COL.Frozen = KW_COL.frozen = '#8ae0ff';
+  for (const r of REACTIONS) KW_COL[r[0]] = '#feae34';
+  Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#8b9bb4', MAG: '#d176d0', RES: '#5ab8e8', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#4a8aff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#e84537', Rest: '#43c08a', Revive: '#ff706d', Spell: '#9b6cff' });
+}
+const KW_RE = new RegExp(`\\b(${Object.keys(KW_COL).sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
+/** Escape, then colour every keyword. */
+const paintText = (s: string) => h(s).replace(KW_RE, w => `<span class="kw" style="--kc:${KW_COL[w]}">${w}</span>`);
 const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
 const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
 const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
@@ -207,7 +219,7 @@ function inlineTips(root: HTMLElement) {
     if (el.matches('.kit-i') && lines.length > 1) body[0] = `${lines[0].replace(/ \(.*\)$/, '')}: ${body[0]}`;
     if (!body.length) return;
     const d = document.createElement('div'); d.className = 'tipin';
-    d.textContent = (el.matches('.stat, .foes li') ? body.slice(0, 2) : body.slice(0, 1)).join(' ');
+    d.innerHTML = paintText((el.matches('.stat, .foes li') ? body.slice(0, 2) : body.slice(0, 1)).join(' '));
     el.appendChild(d); el.dataset.inline = '1';
   });
 }
@@ -244,7 +256,16 @@ function grade(k: keyof StatSet, v: number): string {
   const r = v / std;
   return r < 0.8 ? 'g-red' : r < 0.95 ? 'g-orange' : r <= 1.1 ? 'g-yellow' : 'g-green';
 }
-function statGrid(s: StatSet, base?: StatSet, graded = false) {
+/** Base stats (class and levels, no gear) and totals (with gear, and Glass Sword's damage folded into ATK/MAG). */
+function statPair(r: Run): [StatSet, StatSet] {
+  const base = heroStats(r.day, { items: [], skills: [], boons: r.owned.boons ?? [] }).stats;
+  const full = heroStats(r.day, r.owned);
+  const tot = { ...full.stats };
+  if (full.spec.has('glass')) { tot.atk = Math.round(tot.atk * 1.6); tot.mag = Math.round(tot.mag * 1.6); }
+  return [base, tot];
+}
+const myStats = (r: Run = run) => { const [b, t] = statPair(r); return statGrid(b, undefined, false, t); };
+function statGrid(s: StatSet, base?: StatSet, graded = false, tot?: StatSet) {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
     ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', plus(s.crit), ''], ['EVADE', plus(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
@@ -253,7 +274,13 @@ function statGrid(s: StatSet, base?: StatSet, graded = false) {
   const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
   const gr = (k: string) => (graded ? ' ' + grade(key[k], s[key[k]] as number) : '');
   const tipStd = (k: string) => (graded ? ` Standard: ${k === 'CRIT' || k === 'EVADE' ? plus(standard()[key[k]] as number) : standard()[key[k]]}.` : '');
-  return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : '') + tipStd(k))}"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+  const totOf = (k: string) => {
+    if (!tot) return '';
+    const a = s[key[k]] as number, t = tot[key[k]] as number;
+    return ` <i class="tot ${t > a ? 'hi' : t < a ? 'lo' : ''}">(${k === 'CRIT' || k === 'EVADE' ? plus(t) : t})</i>`;
+  };
+  const totTip = (k: string) => (tot ? ` Base ${k === 'CRIT' || k === 'EVADE' ? plus(s[key[k]] as number) : s[key[k]]}, total with your gear in brackets.` : '');
+  return `<div class="stats${tot ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, (tot ?? s)[key[k]] as number) : '') + tipStd(k) + totTip(k))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -274,7 +301,7 @@ function heroBar() {
     ${kitHtml(run)}
   </section>`;
 }
-const purseHtml = (r: Run) => `<div class="hpurse"><span data-tip="${h(`Gold: ${r.gold}\nBuys items and offers. Each unspent gold is worth ${SCORE.gold} points at the end.`)}">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold</span><span data-tip="${h(`XP: ${r.xp}\nBuys skills, spells and levels. Each unspent xp is worth ${SCORE.xp} points at the end.`)}">${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</span></div>`;
+const purseHtml = (r: Run) => `<div class="hpurse"><span data-tip="${h(`Gold: ${r.gold}\nBuys items and offers. Each unspent gold is worth ${SCORE.gold} points at the end, a tie-breaker (a kill is worth ${SCORE.kill}).`)}">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold</span><span data-tip="${h(`XP: ${r.xp}\nBuys skills, spells and levels. Unspent xp is worth nothing: spend it.`)}">${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</span></div>`;
 const meter = (label: string, v: number, max: number, cls: string) =>
   `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
 
@@ -283,7 +310,7 @@ function classCard(c: HeroClass) {
   const on = run.day.cls.id === c.id;
   const lean = Object.entries(c.stats).map(([k, v]) => `+${v} ${({ maxHp: 'HP', maxMp: 'MP', atk: 'ATK', def: 'DEF', mag: 'MAG', res: 'RES', spd: 'SPD', crit: 'CRIT', evade: 'EVADE', rest: 'REST' } as Record<string, string>)[k] ?? k}`).join(', ');
   return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(`${c.ability}: ${c.desc}`)}">
-    ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${h(c.desc)}</span><span class="lean">${h(lean)}</span></button>`;
+    ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${paintText(c.desc)}</span><span class="lean">${h(lean)}</span></button>`;
 }
 function htmlTitle() {
   const d = run.day, boss = d.boss;
@@ -383,12 +410,21 @@ function typeTalk() {
   });
 }
 
+/** Colour for a mod with no element tag: the first status it applies, else its main stat. */
+function elemOfMod(m: Mod): string | undefined {
+  const st = m.fx?.flatMap(f => f.do).find(a => a.k === 'st');
+  if (st && st.k === 'st') return STATUS_INFO[st.s].color;
+  const sp = spellOf(m.id); if (sp) return ({ fireball: '#e8602a', frost: '#3a9ad8', bolt: '#c9a420', drain: '#c83a5a', heal: '#3aa05a' } as Record<string, string>)[sp] ?? '#7d52d6';
+  const k = Object.keys(m.stats ?? {})[0];
+  return k ? ({ atk: '#c84a52', def: '#3f6fcf', res: '#3f6fcf', maxHp: '#3aa05a', mag: '#7d52d6', maxMp: '#7d52d6', spd: '#43a0a0', crit: '#c09a30', evade: '#43a0a0', rest: '#3aa05a' } as Record<string, string>)[k] : undefined;
+}
 function tile(m: Mod, i: number) {
   const own = owned(m), ok = afford(m);
   const syn = !own && ownedMods().some(o => synergy(m, o));
   const cls = ['tile', own ? 'own' : ok ? '' : 'poor', cursor === i ? 'cursor' : '', syn ? 'syn' : ''].join(' ');
   const k = kindOf(m);
-  return `<button class="${cls}${k === 'spell' ? ' spellslot' : ''}" data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}" data-tip="${h(modTip(m))}">${syn ? '<i class="spark">✦</i>' : ''}${k === 'item' ? '' : `<span class="kind ${k}">${k}</span>`}${img(spriteOf(m))}
+  const ec = ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m);
+  return `<button class="${cls}${k === 'spell' ? ' spellslot' : ''}"${ec ? ` style="--ec:${ec}"` : ''} data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}" data-tip="${h(modTip(m))}">${syn ? '<i class="spark">✦</i>' : ''}${k === 'item' ? '' : `<span class="kind ${k}">${k}</span>`}${img(spriteOf(m))}
     <span class="tname">${h(m.name)}</span><span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓ owned' : price(m) + (isItem(m) ? 'g' : 'xp')}</span></button>`;
 }
 const kindOf = (m: Mod) => (isItem(m) ? 'item' : spellOf(m.id) ? 'spell' : 'skill');
@@ -404,12 +440,12 @@ function modTip(m: Mod, opts: { kit?: boolean } = {}): string {
   return lines.join('\n');
 }
 const ownedMods = () => [...run.owned.items, ...run.owned.skills].map(modById);
-const ELEM_NAME: Record<string, string> = { fire: 'fire', frost: 'frost', storm: 'storm', poison: 'poison', blood: 'blood', water: 'water', oil: 'oil', hunt: 'hunt', pet: 'pet', guard: 'guard', odd: 'oddity', power: 'power', mana: 'mana', life: 'life', gold: 'gold' };
+const ELEM_NAME: Record<string, string> = { fire: 'fire', frost: 'frost', storm: 'storm', poison: 'poison', blood: 'blood', water: 'water', oil: 'oil', hunt: 'hunt', pet: 'pet', guard: 'guard', odd: 'oddity', mind: 'mind', power: 'power', mana: 'mana', life: 'life', gold: 'gold' };
 const elemTag = (m: Mod) => { const e = MOD_ELEM[m.id]; return e ? `<span class="tag el" style="--ec:${ELEM_COLOR[e]}">${ELEM_NAME[e]}</span>` : ''; };
 function legend() {
   return `<details class="legend"><summary>How statuses and reactions work</summary>
-    <div class="lg"><div>${(Object.keys(STATUS_INFO) as Status[]).map(k => `<p><b style="color:${STATUS_INFO[k].color}">${STATUS_INFO[k].icon} ${STATUS_INFO[k].name}</b> ${h(STATUS_INFO[k].desc)}</p>`).join('')}</div>
-    <div>${REACTIONS.map(([n, how, what]) => `<p><b>${n}</b> <span class="mute">${how}</span> ${h(what)}</p>`).join('')}</div></div></details>`;
+    <div class="lg"><div>${(Object.keys(STATUS_INFO) as Status[]).map(k => `<p><b style="color:${STATUS_INFO[k].color}">${STATUS_INFO[k].icon} ${STATUS_INFO[k].name}</b> ${paintText(STATUS_INFO[k].desc)}</p>`).join('')}</div>
+    <div>${REACTIONS.map(([n, how, what]) => `<p><b>${n}</b> <span class="mute">${paintText(how)}</span> ${paintText(what)}</p>`).join('')}</div></div></details>`;
 }
 function htmlShop() {
   const next = run.room + 1;
@@ -429,7 +465,7 @@ function htmlShop() {
     ${legend()}
   </section>
   <section class="cols">
-    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
+    <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
     <div class="card next ${boss ? 'boss' : ''}">
       <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
       ${foeList(nf)}
@@ -447,14 +483,14 @@ function showDetail(id: string) {
   const el = document.getElementById('detail'); if (!el) return;
   const m = shopMods().find(x => x.id === id); if (!m) return;
   const pc = price(m), dv = Math.round((pc / m.cost - 1) * 100), item = isItem(m);
-  const worth = pc * (item ? SCORE.gold : SCORE.xp);
+  const worth = item ? pc * SCORE.gold : 0;
   const status = owned(m) ? (boughtNow(m) ? 'Owned. Click again to sell it back.' : 'Owned.')
-    : afford(m) ? `Click to buy. Keeping the ${item ? 'gold' : 'xp'} instead is worth ${worth.toLocaleString()} points.` : `Not enough ${item ? 'gold' : 'xp'}.`;
+    : afford(m) ? `Click to buy.${item ? ` Keeping the gold instead is worth ${worth.toLocaleString()} points (a kill is ${SCORE.kill.toLocaleString()}).` : ''}` : `Not enough ${item ? 'gold' : 'xp'}.`;
   const mine = ownedMods().filter(o => o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
   const shop = shopMods().filter(o => !owned(o) && o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
   const combos = [...mine.map(([o, w]) => `<span class="cb own">${h(o.name)} <i>${h(w)}</i></span>`), ...shop.slice(0, 4).map(([o, w]) => `<span class="cb">${h(o.name)} <i>${h(w)}</i></span>`)];
   el.innerHTML = `${img(spriteOf(m), 'px big')}<div><div class="d-name">${h(m.name)} <span class="tag kind-${kindOf(m)}">${kindOf(m)}</span>${elemTag(m)}</div>
-    <div class="d-desc">${h(m.desc)}</div>${combos.length ? `<div class="combos">✦ Combos: ${combos.join('')}</div>` : ''}<div class="mute small">${h(status)}</div></div>
+    <div class="d-desc">${paintText(m.desc)}</div>${combos.length ? `<div class="combos">✦ Combos: ${combos.join('')}</div>` : ''}<div class="mute small">${h(status)}</div></div>
     <div class="d-price"><b class="${item ? 'g' : 'x'}">${pc} ${item ? 'gold' : 'xp'}</b>
     <span class="${dv > 0 ? 'up' : dv < 0 ? 'down' : 'mute'}">${dv === 0 ? 'standard price' : `${dv > 0 ? '+' : ''}${dv}% today`}</span></div>`;
 }
@@ -478,7 +514,7 @@ function htmlNpc() {
     const used = run.used.includes(o.key) || have, ok = run.gold >= o.gold && run.xp >= o.xp;
     const syn = m && ownedMods().some(x => synergy(m, x));
     return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(m ? modTip(m) : `${o.name}\n${o.desc}\nCosts ${cost(o)}.`)}"${m ? ` data-mod="${m.id}"` : ''}>${img(offerIcon(o))}
-      <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50%.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${h(o.desc)}</div></div>
+      <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50%.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${paintText(o.desc)}</div></div>
       <button class="${used ? '' : 'buy'}" data-act="npc:${o.key}" ${used || !ok ? 'disabled' : ''}>${have ? 'Owned' : used ? 'Done' : o.gain ? `${o.gold || o.xp ? cost(o) + ' → ' : ''}+${o.gain.gold ? o.gain.gold + ' gold' : o.gain.xp + ' xp'}` : cost(o)}</button></div>`;
   }).join('');
   return `
@@ -488,10 +524,10 @@ function htmlNpc() {
       <div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
       <div class="purse col">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold<span class="sep"></span>${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="offers">${offers || '<p class="mute">Nothing for you here today. Maybe next time.</p>'}</div>
-    <p class="mute small">Each offer once. Unspent gold and xp still score at the end.</p>
+    <p class="mute small">Each offer once. Unspent gold breaks score ties; unspent xp scores nothing.</p>
   </section>
   <section class="cols">
-    <div class="card"><h2>Build</h2>${statGrid(s)}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
+    <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
     <div class="card next ${boss ? 'boss' : ''}">
       <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
       ${foeList(roomFoes(run.day, next))}
@@ -520,12 +556,12 @@ function htmlChoice() {
   <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
     ${lootOwned(run) ? card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), `You already own one. Take its value instead: +${loot.cost} gold.`, `+${loot.cost} gold`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} gold.`)
-      : card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), `free · usually ${loot.cost} gold`, modTip(loot))}
-    ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it with the folk between rooms, or keep it.', `${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} pts if unspent`)}
-    ${card('heal', 2, img(itemSprite('potion'), 'px big'), 'Heal to full', hpOf(run) >= maxHp ? 'You are already at full HP.' : `Recover all ${maxHp - hpOf(run)} missing HP. No other reward.`, `HP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}`)}
+      : card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), paintText(loot.desc), `free · usually ${loot.cost} gold`, modTip(loot))}
+    ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it with the folk between rooms, or keep it.', `${(p.gold * SCORE.gold).toLocaleString()} pts if unspent`)}
+    ${card('heal', 2, img(itemSprite('potion'), 'px big'), 'Heal to full + barrier', `${hpOf(run) >= maxHp ? 'Already at full HP, but' : `Recover all ${maxHp - hpOf(run)} missing HP, and`} start the next fight with ${Math.round(maxHp / 2)} barrier.`, `HP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp} · barrier ${Math.round(maxHp / 2)}`)}
   </section>
   <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully.</p>
-  <section class="card"><h2>Your stats</h2>${statGrid(heroStats(run.day, run.owned).stats)}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
+  <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
 function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, maxHp: number) {
   const tile = (pic: string, title: string, body: string, tip: string) => `<div class="choice all" data-tip="${h(tip)}">${pic}<h3>${title}</h3><p>${body}</p></div>`;
@@ -533,12 +569,12 @@ function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, m
   ${heroBar()}
   <section class="hero-band win"><h1>Boss slain</h1><p class="lede">The boss drops everything: take all three rewards.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
-    ${lootOwned(run) ? tile(img(itemSprite(loot.id), 'px big'), h(loot.name), `Already owned: +${loot.cost} gold.`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} gold.`) : tile(img(itemSprite(loot.id), 'px big'), h(loot.name), h(loot.desc), modTip(loot))}
-    ${tile(img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it, or keep it for points.', `+${p.gold} gold, +${p.xp} xp\nWorth ${(p.gold * SCORE.gold + p.xp * SCORE.xp).toLocaleString()} points if unspent.`)}
-    ${tile(img(itemSprite('potion'), 'px big'), 'Heal to full', `HP ${hpOf(run)} → ${maxHp}`, `Heal to full\nHP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}`)}
+    ${lootOwned(run) ? tile(img(itemSprite(loot.id), 'px big'), h(loot.name), `Already owned: +${loot.cost} gold.`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} gold.`) : tile(img(itemSprite(loot.id), 'px big'), h(loot.name), paintText(loot.desc), modTip(loot))}
+    ${tile(img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it, or keep it for points.', `+${p.gold} gold, +${p.xp} xp\nWorth ${(p.gold * SCORE.gold).toLocaleString()} points if unspent.`)}
+    ${tile(img(itemSprite('potion'), 'px big'), 'Heal to full + barrier', `HP ${hpOf(run)} → ${maxHp}, barrier ${Math.round(maxHp / 2)} next fight`, `Heal to full\nHP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}, and ${Math.round(maxHp / 2)} barrier at the start of the next fight.`)}
   </section>
   <section class="btns center"><button class="primary" data-act="choose:all">Take all three</button></section>
-  <section class="card"><h2>Your stats</h2>${statGrid(heroStats(run.day, run.owned).stats)}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
+  <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
   return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.'))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
@@ -582,7 +618,20 @@ function setupArena(foes: Foe[], ev: Ev) {
   <div class="log" id="a-log"></div>
   ${controls()}`;
   refreshCtl();
+  fitArena();
 }
+/** Shrink sprites (never the room) until every unit, name and badge row sits inside the stage. */
+function fitArena() {
+  const stage = byId('a-stage'); if (!stage) return;
+  const box = stage.getBoundingClientRect(); if (!box.width) return;
+  const sprs = [...stage.querySelectorAll<HTMLElement>('.unit .spr')];
+  const out = () => [...stage.querySelectorAll<HTMLElement>('.unit:not(.gone)')].some(u => {
+    const r = u.getBoundingClientRect();
+    return r.top < box.top + 2 || r.bottom > box.bottom + 1 || r.left < box.left - 1 || r.right > box.right + 1;
+  });
+  for (let k = 0; k < 14 && out(); k++) sprs.forEach(e => { e.style.width = `${Math.max(20, Math.floor(e.getBoundingClientRect().width * 0.9))}px`; });
+}
+addEventListener('resize', () => { if (mode === 'battle') { byId('a-stage')?.querySelectorAll<HTMLElement>('.unit .spr').forEach(e => (e.style.width = '')); fitArena(); } });
 function popAt(p: Pop) {
   if (skip) return;
   const u = byId(p.i === -1 ? 'u-1' : 'u' + p.i); if (!u) return;
@@ -609,6 +658,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   });
   // the attacker leaps most of the way to its target, so it's obvious who is hit
   [-1, ...bFoes.map((_, i) => i)].forEach(i => { const u = byId(i === -1 ? 'u-1' : 'u' + i); if (u) u.style.transform = ''; });
+  fitArena();
   if (f.lunge !== undefined && f.aim !== undefined && f.aim !== f.lunge) {
     const a = byId(f.lunge === -1 ? 'u-1' : 'u' + f.lunge), t = byId(f.aim === -1 ? 'u-1' : 'u' + f.aim);
     if (a && t) {
@@ -777,7 +827,7 @@ async function watch(e: Entry) {
     if (!(await animate(my, events, foes))) return;
     if (r.dead) break;
     const c = e.choices[i];
-    const what = c === 'loot' ? `Takes the loot: ${lootFor(r).name}` : c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : `Skips the reward: +${skipBonus(r.room)} score`;
+    const what = c === 'loot' ? `Takes the loot: ${lootFor(r).name}` : c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward: +${skipBonus(r.room)} score`;
     choose(r, c);
     skip = false;
     interlude([[`Room ${r.room} cleared`, 'g'], [what, 'w']]);
@@ -818,8 +868,7 @@ function finish() {
 function htmlEnd() {
   const p = run.pts, f = lastFinal;
   const rows: [string, number][] = [
-    ['Rooms', p.rooms], ['Bosses', p.boss], ['Kills', p.kills], ['Damage', p.damage], ['Pace', p.pace],
-    ['Vitality', p.vitality], ['Skipped rewards', p.skips], ['Gold left', f.gold], ['XP left', f.xp], ['HP left', f.hp], ['MP left', f.mp],
+    ['Rooms cleared', p.rooms], ['Bosses', p.boss], ['Foes defeated', p.kills], ['Skipped rewards', p.skips], ['Gold left (tie-breaker)', f.gold],
   ];
   const board = boardEntries();
   const top = board[0];
@@ -889,15 +938,15 @@ setInfo((() => { try { return localStorage.getItem('dunge.tips') !== '0'; } catc
 
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
 function almanacHtml(page = almPage) {
-  const row = (name: string, body: string, pre = '') => `<div class="alm-row"><b>${pre}${h(name)}</b><span>${h(body)}</span></div>`;
-  const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i style="color:${s.color}">${s.icon}</i> `); }).join('')
+  const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${h(name)}</b><span>${paintText(body)}</span></div>`;
+  const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i>${s.icon}</i> `, s.color); }).join('')
     + row('Frozen', 'Skips its next turn. The next hit on it deals +50% and breaks the ice.', '<i style="color:#8ae0ff">✱</i> ')
     + row('Blind', 'Its next attack misses.', '<i style="color:#4ab0ff">◌</i> ')
-    + row('Guarded', 'After a Freeze or Steam, a foe can\'t be frozen or blinded again for 2 turns (bosses 3).', '<i>⛨</i> ')
+    + row('Guarded', 'After a Freeze, Steam or Confusion, a foe can\'t be frozen, blinded or confused again for 2 turns (bosses 3).', '<i>⛨</i> ')
     + row('Poisoned (you)', 'Some foes poison you. You take the stacks as damage at the start of each of your turns, then lose one.', '<i style="color:#8ae05a">☠</i> ');
   const reacts = REACTIONS.map(([n, w, d]) => row(`${n} (${w})`, d)).join('');
   const keys = [...ITEMS, ...SKILLS].filter(m => m.spec?.length).sort((a, b) => a.name.localeCompare(b.name));
-  const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc)).join('');
+  const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc, '', ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m))).join('');
   const terms: [string, string][] = [
     ['HP', 'Health. Never refills on its own between rooms: only Rest, healing and the Heal reward bring it back.'],
     ['MP', 'Mana for spells. Refills fully after each room.'],
@@ -914,7 +963,8 @@ function almanacHtml(page = almPage) {
     ['Reflect', 'A share of damage you take is dealt back to the attacker (up to 6% of its max HP per blow).'],
     ['Lifesteal', 'Heal for a share of the weapon damage you deal.'],
     ['Barrier', 'Absorbs damage before HP. Gone at the end of the battle.'],
-    ['Battle start', 'Happens once, before anyone acts.'],
+    ['Score', `How far you got: ${SCORE.kill.toLocaleString()} per foe defeated (bosses x4), ${SCORE.room.toLocaleString()} per room cleared, ${SCORE.boss.toLocaleString()} per boss room. Unspent gold adds ${SCORE.gold} each, as a tie-breaker. XP, damage dealt and HP left give nothing, and a foe left alive gives nothing.`],
+    ['Battle start', 'Happens once, before anyone acts. Stat boosts from it last your first 5 turns of each fight.'],
     ['Potion / Revive', 'A potion heals 50% when you drop below 30%. A revive brings you back at 50% when you fall. Both are used up for the run.'],
     ['Pets', 'Items that act on their own each turn. Pack Whistle and Beast Bond make every pet act twice.'],
     ['Level', 'Bought with xp at any time outside a fight. Raises every stat from the next room.'],
@@ -930,8 +980,8 @@ function almanacHtml(page = almPage) {
   const traits = new Set<string>([...foesNow.flatMap(f => f.abil), ...(mode === 'title' ? run.day.boss.abil : [])]);
   const has = (re: RegExp) => re.test(corpus);
   const sts = (Object.keys(STATUS_INFO) as Status[]).filter(k => has(new RegExp(`\\b${STATUS_INFO[k].name}\\b`)));
-  const nowConds = sts.map(k => { const x = STATUS_INFO[k]; return row(x.name, x.desc, `<i style="color:${x.color}">${x.icon}</i> `); }).join('');
-  const nowReacts = REACTIONS.filter(([, w]) => { const [x, y] = w.split(' + '); return sts.some(k => STATUS_INFO[k].name === x) && (y === 'Frozen' || /Hit on/.test(w) || sts.some(k => STATUS_INFO[k].name === y)); })
+  const nowConds = sts.map(k => { const x = STATUS_INFO[k]; return row(x.name, x.desc, `<i>${x.icon}</i> `, x.color); }).join('');
+  const nowReacts = REACTIONS.filter(r => r[3] ? sts.includes(r[3] as Status) && sts.includes(r[4] as Status) : sts.includes('chill'))
     .map(([n, w, d]) => row(`${n} (${w})`, d)).join('');
   const nowKeys = ctxMods.filter(m => m.spec?.length).map(m => row(m.name, m.desc)).join('');
   const TERM_RE: Record<string, RegExp> = { Crit: /[Cc]rit/, 'Crit damage': /crit damage/, Evade: /[Ee]vade/, Rest: /Rest/, 'Spell rotation': /Spell \(/, Splash: /splash/i, Execute: /[Ee]xecute/,
@@ -945,7 +995,7 @@ function almanacHtml(page = almPage) {
   const PAGES: [string, string, string, string][] = [
     ['now', 'Right now', `${where}: only what's on show or in your kit.`, now || '<p class="mute">Nothing special here yet. The other pages have everything.</p>'],
     ['cond', 'Conditions', 'Statuses you put on foes. Stacks add up; most have a cap.', conds],
-    ['react', 'Reactions', 'When a foe already has one status and gets another, they react. A reaction uses 1 stack of each input; the rest stays.', reacts],
+    ['react', 'Reactions', 'Everything one action applies lands at once, then reactions resolve in the order you got your gear (class first). A single stack of the first status sets off all of the second.', reacts],
     ['combo', 'Combos', '"✦ combos" marks a pick that works with something you carry. That means one of these:', [
       row('Reaction pair', 'One gear applies a status, another applies the status it reacts with (see Reactions).'),
       row('Feeds a keystone', 'One gear applies a status that a keystone makes stronger.'),
@@ -1045,7 +1095,9 @@ function showTip(el: HTMLElement) {
   const text = el.dataset.tip; if (!text) return;
   tipFor = el;
   const [head, ...rest] = text.split('\n');
-  tipBox.innerHTML = `<b>${h(head)}</b>${rest.map(l => `<p>${h(l)}</p>`).join('')}`;
+  const ec = /\((?:item|skill|spell), (\w+)\)$/.exec(head)?.[1];
+  const col = ec ? ELEM_COLOR[Object.keys(ELEM_NAME).find(k => ELEM_NAME[k] === ec) ?? ''] : undefined;
+  tipBox.innerHTML = `<b${col ? ` class="kw" style="--kc:${col}"` : ''}>${h(head)}</b>${rest.map(l => `<p>${paintText(l)}</p>`).join('')}`;
   tipBox.className = 'on';
   const r = el.getBoundingClientRect(), b = tipBox.getBoundingClientRect(), pad = 8;
   let x = r.left + r.width / 2 - b.width / 2, y = r.top - b.height - 8;

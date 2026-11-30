@@ -29,7 +29,7 @@ export const BOONS: Mod[] = [
   B('b_life', 'Blood Pact', '-15 max HP, +6 ATK, 10% lifesteal', 'fang', { maxHp: -15, atk: 6, lifesteal: 0.1 }), B('b_steal', 'Velvet Kiss', '15% lifesteal', 'fang', { lifesteal: 0.15 }),
   B('b_first', 'Scout Report', 'Always act first', 'spyglass', undefined, undefined, ['firstStrike']), B('b_power', 'Drill: Power Strike', 'Every 3rd attack x3', 'mace', undefined, undefined, ['powerStrike']),
   B('b_vol12', 'Arrow Bundle', 'Battle start: 12 dmg to all', 'crossbow', { opener: 12 }), B('b_vol25', 'Ballista Bolts', 'Battle start: 25 dmg to all', 'crossbow', { opener: 25 }),
-  B('b_hymn', 'Battle Hymn', 'Battle start: +3 ATK this battle', 'horn', undefined, [{ on: 'start', do: [{ k: 'buff', stat: 'atk', n: 3 }] }]),
+  B('b_hymn', 'Battle Hymn', 'Battle start: +5 ATK for 5 turns', 'horn', undefined, [{ on: 'start', do: [{ k: 'buff', stat: 'atk', n: 3 }] }]),
   B('b_mark2', 'Scout Marks', 'Battle start: Mark 2 to all', 'spyglass', undefined, [{ on: 'start', do: [st('mark', 2, 'all')] }]),
   B('b_poison3', 'Witch Brew', 'Battle start: Poison 3 to all', 'flask', undefined, [{ on: 'start', do: [st('poison', 3, 'all')] }]),
   B('b_chill3', 'Frost Hex', 'Battle start: Chill 3 to all', 'globe', undefined, [{ on: 'start', do: [st('chill', 3, 'all')] }]),

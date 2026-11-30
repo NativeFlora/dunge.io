@@ -1,14 +1,11 @@
 // Which mods feed each other: shared statuses, reactions, and keystones that use a status.
-import { Mod, SPELLS, Status } from './data';
+import { Mod, SPELLS, Status, REACTIONS } from './data';
 
-const PAIRS: [Status, Status, string][] = [
-  ['burn', 'oil', 'Explosion'], ['burn', 'wet', 'Steam'], ['burn', 'chill', 'Thaw'], ['chill', 'wet', 'Freeze'],
-  ['shock', 'wet', 'Conduct'], ['poison', 'burn', 'Toxic smoke'],
-];
+const PAIRS: [Status, Status, string][] = REACTIONS.filter(r => r[3] && r[4]).map(r => [r[3] as Status, r[4] as Status, r[0]]);
 const SPEC_USES: Record<string, Status[]> = {
   snowball: ['chill'], kiln: ['burn'], pyro: ['burn'], frostbite: ['chill', 'wet'], tidal: ['wet'], hydra: ['poison'], venomblood: ['poison'],
   leech: ['bleed'], chain: ['shock'], stormheart: ['shock', 'wet'], contagion: ['burn', 'poison', 'bleed', 'chill'], alchemy: ['oil', 'wet', 'chill'],
-  sage: ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'], prism: ['oil', 'wet'],
+  sage: ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark', 'confuse'], prism: ['oil', 'wet'],
 };
 
 export interface Profile { gives: Set<Status>; uses: Set<Status>; reacts: boolean; pet: boolean; spell: boolean }

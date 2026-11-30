@@ -569,14 +569,11 @@ button.primary { background: #feae34 !important; color: #3f2631 !important; box-
 .alm-card { box-shadow: 0 0 0 3px #bd6c4a, 6px 6px 0 #1d1418 !important; }
 .unit .nm span { background: rgba(38,43,68,.85); color: #e4edf9; padding: 1px 5px; box-shadow: 0 0 0 2px #1d1418; }
 
-/* mobile arena: grow the room instead of pushing sprites out of it, and shrink crowds */
+/* mobile arena: the room keeps its size; fitArena() shrinks the sprites until every unit fits */
 @media (max-width: 600px) {
-  .stage { height: auto !important; min-height: 250px; padding: 40px 3% 18px !important; grid-template-columns: 0.8fr 1.6fr; align-content: end; }
+  .stage { padding: 0 3% 6% !important; grid-template-columns: 0.8fr 1.6fr; }
   .side.f { gap: 4px 2% !important; }
   .side.f.n3, .side.f.n4, .side.f.n5, .side.f.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-  .side.f.n2 .spr { width: 60px !important; }
-  .side.f.n3 .spr, .side.f.n4 .spr, .side.f.n5 .spr, .side.f.n6 .spr { width: 46px !important; }
-  .side.h .spr { width: 64px !important; }
   .unit { min-width: 0; max-width: 100%; }
   .nm { font-size: 12px !important; max-width: 100%; }
   .nm span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -610,6 +607,18 @@ body.tipsin .foes li .tipin, body.tipsin .abil li .tipin { text-align: left; fon
 .alm-head nav a { font: 400 17px var(--body) !important; padding: 4px 10px !important; }
 .alm-head nav a.on { background: #feae34 !important; color: #3f2631 !important; }
 @media (max-width: 600px) { .alm-row { grid-template-columns: 1fr !important; gap: 2px !important; } .alm-head { padding: 10px !important; } }
+
+/* round 2: colour-coded text and tiles */
+.kw { color: color-mix(in srgb, var(--kc) 72%, #1a1020); font-weight: 700; }
+.tipin .kw, .tile .kw, .choice .kw, .offer .kw, .clscard .kw, .d-desc .kw { color: var(--kc); }
+.tile[style*="--ec"] { box-shadow: 0 -3px 0 var(--ec) inset, 0 4px 0 var(--shadow); }
+.stat .tot { font-style: normal; font-size: .82em; opacity: .9; } .stat .tot.hi { color: #43e1b3; } .stat .tot.lo { color: #ff706d; }
+.stats.withtot .stat b { white-space: nowrap; }
+.alm .kw, .legend .kw { color: var(--kc); }
+.alm-row { background: #2b2142 !important; border: 2px solid #1d1418 !important; border-left: 5px solid var(--ac, #feae34) !important; border-radius: 4px; padding: 8px 12px !important; margin: 8px 0; box-shadow: 0 3px 0 #1d1418; }
+.alm-row:nth-of-type(even) { background: #241b37 !important; }
+.alm-row b { color: var(--ac, #fee761) !important; }
+.tile[style*="--ec"] .tname { color: color-mix(in srgb, var(--ec) 60%, #fff); }
 </style>
 </head>
 <body>

@@ -15,7 +15,7 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [6.89, 5.6, 3.22, 3.81, 5.45, 9.63]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [6.89, 5.37, 3.12, 3.6, 5.45, 9.62]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -84,6 +84,8 @@ export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag
 export interface Foe {
   ch: string; name: string; hp: number; maxHp: number; atk: number; def: number; mag: number; res: number; spd: number;
   abil: Ability[]; boss: boolean; art: string[]; kind: string;
+  /** Elite: tougher, and its hits leave this condition on you. */
+  elite?: [HeroCond, number];
 }
 
 const BOSS_THREAT = 1250;
@@ -120,6 +122,15 @@ export function roomFoes(d: Day, n: number): Foe[] {
       for (let i = 0; i < count; i++) foes.push(mk(roster[rint(r, 0, roster.length - 1)], false, mult * 0.72 * th.str));
     } else for (let i = 0; i < base; i++) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.72));
   }
+  // elites: from room 2, some foes are tougher and their hits leave a condition on you
+  const eliteP = n < 2 ? 0 : n <= DAILY_ROOMS ? 0.2 : 0.3;
+  foes.forEach(f => {
+    if (f.boss || r() >= eliteP) return;
+    const caster = f.mag > f.atk, pick = r() < 0.5;
+    f.elite = caster ? (pick ? ['burn', 2] : ['poison', 2]) : (pick ? ['bleed', 2] : ['mark', 1]);
+    f.hp = f.maxHp = Math.round(f.maxHp * 1.25); f.atk = Math.round(f.atk * 1.1); f.mag = Math.round(f.mag * 1.1);
+    f.name = `elite ${f.name}`;
+  });
   // from room 20, some foes hunt you: their hits leave you Tracked
   if (n >= HARD_FROM) foes.forEach(f => { if (r() < 0.35) f.abil = [...f.abil, 'track']; });
   return foes;
@@ -235,6 +246,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   };
   const foeHex = (f: Foe) => {
     if (f.boss) (BOSS_HEX[f.kind] ?? []).forEach(([k, n]) => hex(k, n, f));
+    if (f.elite) hex(f.elite[0], f.elite[1], f);
     if (has(f, 'track') && !H.tracked) hex('tracked', 1, f);
   };
   // Barrier: each source tops its own share up to its value (never stacks with itself, never lowers it).

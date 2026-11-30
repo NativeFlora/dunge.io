@@ -12,9 +12,9 @@ import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
 import { kArena, kWall } from './kenney';
-import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState } from './audio';
-/** Sound, but quiet while a battle is being skipped (bar the final beat). */
-const sfx = (k: Sfx) => { if (!(mode === 'battle' && skip) || k === 'clear' || k === 'death') rawSfx(k); };
+import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid } from './audio';
+/** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
+const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
 { const r = document.documentElement.style; r.setProperty('--k-arena', `url(${kArena()})`); r.setProperty('--k-wall', `url(${kWall()})`); }
 const screen = document.getElementById('screen') as HTMLDivElement;
@@ -592,7 +592,7 @@ function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, m
   <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
-  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.'))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
+  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: tougher, and its hits leave you ${eliteWord(f.elite)}. ${HERO_COND_TIP[f.elite[0]]}` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
 }
 function pick(c: Choice) {
   choose(run, c); sfx(c === 'purse' ? 'gold' : c === 'heal' ? 'heal' : 'buy');
@@ -600,6 +600,8 @@ function pick(c: Choice) {
   mode = run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc'; say = '';
   render();
 }
+
+const eliteWord = ([k, n]: [string, number]) => `${k === 'mark' ? 'Marked' : STATUS_INFO[k as Status].name} ${n}`;
 
 // ---------- battle ----------
 interface Pop { i: number; text: string; c: string; col?: string; big?: boolean }
@@ -624,7 +626,7 @@ function setupArena(foes: Foe[], ev: Ev) {
   <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
     <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div></div>
-    <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}" id="u${i}">
+    <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
       <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr" src="${monsterSprite(fo.kind)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
   </div>
@@ -729,7 +731,8 @@ function badgeHtml(fs: string) {
   }).join('');
 }
 const sleep = async (ms: number) => {
-  await new Promise(r => setTimeout(r, skip ? 0 : ms / speed));
+  setGrid(speed);
+  await new Promise(r => setTimeout(r, skip ? 0 : gridDelay(ms / speed)));
   while (paused && !skip) await new Promise(r => setTimeout(r, 80));
 };
 function setPaused(p: boolean) {
@@ -1082,7 +1085,12 @@ function toggleAlmanac(open?: boolean) {
   paint();
   mb.addEventListener('click', () => { unlock(); setMuted(!audioState().muted); paint(); });
   vs.addEventListener('input', () => { unlock(); setVolume(+vs.value / 100); paint(); });
-  const first = () => { unlock(); };
+  const first = (e: Event) => {
+    unlock();
+    // a soft, bassy tock for UI presses (buying, levelling and rewards have their own sounds)
+    const t = (e.target as HTMLElement).closest?.('button, [data-act], [data-alm], [data-nav], [data-bact], input[type=checkbox], a') as HTMLElement | null;
+    if (e.type === 'pointerdown' && t && !/^(buy|npc|lvl|choose):?/.test(t.dataset.act ?? '')) rawSfx('tock');
+  };
   document.addEventListener('pointerdown', first, { capture: true });
   document.addEventListener('keydown', first, { capture: true });
 }

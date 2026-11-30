@@ -60,13 +60,14 @@ function noise(out: AudioNode, t: number, dur: number, peak: number, type: Biqua
 
 // ---------- sound effects ----------
 export type Sfx = 'hit' | 'crit' | 'hurt' | 'spell' | 'react' | 'kill' | 'miss' | 'block' | 'heal' | 'shield' | 'gold' | 'status' | 'dot'
-  | 'death' | 'clear' | 'room' | 'boss' | 'buy' | 'sell' | 'click' | 'level' | 'revive';
+  | 'death' | 'clear' | 'room' | 'boss' | 'buy' | 'sell' | 'click' | 'tock' | 'level' | 'revive';
 const lastAt: Partial<Record<Sfx, number>> = {};
-const GAP: Partial<Record<Sfx, number>> = { hit: 0.05, hurt: 0.05, dot: 0.08, status: 0.08, miss: 0.08, gold: 0.08, spell: 0.08 };
+const GAP: Partial<Record<Sfx, number>> = { tock: 0.02, hit: 0.05, hurt: 0.05, dot: 0.08, status: 0.08, miss: 0.08, gold: 0.08, spell: 0.08 };
 
-export function sfx(k: Sfx) {
+/** Play an effect. With onBeat, it lands on the next tick of the music's grid (see gridDelay). */
+export function sfx(k: Sfx, onBeat = false) {
   if (!ctx || muted || ctx.state !== 'running') return;
-  const t = ctx.currentTime + 0.005, o = sfxBus;
+  const now = ctx.currentTime + 0.005, t = onBeat ? nextTick(now) : now, o = sfxBus;
   if (t - (lastAt[k] ?? -1) < (GAP[k] ?? 0.03)) return;
   lastAt[k] = t;
   switch (k) {
@@ -90,6 +91,7 @@ export function sfx(k: Sfx) {
     case 'buy': tone(o, t, 147, 147, 0.1, 0.3, 'triangle'); tone(o, t + 0.06, 220, 220, 0.14, 0.22, 'triangle'); break;
     case 'sell': tone(o, t, 220, 220, 0.1, 0.25, 'triangle'); tone(o, t + 0.06, 147, 147, 0.14, 0.2, 'triangle'); break;
     case 'click': tone(o, t, 180, 120, 0.05, 0.15, 'triangle'); break;
+    case 'tock': tone(o, t, 210, 95, 0.07, 0.42); tone(o, t, 105, 60, 0.09, 0.3, 'triangle'); noise(o, t, 0.025, 0.1, 'bandpass', 900, 600, 3, 0.001); break;
     case 'level': [0, 0.1, 0.2, 0.3].forEach((d, i) => tone(o, t + d, [110, 139, 165, 220][i], [110, 139, 165, 220][i], 0.35, 0.22, 'triangle', 0.01)); break;
     case 'revive': tone(o, t, 82, 165, 0.9, 0.4, 'triangle', 0.1); tone(o, t + 0.3, 247, 247, 0.6, 0.15, 'sine', 0.05); break;
   }
@@ -97,15 +99,29 @@ export function sfx(k: Sfx) {
 
 // ---------- music ----------
 // A minor, slow: Am - F - C - G / Am - Dm - E - Am. Notes as semitones from A2 (110 Hz).
-const BPM = 72, BEAT = 60 / BPM, BAR = BEAT * 4;
+const BPM = 96, BEAT = 60 / BPM, BAR = BEAT * 4;
 const PROG: number[][] = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5], [0, 3, 7], [5, 8, 12], [7, 11, 14], [0, 3, 7]];
 const ARP = [0, 2, 1, 2, 0, 1, 2, 1]; // eighth-note order within the chord, sparse
 const hz = (semi: number) => 110 * Math.pow(2, semi / 12);
-let nextBar = 0, bar = 0;
+let nextBar = 0, bar = 0, origin = 0;
+/** The beat grid: sixteenth notes, split further at higher game speeds. */
+let step = BEAT / 4;
+export function setGrid(speed: number) { step = BEAT / 4 / Math.max(1, speed); }
+function nextTick(t: number) { return origin + Math.ceil((t - origin) / step - 1e-6) * step; }
+const LEAD = 0.02;
+/**
+ * How long to wait (ms) so the game's next step lands on the music's grid: at least ~85% of the asked delay,
+ * then up to the next tick, minus a small lead so on-beat effects can be scheduled exactly on it.
+ */
+export function gridDelay(ms: number): number {
+  if (!ctx || ctx.state !== 'running' || !started) return ms;
+  const now = ctx.currentTime, tick = nextTick(now + (ms / 1000) * 0.85 + LEAD);
+  return Math.max(0, (tick - now - LEAD) * 1000);
+}
 
 function startMusic() {
   if (!ctx) return;
-  nextBar = ctx.currentTime + 0.1;
+  nextBar = origin = ctx.currentTime + 0.1;
   setInterval(schedule, 250);
   schedule();
 }

@@ -1,4 +1,4 @@
-import { NEW_ITEMS, NEW_SKILLS, NEW_SPELLS } from './content';
+import { NEW_ITEMS, NEW_SKILLS, NEW_SPELLS, MORE_ITEMS, MORE_SKILLS, MORE_SPELLS } from './content';
 export interface Stats {
   maxHp: number; maxMp: number;
   atk: number; def: number;   // physical
@@ -40,26 +40,35 @@ export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 
 
 // ---------- interactions ----------
 /** Statuses on foes. They react with each other (see REACTIONS) and with keystone specs. */
-export type Status = 'burn' | 'chill' | 'shock' | 'poison' | 'bleed' | 'wet' | 'oil' | 'mark';
+export type Status = 'burn' | 'chill' | 'shock' | 'poison' | 'bleed' | 'wet' | 'oil' | 'mark' | 'confuse' | 'tracked';
 export const STATUS_INFO: Record<Status, { name: string; icon: string; color: string; desc: string }> = {
   burn: { name: 'Burn', icon: '🔥', color: '#ff8a3c', desc: 'Takes 2.2x its stacks as damage each turn, then the stacks halve.' },
   chill: { name: 'Chill', icon: '❄', color: '#8ae0ff', desc: '-10% speed per stack. 5 stacks: Frozen (skips a turn, takes +50% from hits).' },
-  shock: { name: 'Shock', icon: '⚡', color: '#ffe14a', desc: 'Next hit it takes deals +15% per stack.' },
+  shock: { name: 'Shock', icon: '⚡', color: '#ffe14a', desc: 'The next hit it takes deals +15% per stack.' },
   poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Takes 2.2x its stacks as damage each turn. Never fades.' },
   bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'Takes 2.2x its stacks as damage whenever it attacks, then loses one stack.' },
-  wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Primes Chill (instant freeze), Shock (arcs to every wet foe) and puts out Burn (steam blinds).' },
-  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Burn on an oiled foe explodes for 5x (oil + burn), splashing half to the others.' },
+  wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Soaked. Reacts with Burn, Chill, Shock and Oil.' },
+  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slicked. Reacts with Burn and Wet.' },
   mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: 'Takes +10% damage from everything per stack (max 10).' },
+  confuse: { name: 'Confusion', icon: '💫', color: '#d176d0', desc: 'Each stack: its next attack hits another foe (or itself) for half damage instead of you. Then it is Guarded against Confusion for 2 turns.' },
+  tracked: { name: 'Tracked', icon: '🎯', color: '#ff706d', desc: "Can't evade your blows, takes +20% from hits, and its Bleed never fades." },
 };
+/** Reactions: one stack of the trigger sets off ALL of the fuel. [name, inputs, text, trigger, fuel] */
 export const REACTIONS = [
-  ['Explosion', 'Burn + Oil', 'Big blast on the target, half to every other foe.'],
-  ['Steam', 'Burn + Wet', 'Puts the fire out and blinds: its next attack misses. Then it can\'t be blinded or frozen for 2 turns (bosses 3).'],
-  ['Thaw', 'Burn + Chill', 'Melts the chill for a burst of 3x chill + burn damage.'],
-  ['Freeze', 'Chill + Wet', 'Frozen at once: skips its next turn. Then it can\'t be frozen or blinded for 2 turns (bosses 3).'],
-  ['Conduct', 'Shock + Wet', 'Arcs 4x shock damage to every wet foe.'],
-  ['Toxic smoke', 'Poison + Burn', 'Half its poison spreads to every other foe.'],
-  ['Shatter', 'Hit on Frozen', 'Hits deal +50% and break the ice.'],
+  ['Explosion', 'Burn + Oil', '1 Burn ignites all the Oil: 5x the Oil as damage to the target, half to every other foe.', 'burn', 'oil'],
+  ['Slick', 'Oil + Wet', 'Oil and water repel: 1 stack of whichever was there first washes away all of the other.', 'oil', 'wet'],
+  ['Conduct', 'Wet + Shock', '1 Wet arcs all the Shock: 4x the Shock as damage to the target and every wet foe.', 'wet', 'shock'],
+  ['Steam', 'Wet + Burn', '1 Wet boils off all the Burn: 2x the Burn as damage, and its next attack misses.', 'wet', 'burn'],
+  ['Thaw', 'Burn + Chill', '1 Burn melts all the Chill: 3x the Chill as damage.', 'burn', 'chill'],
+  ['Freeze', 'Chill + Wet', '1 Chill freezes all the Wet: it skips its next turn.', 'chill', 'wet'],
+  ['Toxic smoke', 'Burn + Poison', '1 Burn turns the Poison to smoke: every other foe gets half its Poison. Its own Poison stays.', 'burn', 'poison'],
+  ['Seizure', 'Poison + Shock', '1 Poison seizes up all the Shock: Confusion 1.', 'poison', 'shock'],
+  ['Hunt', 'Mark + Bleed', '1 Mark follows the blood trail: the foe becomes Tracked.', 'mark', 'bleed'],
+  ['Hemorrhage', 'Poison + Bleed', '1 Poison thins the blood: all the Bleed spills at once as 2x damage.', 'poison', 'bleed'],
+  ['Superconduct', 'Shock + Chill', '1 Shock shatters all the Chill: 2x the Chill as damage to every foe.', 'shock', 'chill'],
+  ['Shatter', 'Hit on Frozen', 'Hits deal +50% and break the ice.', '', ''],
 ] as const;
+
 
 export type Src = 'flat' | 'atk' | 'mag' | 'def' | 'res' | 'maxHp' | 'spd' | 'amt' | 'gold' | 'xp' | 'barrier' | 'missing' | 'mp';
 export type Who = 'target' | 'all' | 'others' | 'lowest' | 'highest';
@@ -99,14 +108,14 @@ export interface HeroClass {
   fx?: Fx[]; spec?: Spec[]; flags?: Flag[]; gold?: number; xp?: number; skin?: string;
 }
 export const CLASSES: HeroClass[] = [
-  { id: 'knight', name: 'Knight', ability: 'Bulwark', desc: 'Take 40% less damage. When hurt: +1 DEF and +1 RES this battle.', color: '#8a9aa8', stats: { maxHp: -13, def: 3 } },
-  { id: 'rogue', name: 'Rogue', ability: 'Backstab', desc: 'Your first hit in each room, and the first hit after a foe falls, deal 4x damage.', color: '#5a7a4a', stats: { spd: 3, crit: 1, maxHp: -16 } },
-  { id: 'mage', name: 'Mage', ability: 'Arcane Flow', desc: 'Knows Magic Missile. Spells cost 15% less MP, and you cast up to 2 spells each turn.', color: '#6a6a9a', stats: { maxHp: -21 } },
-  { id: 'cleric', name: 'Cleric', ability: 'Devotion', desc: 'Each turn: heal 3% max HP. When a foe falls: heal 15% max HP.', color: '#d0b47a', stats: { res: 4, maxHp: 12, rest: 8, def: 3, atk: 2 } },
-  { id: 'ranger', name: 'Ranger', ability: 'Volley', desc: 'Opens every battle, then every 3rd turn, with an ATK shot at every foe.', color: '#4a7a5a', stats: { atk: 2, spd: 2, maxHp: 19 } },
-  { id: 'berserker', name: 'Berserker', ability: 'Frenzy', desc: 'Every hit adds +1 ATK this battle. Below 50% HP, every attack strikes twice.', color: '#a8503a', stats: { atk: 1, maxHp: 29 } },
-  { id: 'monk', name: 'Monk', ability: 'Flow', desc: 'Every attack strikes twice.', color: '#c0803a', stats: { spd: 4, evade: 1, atk: -3, maxHp: -7 } },
-  { id: 'warlock', name: 'Warlock', ability: 'Siphon', desc: 'Heal 30% of all damage you deal. Every status you apply gets +1 stack.', color: '#7a4a6a', stats: { mag: 3, maxMp: 5, maxHp: -19 } },
+  { id: 'knight', name: 'Knight', ability: 'Bulwark', desc: 'Take 40% less damage. When hurt: +1 DEF and +1 RES this battle.', color: '#8a9aa8', stats: { maxHp: -11, def: 3 } },
+  { id: 'rogue', name: 'Rogue', ability: 'Backstab', desc: 'Your first hit in each room, and the first hit after a foe falls, deal 4x damage.', color: '#5a7a4a', stats: { spd: 3, crit: 1, maxHp: -26 } },
+  { id: 'mage', name: 'Mage', ability: 'Arcane Flow', desc: 'Knows Magic Missile. Spells cost 15% less MP, and you cast up to 2 spells each turn.', color: '#6a6a9a', stats: { maxHp: -12 } },
+  { id: 'cleric', name: 'Cleric', ability: 'Devotion', desc: 'Each turn: heal 3% max HP. When a foe falls: heal 15% max HP.', color: '#d0b47a', stats: { res: 4, maxHp: 21, rest: 8, def: 3, atk: 2 } },
+  { id: 'ranger', name: 'Ranger', ability: 'Volley', desc: 'Opens every battle, then every 3rd turn, with an ATK shot at every foe.', color: '#4a7a5a', stats: { atk: 2, spd: 2, maxHp: 15 } },
+  { id: 'berserker', name: 'Berserker', ability: 'Frenzy', desc: 'Every hit adds +1 ATK this battle. Below 50% HP, every attack strikes twice.', color: '#a8503a', stats: { atk: 1, maxHp: 38 } },
+  { id: 'monk', name: 'Monk', ability: 'Flow', desc: 'Every attack strikes twice.', color: '#c0803a', stats: { spd: 4, evade: 1, atk: -3, maxHp: -9 } },
+  { id: 'warlock', name: 'Warlock', ability: 'Siphon', desc: 'Heal 30% of all damage you deal. Every status you apply gets +1 stack.', color: '#7a4a6a', stats: { mag: 3, maxMp: 5, maxHp: -22 } },
 ];
 const ca = {
   st: (s: Status, n: number, to: Who = 'target'): Act => ({ k: 'st', s, n, to }),
@@ -121,50 +130,50 @@ const nth = (t: Trig, n: number, ...d: Act[]): Fx => ({ on: t, n, do: d });
 const cl = (id: string, name: string, ability: string, desc: string, color: string, stats: Partial<Stats>, x: Partial<HeroClass> = {}): HeroClass =>
   ({ id, name, ability, desc, color, stats, ...x });
 CLASSES.push(
-  cl('druid', 'Druid', 'Wild Pack', 'A wolf bites the weakest foe each turn (0.6x ATK). Battle start: Poison 2 to all.', '#6a9a4a', { maxHp: 42, mag: 2, atk: 2 },
+  cl('druid', 'Druid', 'Wild Pack', 'A wolf bites the weakest foe each turn (0.6x ATK). Battle start: Poison 2 to all.', '#6a9a4a', { maxHp: 5, mag: 2, atk: 2 },
     { fx: [{ on: 'turn', do: [ca.dmg('atk', 0.6, 'lowest')], say: 'Your wolf bites' }, on('start', ca.st('poison', 2, 'all'))] }),
-  cl('paladin', 'Paladin', 'Smite', 'Every 3rd hit adds 1x MAG holy damage and heals you 6.', '#e0c070', { def: 2, maxHp: 54 },
+  cl('paladin', 'Paladin', 'Smite', 'Every 3rd hit adds 1x MAG holy damage and heals you 6.', '#e0c070', { def: 2, maxHp: 74 },
     { fx: [nth('hit', 3, ca.dmg('mag', 1, 'target', true), ca.heal('flat', 6))] }),
-  cl('necro', 'Necromancer', 'Raise Dead', 'Knows Magic Missile. When a foe falls, its corpse bursts: 1x MAG magic damage to every foe.', '#7a8a6a', { mag: 3, maxHp: 21 },
+  cl('necro', 'Necromancer', 'Raise Dead', 'Knows Magic Missile. When a foe falls, its corpse bursts: 1x MAG magic damage to every foe.', '#7a8a6a', { mag: 3, maxHp: 20 },
     { flags: ['sp:missile'], fx: [on('kill', ca.dmg('mag', 1, 'all', true))] }),
-  cl('bard', 'Bard', 'Battle Hymn', 'Battle start: +5 ATK and +5 MAG. Each turn: +1 SPD this battle.', '#c87a4a', { spd: 1, maxMp: 5, maxHp: 8, def: 2 },
+  cl('bard', 'Bard', 'Battle Hymn', 'Battle start: +8 ATK and +8 MAG for 5 turns. Each turn: +1 SPD this battle.', '#c87a4a', { spd: 1, maxMp: 5, maxHp: 4, def: 2 },
     { fx: [on('start', ca.buff('atk', 5), ca.buff('mag', 5)), on('turn', ca.buff('spd', 1))] }),
   cl('alchemist', 'Alchemist', 'Volatile Mix', 'Battle start: Oil 2 then Burn 2 on the strongest foe. Boom.', '#9a7a3a', { mag: 8, res: 3, maxHp: 53, def: 2 },
     { fx: [on('start', ca.st('oil', 2, 'highest'), ca.st('burn', 2, 'highest'))] }),
-  cl('shaman', 'Shaman', 'Storm Totem', 'Each turn: Wet 1 and Shock 1 on every foe.', '#4a8a9a', { res: 2, maxMp: 5, maxHp: 34, mag: 2 },
+  cl('shaman', 'Shaman', 'Storm Totem', 'Each turn: Wet 1 and Shock 1 on every foe.', '#4a8a9a', { res: 2, maxMp: 5, maxHp: 33, mag: 2 },
     { fx: [on('turn', ca.st('wet', 1, 'all'), ca.st('shock', 1, 'all'))] }),
-  cl('samurai', 'Samurai', 'Iaijutsu', 'Always strike first. Crit +2.', '#b04a3a', { atk: 4, crit: 2, maxHp: 3, def: 3 }, { flags: ['firstStrike'] }),
-  cl('gladiator', 'Gladiator', 'Crowd Pleaser', 'When a foe falls: +3 ATK this battle, +4 gold.', '#c8902a', { atk: 5, maxHp: 35, def: 2 },
+  cl('samurai', 'Samurai', 'Iaijutsu', 'Always strike first. Crit +2.', '#b04a3a', { atk: 4, crit: 2, maxHp: 5, def: 3 }, { flags: ['firstStrike'] }),
+  cl('gladiator', 'Gladiator', 'Crowd Pleaser', 'When a foe falls: +3 ATK this battle, +4 gold.', '#c8902a', { atk: 5, maxHp: 25, def: 2 },
     { fx: [on('kill', ca.buff('atk', 3), ca.gold(4))] }),
-  cl('witch', 'Witch', 'Hex Brew', 'Knows Toxin. Your spells Poison 2 and Mark 1 their target.', '#6a4a7a', { mag: 8, maxMp: 15, maxHp: -16, res: 2 },
+  cl('witch', 'Witch', 'Hex Brew', 'Knows Toxin. Your spells Poison 2 and Mark 1 their target.', '#6a4a7a', { mag: 8, maxMp: 15, maxHp: -23, res: 2 },
     { flags: ['sp:toxin'], fx: [on('cast', ca.st('poison', 2), ca.st('mark', 1))] }),
-  cl('templar', 'Templar', 'Aegis', 'Battle start: barrier 3x DEF. Each block heals you 4.', '#a8a8a0', { def: 5, maxHp: 9 },
+  cl('templar', 'Templar', 'Aegis', 'Battle start: barrier 3x DEF. Each block heals you 4.', '#a8a8a0', { def: 5, maxHp: 10 },
     { fx: [on('start', ca.bar('def', 3)), on('block', ca.heal('flat', 4))] }),
-  cl('pyro', 'Pyromancer', 'Kindle', 'Knows Ember. Every hit and every spell Burns 2.', '#e0602a', { mag: 2, maxHp: 10 },
+  cl('pyro', 'Pyromancer', 'Kindle', 'Knows Ember. Every hit and every spell Burns 2.', '#e0602a', { mag: 2, maxHp: 14 },
     { flags: ['sp:ember'], fx: [on('hit', ca.st('burn', 2)), on('cast', ca.st('burn', 2))] }),
-  cl('cryo', 'Cryomancer', 'Hoarfrost', 'Knows Frostbolt. Battle start: Chill 2 on all. Every 2nd turn: Chill 1 on all.', '#7ab0c8', { res: 2, mag: 3, maxHp: 31 },
+  cl('cryo', 'Cryomancer', 'Hoarfrost', 'Knows Frostbolt. Battle start: Chill 2 on all. Every 2nd turn: Chill 1 on all.', '#7ab0c8', { res: 2, mag: 3, maxHp: 35 },
     { flags: ['sp:frostbolt'], fx: [on('start', ca.st('chill', 2, 'all')), nth('turn', 2, ca.st('chill', 1, 'all'))] }),
-  cl('pirate', 'Pirate', 'Plunder', 'Battle start: Bleed 3 on all. Every hit: +1 gold.', '#8a5a3a', { atk: 8, maxHp: 20, def: 2 },
+  cl('pirate', 'Pirate', 'Plunder', 'Battle start: Bleed 3 on all. Every hit: +1 gold.', '#8a5a3a', { atk: 8, maxHp: 24, def: 2 },
     { fx: [on('start', ca.st('bleed', 3, 'all')), on('hit', ca.gold(1))] }),
-  cl('valkyrie', 'Valkyrie', 'Chooser of the Slain', 'Once per battle, survive a killing blow at 1 HP. +30% ATK below 50% HP.', '#d0d8e0', { maxHp: 24, atk: 2, rage: 0.3 },
+  cl('valkyrie', 'Valkyrie', 'Chooser of the Slain', 'Once per battle, survive a killing blow at 1 HP. +30% ATK below 50% HP.', '#d0d8e0', { maxHp: 28, atk: 2, rage: 0.3 },
     { flags: ['lastStand'] }),
-  cl('fallen', 'Fallen Angel', 'Broken Halo', 'Battle start: barrier 2x MAG and Burn 3 on all.', '#5a5a6a', { mag: 7, maxHp: 14, res: 2 },
+  cl('fallen', 'Fallen Angel', 'Broken Halo', 'Battle start: barrier 2x MAG and Burn 3 on all.', '#5a5a6a', { mag: 7, maxHp: 10, res: 2 },
     { fx: [on('start', ca.bar('mag', 2), ca.st('burn', 3, 'all'))] }),
-  cl('goblin', 'Goblin Deserter', 'Cut and Run', 'Evade +3. Each evade stabs the attacker (0.8x ATK) and pockets 2 gold.', '#7a9a3a', { evade: 3, spd: 2, maxHp: 21 },
+  cl('goblin', 'Goblin Deserter', 'Cut and Run', 'Evade +3. Each evade stabs the attacker (0.8x ATK) and pockets 2 gold.', '#7a9a3a', { evade: 3, spd: 2, maxHp: 33 },
     { fx: [on('evade', ca.dmg('atk', 0.8), ca.gold(2))], skin: '#8ab04a' }),
-  cl('plague', 'Plague Doctor', 'Miasma', 'Each turn: Poison 2 on all. A fallen foe spreads its statuses.', '#4a4a3a', { res: 3, maxHp: 10, def: 2 },
+  cl('plague', 'Plague Doctor', 'Miasma', 'Each turn: Poison 2 on all. A fallen foe spreads its statuses.', '#4a4a3a', { res: 3, maxHp: -26, def: 2 },
     { fx: [on('turn', ca.st('poison', 2, 'all'))], spec: ['contagion'] }),
-  cl('clock', 'Clockwork Knight', 'Wind-up', 'Each turn: +2 ATK and +1 DEF this battle. -1 SPD.', '#a07a4a', { def: 3, spd: -1, maxHp: 7 },
+  cl('clock', 'Clockwork Knight', 'Wind-up', 'Each turn: +2 ATK and +1 DEF this battle. -1 SPD.', '#a07a4a', { def: 3, spd: -1, maxHp: 20 },
     { fx: [on('turn', ca.buff('atk', 2), ca.buff('def', 1))] }),
-  cl('vampire', 'Vampire', 'Blood Thirst', '25% lifesteal. Every hit Bleeds 1.', '#8a2a3a', { lifesteal: 0.25, maxHp: 34 },
+  cl('vampire', 'Vampire', 'Blood Thirst', '25% lifesteal. Every hit Bleeds 1.', '#8a2a3a', { lifesteal: 0.25, maxHp: 48 },
     { fx: [on('hit', ca.st('bleed', 1))], skin: '#e8dcd8' }),
-  cl('ghost', 'Ghost', 'Incorporeal', 'Evade +4, RES +4.', '#b8c8c8', { evade: 4, res: 4, maxHp: 35 }, { skin: '#d8e8e8' }),
-  cl('lich', 'Lich', 'Phylactery', 'Knows Drain Life. Revive once per run at 25% HP. -30 max HP, -6 MAG.', '#6a8a7a', { maxHp: -30, mag: -6, revives: 1 }, { skin: '#d8d0b8', flags: ['sp:drain'] }),
-  cl('merchant', 'Merchant', 'Deep Pockets', 'Start with +80 gold. When a foe falls: +2 gold.', '#b08a3a', { rest: 4, maxHp: -3, def: 2 }, { gold: 80, fx: [on('kill', ca.gold(2))] }),
-  cl('scholar', 'Scholar', 'Studious', 'Start with +15 xp and +2 MAG.', '#7a6a9a', { mag: 2, maxHp: 6 }, { xp: 15 }),
-  cl('dragonborn', 'Dragonborn', 'Fire Breath', 'Every 3rd turn: breathe fire for 1x ATK + Burn 3 on all.', '#a84a2a', { maxHp: 16, atk: 6, def: 3 },
+  cl('ghost', 'Ghost', 'Incorporeal', 'Evade +4, RES +4.', '#b8c8c8', { evade: 4, res: 4, maxHp: 53 }, { skin: '#d8e8e8' }),
+  cl('lich', 'Lich', 'Phylactery', 'Knows Drain Life. Revive once per run at 25% HP. -30 max HP, -6 MAG.', '#6a8a7a', { maxHp: -25, mag: -6, revives: 1 }, { skin: '#d8d0b8', flags: ['sp:drain'] }),
+  cl('merchant', 'Merchant', 'Deep Pockets', 'Start with +80 gold. When a foe falls: +2 gold.', '#b08a3a', { rest: 4, maxHp: -12, def: 2 }, { gold: 80, fx: [on('kill', ca.gold(2))] }),
+  cl('scholar', 'Scholar', 'Studious', 'Start with +15 xp and +2 MAG.', '#7a6a9a', { mag: 2, maxHp: 3 }, { xp: 15 }),
+  cl('dragonborn', 'Dragonborn', 'Fire Breath', 'Every 3rd turn: breathe fire for 1x ATK + Burn 3 on all.', '#a84a2a', { maxHp: 18, atk: 6, def: 3 },
     { fx: [nth('turn', 3, ca.dmg('atk', 1, 'all'), ca.st('burn', 3, 'all'))], skin: '#c8784a' }),
-  cl('jester', 'Jester', 'Mayhem', 'Every hit: Wet 1, Oil 1 and Shock 1 on the target. Chaos follows.', '#c84a7a', { spd: 3, atk: 4, maxHp: 3 },
+  cl('jester', 'Jester', 'Mayhem', 'Every hit: Wet 1, Oil 1 and Shock 1 on the target. Chaos follows.', '#c84a7a', { spd: 3, atk: 4, maxHp: -16 },
     { fx: [on('hit', ca.st('wet', 1), ca.st('oil', 1), ca.st('shock', 1))] }),
 );
 
@@ -186,18 +195,15 @@ export const SHOP_SIZE = { items: 10, skills: 10 };
 
 // After each cleared room the player picks one of these
 export const purse = (n: number) => ({ gold: 10 + 5 * n, xp: 3 + n });
-export const skipBonus = (n: number) => 1000 + 500 * n;
+export const skipBonus = (n: number) => purse(n).gold * 3;
 
-// Score. Weights are deliberately "odd" so different runs almost never tie.
+// Score: how far you got. Each kill and each cleared room counts; unspent gold only breaks ties.
+// 1 gold = 3 points, so leftover gold beats a single kill only past ~330 gold. XP, damage and HP give nothing.
 export const SCORE = {
-  room: 1000,         // x room number per clear
+  room: 2000,         // per room cleared
   boss: 10000,        // per boss room cleared
-  kill: 250,
-  damage: 7,          // per point of damage dealt (overkill counts)
-  pace: 31,           // per hero action under pacePar in a cleared room
-  pacePar: 50,
-  vitality: 13,       // per HP left when each room is cleared
-  gold: 41, xp: 113, hp: 29, mp: 17, // leftovers at the end of the run
+  kill: 1000,         // per foe defeated (bosses x4)
+  gold: 3,            // per unspent gold at the end
 };
 
 const m = (id: string, name: string, glyph: string, cost: number, desc: string, stats?: Partial<Stats>, flags?: Flag[], fx?: Fx[]): Mod =>
@@ -291,8 +297,8 @@ export const SKILLS: Mod[] = [
   m('phoenix', 'Phoenix Soul', '+', 36, 'Revive once at 50% HP', { revives: 1 }),
 ];
 
-ITEMS.push(...NEW_ITEMS);
-SKILLS.push(...NEW_SKILLS);
+ITEMS.push(...NEW_ITEMS, ...MORE_ITEMS);
+SKILLS.push(...NEW_SKILLS, ...MORE_SKILLS);
 /** Spell MP cost multiplier (spells were too expensive for caster builds to keep up). */
 export const SPELL_COST = 0.65;
 /** Damage multiplier for the classic damage spells (missile, bolt, drain, frost, fireball). */
@@ -305,13 +311,13 @@ for (const m of [...ITEMS, ...SKILLS]) {
   if (['missile', 'bolt', 'drain', 'frost', 'fireball'].includes(m.id)) m.desc = m.desc.replace(/([\d.]+)x MAG/, (_, n) => `${+(+n * SPELL_POWER).toFixed(1)}x MAG`);
 }
 /** Strategy balance: price nudges so damage, defence, crit, evade, magic and status stacking all win about equally. */
-const STRATEGY: Record<string, RegExp> = { magic: /Spell \(|MAG|MP\b|spell/, crit: /[Cc]rit/, evade: /[Ee]vade|act first|free turn/, stack: /Burn|Chill|Shock|Poison|Bleed|Wet|Mark|Oil|Frozen|[Ss]tatus|[Rr]eaction|Conduct/, damage: /ATK|splash|[Kk]ill foes|x3/, defence: /HP|DEF|RES|[Rr]eflect|barrier|[Rr]evive|Rest|heal/ };
-export const PRICE_NUDGE: Record<string, number> = { damage: 0.65, evade: 1.4, crit: 1.15, magic: 0.4, defence: 0.9, stack: 0.9 };
+const STRATEGY: Record<string, RegExp> = { magic: /Spell \(|MAG|MP\b|spell/, crit: /[Cc]rit/, evade: /[Ee]vade|act first|free turn/, stack: /Burn|Chill|Shock|Poison|Bleed|Wet|Mark|Oil|Confusion|Tracked|Frozen|[Ss]tatus|[Rr]eaction|Conduct/, damage: /ATK|splash|[Kk]ill foes|x3/, defence: /HP|DEF|RES|[Rr]eflect|barrier|[Rr]evive|Rest|heal/ };
+export const PRICE_NUDGE: Record<string, number> = { damage: 0.6, evade: 1.45, crit: 1.1, magic: 0.55, defence: 0.75, stack: 0.9 };
 for (const m of [...ITEMS, ...SKILLS]) {
   const k = Object.keys(STRATEGY).find(k => STRATEGY[k].test(m.desc));
   if (k && PRICE_NUDGE[k]) m.cost = Math.max(3, Math.round(m.cost * PRICE_NUDGE[k]));
 }
-Object.assign(SPELLS, NEW_SPELLS);
+Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored';
 export const ABILITY_DESC: Record<Ability, string> = {

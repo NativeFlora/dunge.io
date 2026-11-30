@@ -306,4 +306,7 @@ export const SPELL_ICON: Record<string, [string, string]> = {
   blizzard: ['blizzard', 'frost'], inferno: ['inferno', 'fire'], plague: ['cloud', 'poison'], hex: ['eye', 'hex'],
   bloodlet: ['spike', 'blood'], slick: ['drop', 'oil'], meteor: ['meteor', 'fire'], mend: ['heal', 'life'],
   bubble: ['bubble', 'water'], thunder: ['nova', 'storm'], manaleech: ['leech', 'arcane'], sunbeam: ['beam', 'light'],
+  befuddle: ['eye', 'hex'], huntshot: ['spike', 'blood'], napalm: ['inferno', 'oil'], icelance: ['shard', 'frost'], acidrain: ['cloud', 'poison'],
+  tempest: ['chain', 'water'], bloodleech: ['leech', 'blood'], madness: ['nova', 'hex'], frostnova: ['nova', 'frost'], venombolt: ['bolt', 'poison'],
+  staticfield: ['zap', 'light'], bloodrain: ['cloud', 'blood'], stoneskin: ['bubble', 'oil'], barrage: ['meteor', 'arcane'],
 };

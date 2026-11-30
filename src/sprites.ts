@@ -1,7 +1,7 @@
 import { NEW_SHAPES, NEW_SYMS } from './shapes';
 import { CHIBI_CLASS, CHIBI_MON, CHIBI_BOSS } from './chibi';
 import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
-import { SKILLS, CLASSES } from './data';
+import { SKILLS, CLASSES, ITEMS, STATUS_INFO } from './data';
 import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
 import { kClass, kMonster, kItemTile, kSnap } from './kenney';
@@ -788,7 +788,9 @@ export function itemSprite(id: string): string {
   const k = 'i:' + id;
   if (cache.has(k)) return cache.get(k)!;
   const [shape, pal] = ITEM_ART[id] ?? ['potion', ['#888']];
-  const tile = kItemTile(shape, pal as (string | undefined)[]);
+  const m = ITEMS.find(x => x.id === id);
+  const st = m?.fx?.flatMap(f => (f.if ? [f.if] : []).concat(f.do.filter(a => a.k === 'st').map(a => (a as { s: keyof typeof STATUS_INFO }).s)))[0];
+  const tile = kItemTile(shape, pal as (string | undefined)[], st ? (st === 'bleed' ? '#d0203a' : STATUS_INFO[st].color) : undefined);
   const c = canvas(), ctx = c.getContext('2d')!;
   const rows = grid(S[shape], 12);
   if (!tile) drawMask(ctx, rows, 2, 1, ch => (ch === '.' ? undefined : pal['abcd'.indexOf(ch)] ?? pal[0]));

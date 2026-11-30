@@ -34,6 +34,10 @@ const EXTRA: Record<string, string[]> = {
     '................', '..........AA....', '..........AHA...', '...........AHA..', '...........AWHA.', '...........AW.HA',
     '...........AW.HA', '...........AW.HA', '...........AW.HA', '...........AW.HA', '...........AWHA.', '...........AHA..',
     '..........AHA...', '..........AA....', '................', '................'],
+  scythe: [
+    '...AAAAAAAA.....', '...AHHDDDDBA....', '...AHHAAABDA....', '...AHHA..ABA....', '...AHHA...AA....', '...AHHA.........',
+    '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AHHA.........',
+    '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AAAA.........'],
   book: ['AAAAAA', 'AQQQWA', 'AQSQWA', 'AQQQWA', 'AAAAAA'],
   lantern: ['.AA.', 'AXXA', 'AZZA', 'AXXA', '.AA.'],
   lute: ['....AA', '...AHA', '..AHA.', 'AAHA..', 'AIIA..', 'AIIA..', '.AA...'],
@@ -62,12 +66,13 @@ const HAT: Record<string, Grid> = {
   beak: { y: 8, rows: ['......AAAA......', '......ADDDA.....', '.......ADDDA....', '........AAA.....'] },
 };
 // Weapon tiles from the pack: [tile, dx, dy] — drawn with the grip at the character's right hand.
-const WPN: Record<string, [number | string, number, number, Map?]> = {
-  sword: [105, 6, -5], dagger: [103, 6, -2], greatsword: [104, 6, -6], katana: [104, 6, -6, { D: '#e4edf9', B: '#c0cbdc' }],
-  cutlass: [107, 6, -5], axe: [119, 6, -5], hammer: [117, 6, -5], mace: [117, 6, -5, { D: '#8b9bb4' }],
-  staff: [130, 6, -6], wand: [129, 6, -4], totem: [130, 6, -6, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 6, -7],
-  scythe: [131, 6, -7, { D: '#52607c', B: '#262b44', a: '#5a6988' }],
-  bow: ['bow', 3, 0], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
+/** [tile or extra, dx, dy, recolour?, mirror?, behind?] (behind: big heads like hammers go behind the hero's head): mirror flips tiles drawn facing the body (the axe) so the edge points at the foe. */
+const WPN: Record<string, [number | string, number, number, Map?, boolean?, boolean?]> = {
+  sword: [105, 5, 0], dagger: [103, 5, 0], greatsword: [104, 5, 0], katana: [104, 5, 0, { D: '#e4edf9', B: '#c0cbdc' }],
+  cutlass: [107, 5, 0], axe: [119, 5, 0, undefined, true], hammer: [117, 5, -2, undefined, false, true], mace: [117, 5, -2, { D: '#8b9bb4' }, false, true],
+  staff: [130, 5, 0], wand: [129, 5, 0], totem: [130, 5, 0, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 5, 0],
+  scythe: ['scythe', 8, 0],
+  bow: ['bow', 2, 3], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
   claws: ['claws', 12, 11], fist: ['fist', 12, 11], flask: ['flask', 13, 9],
 };
 
@@ -164,15 +169,28 @@ function drawSpec(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HT
     const b = BACKS[spec.back], col = spec.backCol ?? '#8b9bb4';
     paint(ctx, b.rows, fx(ox, 16), oy + b.y, { X: col }, flip);
   }
+  const weapon = (back: boolean) => {
+    if (!spec.weapon || !WPN[spec.weapon]) return;
+    const [src, dx, dy, m, mir, behind] = WPN[spec.weapon];
+    if (!!behind !== back) return;
+    const rows = typeof src === 'number' ? KTILES[src] : EXTRA[src];
+    const w = typeof rows === 'string' ? 16 : rows[0].length;
+    paint(ctx, rows, fx(ox + dx, w), oy + dy, m, flip !== !!mir, w);
+    // the fist goes back over the grip, so the weapon sits in the hand
+    if (typeof src === 'number' || src === 'scythe') {
+      const body = KTILES[spec.t];
+      for (let y = 11; y <= 13; y++) for (let x = 12; x <= 13; x++) {
+        const ch = body[y * 16 + x]; if (ch === '.' || ch === 'A') continue;
+        const col = spec.map?.[ch] ?? KPAL[ch]; if (!col || col === 'none') continue;
+        ctx.fillStyle = col; ctx.fillRect(fx(ox + x, 1), oy + y, 1, 1);
+      }
+    }
+  };
+  weapon(true);
   if (spec.back === 'shield') paint(ctx, KTILES[102], fx(ox - 5, 16), oy + 3, {}, flip);
   paint(ctx, KTILES[spec.t], fx(ox, 16), oy, spec.map, flip);
   if (spec.hat && HAT[spec.hat]) { const h = HAT[spec.hat]; paint(ctx, h.rows, fx(ox, 16), oy + h.y, spec.hatMap, flip); }
-  if (spec.weapon && WPN[spec.weapon]) {
-    const [src, dx, dy, m] = WPN[spec.weapon];
-    const rows = typeof src === 'number' ? KTILES[src] : EXTRA[src];
-    const w = typeof rows === 'string' ? 16 : rows[0].length;
-    paint(ctx, rows, fx(ox + dx, w), oy + dy, m, flip, w);
-  }
+  weapon(false);
   return c;
 }
 const cache = new Map<string, string>();
@@ -190,11 +208,28 @@ export function kMonster(name: string): string | undefined {
 // ---------- items: pack tiles where one fits, everything else snapped to the pack palette ----------
 const ITEM_TILE: Record<string, number> = { sword: 105, dagger: 103, rapier: 104, scimitar: 107, axe: 119, mace: 117, staff: 130, wand: 129, rod: 129, trident: 131, buckler: 102, tower: 102 };
 const POTION_TILE = (c: string) => { const [r, g, b] = rgb(c); return r > g && r > b ? 115 : g > r && g >= b ? 114 : b > r && b > g ? 116 : 113; };
-export function kItemTile(shape: string, pal: (string | undefined)[]): HTMLCanvasElement | null {
+const mix = (a: string, b: string, f: number) => { const x = rgb(a), y = rgb(b); return hex(x[0] + (y[0] - x[0]) * f, x[1] + (y[1] - x[1]) * f, x[2] + (y[2] - x[2]) * f); };
+const METAL = 'DBGaW';
+/** A pack tile; with a tint (the item's status colour) the metal takes on the effect, with spatters of pure colour (blood on a bleed blade). */
+export function kItemTile(shape: string, pal: (string | undefined)[], tint?: string): HTMLCanvasElement | null {
   let t = ITEM_TILE[shape];
-  if (t === undefined && ['potion', 'flask', 'elixir'].includes(shape)) t = POTION_TILE(pal[0] ?? '#888888');
+  const potion = t === undefined && ['potion', 'flask', 'elixir'].includes(shape);
+  if (potion) t = POTION_TILE(pal[0] ?? '#888888');
   if (t === undefined) return null;
-  const c = canvas(16, 16); paint(c.getContext('2d')!, KTILES[t], 0, 0); return c;
+  const c = canvas(16, 16), ctx = c.getContext('2d')!;
+  const map: Map = {};
+  if (tint && !potion) for (const k of METAL) map[k] = mix(KPAL[k], tint, k === 'D' || k === 'W' ? 0.4 : 0.6);
+  paint(ctx, KTILES[t], 0, 0, map);
+  if (tint && !potion) {
+    const rows = KTILES[t];
+    let n = 0;
+    for (let i = 0; i < 256; i++) {
+      if (!METAL.includes(rows[i])) continue;
+      const x = i % 16, y = i >> 4;
+      if ((x * 7 + y * 3 + n) % 5 === 0 && rows[i + 16] !== undefined) { ctx.fillStyle = shade(tint, -0.25); ctx.fillRect(x, y, 1, 1); if (METAL.includes(rows[i + 16]) && y % 2) { ctx.fillRect(x, y + 1, 1, 1); n++; } }
+    }
+  }
+  return c;
 }
 const PAL_RGB = Object.values(KPAL).map(rgb);
 /** Snap a sprite to the pack's palette and give it the pack's 1px plum outline. */

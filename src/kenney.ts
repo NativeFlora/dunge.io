@@ -35,7 +35,7 @@ const EXTRA: Record<string, string[]> = {
     '...........AW.HA', '...........AW.HA', '...........AW.HA', '...........AW.HA', '...........AWHA.', '...........AHA..',
     '..........AHA...', '..........AA....', '................', '................'],
   scythe: [
-    '....AAAAAAAAA...', '...AHHADDDDDBA..', '...AHHAABBBBDBA.', '...AHHA.AAAABBA.', '...AHHA.....ABA.', '...AHHA......AA.',
+    '...AAAAAAAA.....', '...AHHDDDDBA....', '...AHHAAABDA....', '...AHHA..ABA....', '...AHHA...AA....', '...AHHA.........',
     '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AHHA.........',
     '...AHHA.........', '...AHHA.........', '...AHHA.........', '...AAAA.........'],
   book: ['AAAAAA', 'AQQQWA', 'AQSQWA', 'AQQQWA', 'AAAAAA'],
@@ -66,13 +66,13 @@ const HAT: Record<string, Grid> = {
   beak: { y: 8, rows: ['......AAAA......', '......ADDDA.....', '.......ADDDA....', '........AAA.....'] },
 };
 // Weapon tiles from the pack: [tile, dx, dy] — drawn with the grip at the character's right hand.
-/** [tile or extra, dx, dy, recolour?, mirror?]: mirror flips tiles drawn facing the body (the axe) so the edge points at the foe. */
-const WPN: Record<string, [number | string, number, number, Map?, boolean?]> = {
-  sword: [105, 6, -5], dagger: [103, 6, -2], greatsword: [104, 6, -6], katana: [104, 6, -6, { D: '#e4edf9', B: '#c0cbdc' }],
-  cutlass: [107, 6, -5], axe: [119, 6, -5, undefined, true], hammer: [117, 6, -5], mace: [117, 6, -5, { D: '#8b9bb4' }],
-  staff: [130, 6, -6], wand: [129, 6, -4], totem: [130, 6, -6, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 6, -7],
-  scythe: ['scythe', 5, -5],
-  bow: ['bow', 3, 0], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
+/** [tile or extra, dx, dy, recolour?, mirror?, behind?] (behind: big heads like hammers go behind the hero's head): mirror flips tiles drawn facing the body (the axe) so the edge points at the foe. */
+const WPN: Record<string, [number | string, number, number, Map?, boolean?, boolean?]> = {
+  sword: [105, 5, 0], dagger: [103, 5, 0], greatsword: [104, 5, 0], katana: [104, 5, 0, { D: '#e4edf9', B: '#c0cbdc' }],
+  cutlass: [107, 5, 0], axe: [119, 5, 0, undefined, true], hammer: [117, 5, -2, undefined, false, true], mace: [117, 5, -2, { D: '#8b9bb4' }, false, true],
+  staff: [130, 5, 0], wand: [129, 5, 0], totem: [130, 5, 0, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 5, 0],
+  scythe: ['scythe', 8, 0],
+  bow: ['bow', 2, 3], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
   claws: ['claws', 12, 11], fist: ['fist', 12, 11], flask: ['flask', 13, 9],
 };
 
@@ -169,15 +169,28 @@ function drawSpec(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HT
     const b = BACKS[spec.back], col = spec.backCol ?? '#8b9bb4';
     paint(ctx, b.rows, fx(ox, 16), oy + b.y, { X: col }, flip);
   }
-  if (spec.back === 'shield') paint(ctx, KTILES[102], fx(ox - 5, 16), oy + 3, {}, flip);
-  paint(ctx, KTILES[spec.t], fx(ox, 16), oy, spec.map, flip);
-  if (spec.hat && HAT[spec.hat]) { const h = HAT[spec.hat]; paint(ctx, h.rows, fx(ox, 16), oy + h.y, spec.hatMap, flip); }
-  if (spec.weapon && WPN[spec.weapon]) {
-    const [src, dx, dy, m, mir] = WPN[spec.weapon];
+  const weapon = (back: boolean) => {
+    if (!spec.weapon || !WPN[spec.weapon]) return;
+    const [src, dx, dy, m, mir, behind] = WPN[spec.weapon];
+    if (!!behind !== back) return;
     const rows = typeof src === 'number' ? KTILES[src] : EXTRA[src];
     const w = typeof rows === 'string' ? 16 : rows[0].length;
     paint(ctx, rows, fx(ox + dx, w), oy + dy, m, flip !== !!mir, w);
-  }
+    // the fist goes back over the grip, so the weapon sits in the hand
+    if (typeof src === 'number' || src === 'scythe') {
+      const body = KTILES[spec.t];
+      for (let y = 11; y <= 13; y++) for (let x = 12; x <= 13; x++) {
+        const ch = body[y * 16 + x]; if (ch === '.' || ch === 'A') continue;
+        const col = spec.map?.[ch] ?? KPAL[ch]; if (!col || col === 'none') continue;
+        ctx.fillStyle = col; ctx.fillRect(fx(ox + x, 1), oy + y, 1, 1);
+      }
+    }
+  };
+  weapon(true);
+  if (spec.back === 'shield') paint(ctx, KTILES[102], fx(ox - 5, 16), oy + 3, {}, flip);
+  paint(ctx, KTILES[spec.t], fx(ox, 16), oy, spec.map, flip);
+  if (spec.hat && HAT[spec.hat]) { const h = HAT[spec.hat]; paint(ctx, h.rows, fx(ox, 16), oy + h.y, spec.hatMap, flip); }
+  weapon(false);
   return c;
 }
 const cache = new Map<string, string>();

@@ -819,7 +819,8 @@ export function npcView(run: Run) {
   const spells = run.owned.skills.filter(id => modById(id).flags?.some(f => f.startsWith('sp:')));
   return { gold: run.gold, xp: run.xp, items: [...run.owned.items], skills: [...run.owned.skills], spells, lost: run.lost, maxHp: s.maxHp, price: (m: Mod) => m.cost };
 }
-export { npcAt };
+/** The NPC waiting after the current room, given what the hero carries. */
+export const npcOf = (run: Run) => npcAt(run.day.date, run.room, npcView(run).spells.length);
 
 /** Not taken yet this visit, and not something the hero already owns. */
 export const offerOpen = (run: Run, o: Offer) => {

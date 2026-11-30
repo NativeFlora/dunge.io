@@ -1,6 +1,6 @@
 import { BOSS_HEX, CLASSES, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
 import {
-  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
+  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -12,6 +12,7 @@ import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
 import { kArena, kWall } from './kenney';
+import { homeBg, startWalkers } from './home';
 import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
 const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
@@ -150,12 +151,12 @@ function htmlBoard() {
       <p class="mute small">Tap a name to see the run, or ▶ to watch it. Click the arena or press Space to pause.</p>
     </div>
   </section>
-  <section class="btns center"><button class="primary" data-act="new">Back</button></section>`;
+  <section class="btns center"><button class="primary" data-act="home">Back</button></section>`;
 }
 
 // ---------- state ----------
-type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'end' | 'board';
-let mode: Mode = 'title';
+type Mode = 'home' | 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'end' | 'board';
+let mode: Mode = 'home';
 let run: Run = newRun(DATE);
 let name = store.name;
 let infinite = false;
@@ -204,16 +205,17 @@ function render() {
   screen.style.display = pre ? '' : 'none';
   ui.style.display = pre ? 'none' : '';
   if (pre) return;
-  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd, board: htmlBoard } as Record<string, () => string>)[mode]();
+  ui.innerHTML = ({ home: htmlHome, title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd, board: htmlBoard } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   const hs = document.getElementById('hscore')!; const live = mode !== 'title' && !run.dead || mode === 'end';
-  hs.innerHTML = mode === 'title' || mode === 'board' ? '' : `<span class="hsl">score</span> <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
+  hs.innerHTML = mode === 'title' || mode === 'board' || mode === 'home' ? '' : `<span class="hsl">score</span> <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
   document.getElementById('nav-daily')!.classList.toggle('on', !isRandom());
   document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
   inlineTips(ui);
+  if (mode === 'home') { const sc = document.getElementById('home-scene'); if (sc) startWalkers(sc, () => { const c = CLASSES[Math.floor(Math.random() * CLASSES.length)]; return classSprite(c.id, c.color); }); }
   typeTalk();
 }
 /** With tooltips on, the tip text is written inside each box, on every screen. */
@@ -322,6 +324,20 @@ function classCard(c: HeroClass) {
   return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(`${c.ability}: ${c.desc}`)}">
     ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${paintText(c.desc)}</span><span class="lean">${h(lean)}</span></button>`;
 }
+/** Home: the field, the path and the door, with adventurers walking in. */
+function htmlHome() {
+  const me = myDaily(), top = boardEntries()[0];
+  return `
+  <section class="home">
+    <div class="home-scene" id="home-scene"><img class="hs-bg px" src="${homeBg()}" alt=""></div>
+    <div class="home-cta">
+      <h1 class="home-title">dunge<b>.</b>io</h1>
+      <p class="lede">A new dungeon every day. ${DAILY_ROOMS} rooms, one boss, one ranked run.</p>
+      <div class="btns center"><button class="primary delve" data-act="delve">Delve</button>${me ? '<button class="lbtn" data-act="board">Leaderboard</button>' : ''}</div>
+      <p class="mute small">${me ? `Today's ranked run is done: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
+    </div>
+  </section>`;
+}
 function htmlTitle() {
   const d = run.day, boss = d.boss;
   const ranked = !store.board().some(e => e.ranked);
@@ -330,7 +346,7 @@ function htmlTitle() {
   return `
   <section class="hero-band">
     <h1>${isRandom() ? 'Random delve' : "Today's delve"}</h1>
-    <p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Score is how far you get; unspent gold breaks ties.</p>
+    <p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Score is how far you get, plus unspent gold, minus damage taken.</p>
   </section>
   <section class="cols">
     <div class="card">
@@ -357,7 +373,7 @@ function htmlTitle() {
   </section>
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
-    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `${myDaily() ? '<button data-act="board" data-tip="Your ranked run, where it placed, and every run today to watch.">Leaderboard</button>' : ''}<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
+    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
     <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
@@ -519,7 +535,7 @@ function offerIcon(o: Offer) {
   return o.icon === 'coin' ? coinSprite() : starSprite();
 }
 function htmlNpc() {
-  const npc = npcAt(run.day.date, run.room);
+  const npc = npcOf(run);
   const next = run.room + 1, boss = next % DAILY_ROOMS === 0;
   const { stats: s } = heroStats(run.day, run.owned);
   const cost = (o: Offer) => [o.gold ? `${o.gold} gold` : '', o.xp ? `${o.xp} xp` : ''].filter(Boolean).join(' + ') || 'free';
@@ -859,7 +875,7 @@ async function watch(e: Entry) {
       bought.forEach(id => buy(r, id));
       lines = [[`${e.name} the ${r.day.cls.name}`, 'b'], [bought.length ? `Buys: ${bought.map(id => modById(id).name).join(', ')}` : 'Buys nothing', 'w']];
     } else {
-      const npc = npcAt(DATE, r.room);
+      const npc = npcOf(r);
       const keys = e.stages[i].npc ?? [];
       const names = keys.map(k => r.offers.find(o => o.key === k)?.name ?? k);
       keys.forEach(k => npcBuy(r, k));
@@ -959,7 +975,7 @@ function act(a: string) {
   const [k, v] = a.split(':');
   if (k === 'start') startRun();
   else if (k === 'cls') preview(runDate, v);
-  else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); sfx(ok ? 'buy' : 'click'); say = ok ? (npcAt(run.day.date, run.room).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
+  else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); sfx(ok ? 'buy' : 'click'); say = ok ? (npcOf(run).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
   else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }
   else if (k === 'lvl') { if (levelUp(run)) { sfx('level'); lvFlash = true; say = say && mode === 'shop' ? 'Ooh, stronger already!' : say; render(); lvFlash = false; } }
   else if (k === 'fight') playRoom();
@@ -969,6 +985,8 @@ function act(a: string) {
   else if (k === 'infboard') { showInfinite = !showInfinite; render(); }
   else if (k === 'hideprac') { hidePractice = !hidePractice; ls.set('dungeio:hidePractice', hidePractice ? '1' : '0'); render(); }
   else if (k === 'new') preview(DATE);
+  else if (k === 'delve') { preview(DATE); window.scrollTo(0, 0); }
+  else if (k === 'home') goHome();
   else if (k === 'random') preview(randomDate());
   else if (k === 'copy') copyShare();
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
@@ -1040,7 +1058,7 @@ function almanacHtml(page = almPage) {
     Reflect: /[Rr]eflect/, Lifesteal: /lifesteal/i, Barrier: /barrier/i, 'Battle start': /Battle start/, 'Potion / Revive': /potion|[Rr]evive/i, Pets: /[Pp]et/ };
   const nowTerms = terms.filter(([n]) => (TERM_RE[n] ? has(TERM_RE[n]) : mode === 'title' && ['HP', 'MP', 'ATK / DEF', 'MAG / RES', 'SPD'].includes(n))).map(([n, d]) => row(n, d)).join('');
   const nowFoes = [...traits].map(k => row(ABILITY_DESC[k as keyof typeof ABILITY_DESC] ?? k, ABILITY_TIP[k])).join('');
-  const where = { title: 'Before the run', shop: 'In the shop', npc: 'Between rooms', choice: 'Picking a reward', battle: 'In battle', victory: 'After the boss', end: 'Run over', board: 'Leaderboard' }[mode] ?? '';
+  const where = { home: 'Home', title: 'Before the run', shop: 'In the shop', npc: 'Between rooms', choice: 'Picking a reward', battle: 'In battle', victory: 'After the boss', end: 'Run over', board: 'Leaderboard' }[mode] ?? '';
   const part = (t: string, body: string) => (body ? `<h4>${t}</h4>${body}` : '');
   const now = part('Conditions you can apply', nowConds) + part('Reactions in reach', nowReacts) + part('Keystones on show', nowKeys) + part('Terms on your gear', nowTerms)
     + part(mode === 'battle' ? 'Foe traits in this fight' : mode === 'title' ? "The boss's traits" : 'Foe traits in the next room', nowFoes);
@@ -1094,7 +1112,9 @@ function toggleAlmanac(open?: boolean) {
   document.addEventListener('pointerdown', first, { capture: true });
   document.addEventListener('keydown', first, { capture: true });
 }
+function goHome() { keepName(); token++; watching = null; rlOpen(false); infinite = false; paused = false; view = { run, name }; mode = 'home'; render(); window.scrollTo(0, 0); }
 document.querySelector('header')!.addEventListener('click', e => {
+  if ((e.target as HTMLElement).closest('.logo')) { e.preventDefault(); goHome(); return; }
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
   if (t.dataset.nav === 'info') { setInfo(document.body.classList.contains('notips')); return; }

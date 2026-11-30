@@ -3,7 +3,7 @@
 // so the average strength of the game's items, skills, spells, classes and monsters is what makes a winning line
 // extremely likely on any given day.
 // Rooms 1-4 each kill ~29% of the random builds that reach them (~75% gone before the boss).
-// The boss's damage (index 5) is tuned so ~3% of ALL random builds beat it; if even max damage can't, its toughness (index 4) rises.
+// The boss's damage (index 5) is tuned so ~4% of ALL random builds beat it; if even max damage can't, its toughness (index 4) rises.
 // Usage: node calibrate.js 2026-12-01 2027-05-31   -> writes src/difficulty.ts (sampled from those days)
 //        node calibrate.js check 2027-06-01 2027-07-30 -> share of (day, class) pairs with a winning line, no writes
 import { writeFileSync } from 'fs';
@@ -13,7 +13,7 @@ import { DIFF_BASE } from '../src/difficulty';
 import { mulberry32, hashStr } from '../src/rng';
 
 export const ROOM_KILL = 1 - Math.pow(0.25, 1 / 4); // per regular room, so 25% reach the boss
-export const CLEAR = +(process.env.CLEAR ?? 0.03); // share of all random builds that beat the boss
+export const CLEAR = +(process.env.CLEAR ?? 0.04); // share of all random builds that beat the boss
 const N = +(process.env.SAMPLES ?? 60); // random builds per sample day
 
 const dates = (from: string, to: string) => {

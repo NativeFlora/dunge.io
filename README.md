@@ -40,7 +40,7 @@ npm run calibrate -- check 2027-06-01 2027-07-30   # share of unseen days with a
 | `src/sim.ts` | Pure deterministic sim (`newRun`, `buy`, `sell`, `fight`, `replay`); will be shared with the leaderboard server for re-verification |
 | `src/folk.ts` | Hero, NPC and monster sprites: side-facing pixel folk built from body, headgear, gear and weapon layers, outlined and 3-tone shaded; beasts have their own masks |
 | `src/npc.ts` | The 30 NPCs, their offers, hidden boons, and the last shop |
-| `src/difficulty.ts` | One generated difficulty curve shared by every day (no per-day tuning or solving). It is calibrated on a pooled sample of random builds from many days: rooms 1-4 each kill ~29% (~75% total), the boss keeps its toughness and its damage is set so ~1% of all random builds win. Winnability comes from the average strength of the content, checked on unseen days with `calibrate check` |
+| `src/difficulty.ts` | One generated difficulty curve shared by every day (no per-day tuning or solving). It is calibrated on a pooled sample of random builds from many days: rooms 1-4 each kill ~29% (~75% total), the boss keeps its toughness and its damage is set so ~4% of all random builds win. Winnability comes from the average strength of the content, checked on unseen days with `calibrate check` |
 | `src/sprites.ts` | Pixel sprites with voxel shading for all 40 items and 40 skills (12x12 masks + palettes, drawn to canvas), plus minimalist class and monster sprites |
 | `src/main.ts` | HTML screens (title, shop, reward choice, sprite battle scene, victory, results, replay) and input |
 

@@ -428,6 +428,9 @@ const ABILITY_TIP: Record<string, string> = {
   heal: 'Every 3rd turn heals the most hurt foe.', breath: 'Every 4th turn breathes fire for heavy magic damage.', ethereal: 'Attacks with magic. Can\'t be evaded.',
   armored: 'Heavily armoured: very high DEF.',
   track: "Its hits leave you Tracked: you can't evade, take +20% damage, and your Bleed won't fade. From room 20.",
+  venom: 'Battle start: Poison 3 on you.', scorch: 'Battle start: Burn 4 on you.', zap: 'Every 3rd turn: Shock 2 on you. Poison + Shock on you: you lose a turn.',
+  rally: 'Battle start: its allies deal +25% damage.', frenzy: 'Gains +10% ATK every turn. Kill it fast.', cleanse: 'Every 4th turn: clears all its conditions.',
+  harden: 'Every 4th turn: +2 DEF and RES.', summon: 'Every 5th turn: calls a minion from its lair (up to 3).', spikes: 'Your weapon hits on it cost you 20% of the damage dealt.',
 };
 /** Random delve: a random past day other than today, unranked and kept off the board. */
 let runDate = DATE;
@@ -672,7 +675,7 @@ function controls() {
 }
 function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed:"]').forEach(b => b.classList.toggle('on', b.dataset.bact === `speed:${speed}`)); screen.style.setProperty('--t', `${Math.round(160 / speed)}ms`); }
 function setupArena(foes: Foe[], ev: Ev) {
-  bFoes = foes; hudBase = null;
+  bFoes = [...foes]; hudBase = null;
   const boss = foes[0].boss;
   const tag = (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
   screen.className = 'arena' + (boss ? ' bossfight' : '');
@@ -691,6 +694,14 @@ function setupArena(foes: Foe[], ev: Ev) {
   ${controls()}`;
   refreshCtl();
   fitArena();
+}
+/** A summoned foe walks into the room. */
+function addUnit(fo: Foe) {
+  const side = screen.querySelector<HTMLElement>('.side.f'); if (!side) return;
+  const i = bFoes.length; bFoes.push(fo);
+  side.insertAdjacentHTML('beforeend', `<div class="unit foe" id="u${i}"><div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr" src="${monsterSprite(fo.kind)}" alt=""><i class="shadow"></i></div>`);
+  side.className = `side f n${bFoes.length}`;
+  fitArena(true);
 }
 /** Too many foes for the room? Keep their size and overlap them like a crowd, staggered so names stay readable. */
 function fitArena(reset = false) {
@@ -841,6 +852,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         show(ev, { cast: ev.el !== 'react' && ev.el !== 'shock', flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
       }
       case 'status': {
+        if (ev.add) addUnit(ev.add);
         const idx = ev.target === -2 ? ev.foes.map((_, i) => i).filter(i => !gone.has(i)) : [ev.target];
         sfx('status');
         const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : '↑';

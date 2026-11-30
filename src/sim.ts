@@ -1,7 +1,7 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
   CLASSES, THEMES, MINIONS, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
-  spellMp, REACTIONS, BOSS_HEX, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
+  spellMp, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
 import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
@@ -141,6 +141,8 @@ export function roomFoes(d: Day, n: number): Foe[] {
     f.elite = caster ? (pick ? ['burn', 2] : ['poison', 2]) : (pick ? ['bleed', 2] : ['mark', 1]);
     f.hp = f.maxHp = Math.round(f.maxHp * 1.25); f.atk = Math.round(f.atk * 1.1); f.mag = Math.round(f.mag * 1.1);
     f.name = `elite ${f.name}`;
+    const k = n >= 4 ? 2 : 1, pool = ELITE_TRAITS.filter(a => !f.abil.includes(a));
+    for (let j = 0; j < k; j++) f.abil = [...f.abil, pool.splice(rint(r, 0, pool.length - 1), 1)[0]];
   });
   // from room 20, some foes hunt you: their hits leave you Tracked
   if (n >= HARD_FROM) foes.forEach(f => { if (r() < 0.35) f.abil = [...f.abil, 'track']; });
@@ -160,6 +162,7 @@ export interface Ev {
   el?: string;      // colour hint: a status name, 'react', 'gold', 'buff', 'cast'
   fs?: string[];    // per-foe status badges, e.g. 'burn3 wet2'
   hs?: string;      // hero badges, e.g. 'barrier12 poison2 atk+4'
+  add?: Foe;        // a foe that joins the fight (summoned)
 }
 
 export type Choice = 'loot' | 'purse' | 'heal' | 'all' | 'skip'; // 'all' after a boss; 'skip' kept for old replays
@@ -524,7 +527,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const rotation = rotationOf(run.day, run.owned);
   let spellIx = 0, casts = 0;
   const cost = (x: Spell) => spellMp(SPELLS[x].mp, cls === 'mage');
-  const magicHit = (i: number, mult: number) => { const d = harm(i, s.mag * mult * SPELL_POWER, 'magic'); if (cls === 'lich' && d > 0) heroHeal(d * 0.2, 'Your phylactery drinks it in.'); return d; };
+  const magicHit = (i: number, mult: number) => { const d = harm(i, s.mag * mult * SPELL_POWER, 'magic'); if (cls === 'lich' && d > 0) heroHeal(d * 0.35, 'Your phylactery drinks it in.'); return d; };
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
@@ -607,6 +610,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     dmg = harm(ti, dmg, 'phys');
     ev(crit || power || backstab || shatter ? 'crit' : 'hit', `${shatter ? 'Shatter! ' : ''}${backstab ? 'Backstab! ' : ''}${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
     if (shatter) trig('react', ti);
+    if (has(f, 'spikes') && dmg > 0) { const d = Math.max(1, Math.round(dmg * 0.2)); lose(d); ev('hit', `${cap(the(f))}'s spikes cut you for ${d}.`, ti, -1, d); afterHit(); }
     if (s.splash > 0) {
       const spl = Math.max(1, Math.round(dmg * s.splash));
       let any = false;
@@ -650,6 +654,12 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     ev('spell', `Battle start: ${s.opener} to all!`, -1, -2, s.opener);
     reap();
   }
+  // foes' openers
+  foes.forEach((f, i) => {
+    if (has(f, 'venom')) hex('poison', 3, f);
+    if (has(f, 'scorch')) hex('burn', 4, f);
+    if (has(f, 'rally')) { foes.forEach(o => { if (o !== f) { o.atk = Math.round(o.atk * 1.25); o.mag = Math.round(o.mag * 1.25); } }); ev('status', `${cap(the(f))} rallies its allies: +25% damage.`, i, -2, 0, false, 'buff'); }
+  });
   if (cls === 'ranger') volley();
   trig('start', highest());
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
@@ -671,16 +681,30 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     return dmg;
   };
 
-  const afterHit = () => {
+  function afterHit() { // hoisted: weapon spikes can hurt you before the foes' code below is reached
     if (hp > 0 && hp < s.maxHp * 0.5 && !low) { low = true; trig('low', lowest()); }
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
     if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
     if (hp <= 0 && run.revivesUsed < s.revives) {
-      run.revivesUsed++; hp = s.maxHp * (cls === 'lich' && run.revivesUsed === 1 ? 0.4 : 0.5); poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
+      run.revivesUsed++; hp = s.maxHp * (cls === 'lich' && run.revivesUsed === 1 ? 1 : 0.5); poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
       ev('revive', 'A holy light restores you!', -1, -1, Math.round(hp));
     }
-  };
+  }
 
+  let summoned = 0;
+  /** A boss calls a minion from its lair: a fresh foe joins the fight. */
+  const summon = (f: Foe, i: number) => {
+    const th = THEME_OF[f.kind], names = th ? th.foes.slice(-2) : [];
+    const pool = [...MONSTER_LIST, ...MINION_LIST];
+    const t = pool.find(m => m.name === names[summoned % Math.max(1, names.length)]) ?? pool.find(m => m.name === 'skeleton')!;
+    const hp = Math.max(8, Math.round(f.maxHp * 0.12));
+    const m: Foe = { ch: t.ch, name: t.name, kind: t.name, hp, maxHp: hp, atk: Math.round(f.atk * 0.35), def: t.def, mag: Math.round(f.mag * 0.35), res: t.res, spd: t.spd, abil: t.abil.filter(a => a !== 'heal'), boss: false, art: t.art };
+    summoned++;
+    foes.push(m); S.push({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 });
+    fg.push(0); turns.push(0); swiftCount.push(0);
+    ev('status', `${cap(the(f))} summons ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name}!`, i, foes.length - 1, 0, true, 'buff');
+    if (record) events[events.length - 1].add = { ...m };
+  };
   const foeTurn = (i: number) => {
     const f = foes[i], R = S[i];
     const t = ++turns[i];
@@ -719,6 +743,14 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       ev('hit', `${cap(the(f))} is confused and hits ${tgt === i ? 'itself' : the(foes[tgt])} for ${d}.`, i, tgt, d, false, 'confuse');
       reap(); return;
     }
+    if (has(f, 'frenzy')) { const g = Math.max(1, Math.round(f.atk * 0.1)); f.atk += g; f.mag += f.mag ? g : 0; }
+    if (has(f, 'zap') && t % 3 === 0) hex('shock', 2, f);
+    if (has(f, 'harden') && t % 4 === 0) { f.def += 2; f.res += 2; ev('status', `${cap(the(f))} hardens: +2 DEF and RES.`, i, i, 2, false, 'buff'); }
+    if (has(f, 'cleanse') && t % 4 === 0 && (['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'] as Status[]).some(k => R[k] > 0)) {
+      (['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'] as Status[]).forEach(k => { R[k] = 0; });
+      ev('status', `${cap(the(f))} cleanses itself of every condition.`, i, i, 0, true, 'buff');
+    }
+    if (has(f, 'summon') && t % 5 === 0 && summoned < 3) { summon(f, i); return; }
     if (has(f, 'breath') && t % 4 === 0) { if (hurt(f, i, f.mag * 2.2, true, 'breathes fire on')) foeHex(f); afterHit(); return; }
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d) foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
@@ -751,6 +783,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       }
       if (H.burn > 0) { const d = H.burn; lose(d); H.burn = Math.floor(H.burn / 2); ev('hit', `You burn for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) break; }
       if (H.bleed > 0) { const d = H.bleed; lose(d); if (!H.tracked) H.bleed--; ev('hit', `You bleed for ${d}.`, -1, -1, d, false); afterHit(); if (hp <= 0) break; }
+      if (H.shock > 0 && poison > 0) { H.shock = 0; poison--; ev('react', 'Seizure! Poison and Shock lock you up: you lose your turn.', -1, -1, 0, true, 'react'); continue; }
       if (H.shock > 0) { const d = 2 * H.shock; lose(d); H.shock--; ev('hit', `The shock jolts you for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) break; }
       if (H.chill > 0) H.chill--;
       act();

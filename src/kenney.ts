@@ -194,9 +194,11 @@ function drawSpec(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HT
   return c;
 }
 const cache = new Map<string, string>();
-export function kClass(id: string): string | undefined {
-  const s = K_CLASS[id]; if (!s) return undefined;
-  const k = 'c:' + id; if (!cache.has(k)) cache.set(k, drawSpec(s, false).toDataURL());
+/** A class's sprite; unarmed drops the weapon and shield (friendly folk between rooms). */
+export function kClass(id: string, unarmed = false): string | undefined {
+  const s0 = K_CLASS[id]; if (!s0) return undefined;
+  const s = unarmed ? { ...s0, weapon: undefined, back: s0.back === 'shield' ? undefined : s0.back } : s0;
+  const k = 'c:' + id + (unarmed ? ':u' : ''); if (!cache.has(k)) cache.set(k, drawSpec(s, false).toDataURL());
   return cache.get(k);
 }
 export function kMonster(name: string): string | undefined {

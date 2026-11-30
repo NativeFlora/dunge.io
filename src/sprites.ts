@@ -1292,11 +1292,11 @@ export function shapeSprite(shape: string, key: string): string {
   const url = kSnap(c).toDataURL(); cache.set(k, url); return url;
 }
 
-export function classSprite(id: string, color: string): string {
-  const k = 'c:' + id + color;
+export function classSprite(id: string, color: string, unarmed = false): string {
+  const k = 'c:' + id + color + (unarmed ? ':u' : '');
   if (cache.has(k)) return cache.get(k)!;
   const spec = CLASS_FOLK[id] ?? CLASS_FOLK.rogue;
-  const url = kClass(id) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
+  const url = kClass(id, unarmed) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
   cache.set(k, url); return url;
 }
 

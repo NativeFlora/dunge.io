@@ -3,7 +3,7 @@ import {
   CLASSES, THEMES, MINIONS, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
   spellMp, REACTIONS, BOSS_HEX, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
-import { DIFFICULTY } from './difficulty';
+import { DIFF, DIFF_BASE } from './difficulty';
 import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
 
@@ -15,7 +15,6 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [6.89, 5.37, 3.12, 3.6, 5.45, 9.62]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -37,6 +36,11 @@ export function day(date: string, diff?: number[]): Day {
   const skills = shuffle(r, SKILLS).slice(0, SHOP_SIZE.skills).sort((a, b) => a.cost - b.cost);
   const price: Record<string, number> = {};
   for (const m of [...items, ...skills]) price[m.id] = Math.max(1, Math.round(m.cost * (1 + PRICE_SWING * (2 * r() - 1))));
+  // weapons (ATK gear) are always priced in order of strength: more ATK costs strictly more
+  const wpn = items.filter(m => (m.stats?.atk ?? 0) > 0);
+  const byPower = [...wpn].sort((a, b) => (a.stats!.atk! - b.stats!.atk!) || (a.cost - b.cost));
+  const ps = wpn.map(m => price[m.id]).sort((a, b) => a - b);
+  byPower.forEach((m, i) => { const prev = i ? byPower[i - 1] : null; let p = ps[i]; if (prev) p = Math.max(p, price[prev.id] + (prev.stats!.atk! === m.stats!.atk! && prev.cost === m.cost ? 0 : 1)); price[m.id] = p; });
   items.sort((a, b) => price[a.id] - price[b.id]);
   skills.sort((a, b) => price[a.id] - price[b.id]);
   const base: Stats = {
@@ -49,7 +53,7 @@ export function day(date: string, diff?: number[]): Day {
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
   base.rest = rint(r, 2, 6);
   const classes = shuffle(r, CLASSES).slice(0, 3);
-  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: [...(diff ?? DIFFICULTY[date] ?? DEFAULT_DIFF)] };
+  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: [...(diff ?? DIFF[boss.name] ?? DIFF_BASE)] };
 }
 /** The day as played by one class: the class's stat lean is added to the base spread. */
 export function withClass(d: Day, id?: string): Day {
@@ -114,13 +118,20 @@ export function roomFoes(d: Day, n: number): Foe[] {
     foes.push(mk(boss, true, mult * 0.62, n === DAILY_ROOMS ? d.bossName : `${boss.name} lord`, dmult * 0.62));
     if (n > DAILY_ROOMS) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.5));
   } else {
-    const base = Math.min(4, 2 + Math.floor((n - 1) / 2) + (r() < 0.4 ? 1 : 0));
+    const base = Math.min(4, 2 + Math.floor(n / 2)); // 2, 3, 3, 4 foes in rooms 1-4: a fixed count, so no room is a lucky or unlucky draw
     const th = THEMES[d.boss.name];
-    if (th) { // the boss's minions: room n draws from the first n+1 of its roster
-      const k = Math.min(th.foes.length, n + 1), roster = th.foes.slice(Math.max(0, k - 3), k).map(nm => [...MONSTERS, ...MINIONS].find(m => m.name === nm)!);
-      const count = Math.max(1, Math.min(6, base + th.count));
-      for (let i = 0; i < count; i++) foes.push(mk(roster[rint(r, 0, roster.length - 1)], false, mult * 0.72 * th.str));
-    } else for (let i = 0; i < base; i++) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.72));
+    const k = th ? Math.min(th.foes.length, n + 1) : 0;
+    const roster = th ? th.foes.slice(Math.max(0, k - 3), k).map(nm => [...MONSTERS, ...MINIONS].find(m => m.name === nm)!) : top;
+    const m = mult * 0.72 * (th?.str ?? 1), extra = th?.count ?? 0;
+    const count = Math.max(1, Math.min(6, base + extra)); // th: the boss's minions, room n draws from the first n+1 of its roster
+    for (let i = 0; i < count; i++) foes.push(mk(roster[rint(r, 0, roster.length - 1)], false, m));
+    // every room is equally dangerous: a lucky draw of rats or an unlucky pack of trolls is scaled so the room's
+    // total HP and total damage match the roster's average room. The kinds keep their identities relative to each other.
+    const avg = (f: (x: Foe) => number) => roster.reduce((a, t) => a + f(mk(t, false, m)), 0) / roster.length;
+    const sum = (f: (x: Foe) => number) => foes.reduce((a, x) => a + f(x), 0);
+    const dmg = (x: Foe) => Math.max(x.atk, x.mag);
+    const hs = count * avg(x => x.hp) / Math.max(1, sum(x => x.hp)), ds = count * avg(dmg) / Math.max(1, sum(dmg));
+    foes.forEach(f => { f.hp = f.maxHp = Math.max(1, Math.round(f.hp * hs)); f.atk = Math.round(f.atk * ds); f.mag = Math.round(f.mag * ds); });
   }
   // elites: from room 2, some foes are tougher and their hits leave a condition on you
   const eliteP = n < 2 ? 0 : n <= DAILY_ROOMS ? 0.2 : 0.3;
@@ -239,10 +250,11 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   let taken = 0;
   const lose = (d: number) => { taken += Math.max(0, Math.min(d, hp)); hp -= d; };
   /** Conditions foes put on you (poison is tracked above for history). */
-  const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0 };
-  const hex = (k: HeroCond, n: number, f: Foe) => {
+  const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0 };
+  const hex = (k: HeroCond, n: number, f: Foe | string) => {
     if (k === 'poison') poison = Math.min(12, poison + n); else H[k] = Math.min(k === 'tracked' ? 1 : 12, H[k] + n);
-    ev('status', `${cap(the(f))} leaves you ${k === 'tracked' ? 'Tracked' : `${HERO_COND[k]} ${n}`}.`, -1, -1, n, false, k);
+    const by = typeof f === 'string' ? f : cap(the(f));
+    ev('status', `${by} leaves you ${k === 'tracked' ? 'Tracked' : `${HERO_COND[k]} ${n}`}.`, -1, -1, n, false, k);
   };
   const foeHex = (f: Foe) => {
     if (f.boss) (BOSS_HEX[f.kind] ?? []).forEach(([k, n]) => hex(k, n, f));
@@ -285,7 +297,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const dmgMul = sp('glass') ? 1.6 : 1;
   const dealt = (f: Foe, d: number) => {
     f.hp -= d;
-    if (cls === 'warlock' && d > 0) siphon += d * 0.3;
+    if (cls === 'warlock' && d > 0) siphon += d * 0.2;
   };
   const flushSiphon = () => { if (siphon >= 1) { const amt = Math.floor(siphon); siphon -= amt; heroHeal(amt, 'Siphon restores you.'); } };
   /** All hero-side damage to foe i. mode: phys (minus DEF), magic (minus RES), true, dot (no shock/shatter). */
@@ -299,7 +311,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (sp('tidal') && R.wet > 0) mult *= 1.2;
     if (mode !== 'dot') {
       if (R.shock > 0) {
-        mult *= 1 + 0.15 * R.shock;
+        mult *= 1 + (cls === 'shaman' ? 0.3 : 0.15) * R.shock;
         if (sp('chain')) { const j = next(i); if (j >= 0) S[j].shock = Math.min(CAP.shock, S[j].shock + Math.floor(R.shock / 2)); }
         R.shock = 0;
       }
@@ -356,7 +368,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     [...run.owned.items, ...run.owned.skills, ...(run.owned.boons ?? [])].forEach(id => fromMod(modById(id)));
   }
   const pr = (x: string) => prio[x as Status] ?? 50;
-  const ORDER = REACTIONS.filter(r => r[3]).map((r, k) => ({ r, k, p: Math.min(pr(r[3]), pr(r[4])) })).sort((a, b) => a.p - b.p || a.k - b.k).map(x => x.r[0]);
+  const ORDER = [REACTIONS[0], ['Slick', '', '', 'oil', 'wet'] as const, ...REACTIONS.slice(1)].filter(r => r[3]) /* Slick (oil vs wet) is a rule, not a reaction */.map((r, k) => ({ r, k, p: Math.min(pr(r[3]), pr(r[4])) })).sort((a, b) => a.p - b.p || a.k - b.k).map(x => x.r[0]);
   const pend = new Map<number, Record<string, number>>(); // foe -> its statuses before this batch
   let batch = 0;
   const batched = (fn: () => void) => { batch++; try { fn(); } finally { batch--; } if (!batch) flush(); };
@@ -394,7 +406,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
             if (!(R.oil && R.wet)) { ok = false; break; }
             const oilFirst = before.oil && !before.wet ? true : before.wet && !before.oil ? false : pr('oil') <= pr('wet');
             if (oilFirst) { R.oil--; R.wet = 0; } else { R.wet--; R.oil = 0; }
-            ev('react', `Slick! ${oilFirst ? 'The oil sheds the water' : 'The water washes off the oil'} on ${the(t)}.`, -1, i, 0, true, 'react');
+            ev('status', `${oilFirst ? 'The oil sheds the water' : 'The water washes off the oil'} on ${the(t)}.`, -1, i, 0, true, oilFirst ? 'oil' : 'wet');
             break;
           }
           case 'Conduct': {
@@ -484,6 +496,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
           s[a.stat] += n; if (curTrig === 'start') timed.push({ stat: a.stat, n, left: START_TURNS });
           ev('status', `${who}: +${n} ${a.stat.toUpperCase()}${curTrig === 'start' ? ` for ${START_TURNS} turns` : ''}.`, -1, -1, n, false, 'buff'); break;
         }
+        case 'self': hex(a.s, a.n, who); break;
         case 'gold': run.gold += a.n; ev('gold', `${who}: +${a.n} gold.`, -1, -1, a.n, false, 'gold'); break;
       }
     }
@@ -511,7 +524,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const rotation = rotationOf(run.day, run.owned);
   let spellIx = 0, casts = 0;
   const cost = (x: Spell) => spellMp(SPELLS[x].mp, cls === 'mage');
-  const magicHit = (i: number, mult: number) => harm(i, s.mag * mult * SPELL_POWER, 'magic');
+  const magicHit = (i: number, mult: number) => { const d = harm(i, s.mag * mult * SPELL_POWER, 'magic'); if (cls === 'lich' && d > 0) heroHeal(d * 0.2, 'Your phylactery drinks it in.'); return d; };
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
@@ -519,7 +532,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const base0 = { atk: s.atk, def: s.def, mag: s.mag, res: s.res, spd: s.spd };
   heroBadges = () => [
     barrier > 0 && `barrier${Math.round(barrier)}`, poison > 0 && `poison${poison}`,
-    H.bleed > 0 && `hbleed${H.bleed}`, H.mark > 0 && `hmark${H.mark}`, H.burn > 0 && `hburn${H.burn}`, H.chill > 0 && `hchill${H.chill}`, H.tracked > 0 && 'htracked',
+    H.bleed > 0 && `hbleed${H.bleed}`, H.mark > 0 && `hmark${H.mark}`, H.burn > 0 && `hburn${H.burn}`, H.chill > 0 && `hchill${H.chill}`, H.shock > 0 && `hshock${H.shock}`, H.tracked > 0 && 'htracked',
     ...(['atk', 'def', 'mag', 'res', 'spd'] as const).map(k => { const d = s[k] - base0[k] + (k === 'atk' ? frenzy : 0); return d > 0 ? `${k}+${d}` : d < 0 ? `${k}${d}` : ''; }),
     stand && 'stand', wind && 'wind',
   ].filter(Boolean).join(' ');
@@ -555,14 +568,14 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     }
     reap();
     casts++;
-    if (sp('prism') && alive()) { const k = (['burn', 'chill', 'shock'] as Status[])[(casts - 1) % 3]; const j = ti >= 0 && foes[ti].hp > 0 ? ti : lowest(); if (j >= 0) { apply(j, k, 2); ev('status', `Prism: ${STATUS_LABEL[k]} 2 on ${the(foes[j])}.`, -1, j, 2, false, k); } }
+    if (sp('prism') && alive()) { const k = (['burn', 'chill', 'shock'] as Status[])[(n - 1) % 3]; /* one element per room, so Prism alone never reacts */ const j = ti >= 0 && foes[ti].hp > 0 ? ti : lowest(); if (j >= 0) { apply(j, k, 2); ev('status', `Prism: ${STATUS_LABEL[k]} 2 on ${the(foes[j])}.`, -1, j, 2, false, k); } }
     trig('cast', ti >= 0 && foes[ti].hp > 0 ? ti : lowest());
     flushSiphon();
   };
   const castSpell = (): boolean => {
     if (!rotation.length) return false;
     const x = rotation[spellIx % rotation.length];
-    const c = cost(x);
+    const c = spellIx < rotation.length ? Math.ceil(cost(x) / 2) : cost(x); // first cycle through the spellbook: half MP
     if (mp >= c) mp -= c;
     else if (sp('bloodmagic') && hp > c * 2 + 1) { hp -= c * 2; ev('hit', `You pay ${c * 2} HP in blood.`, -1, -1, c * 2, true, 'bleed'); }
     else return false; // not enough mana for the next spell: plain attack
@@ -601,6 +614,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (any) ev('spell', `Splash! (${spl} to others)`, -1, -2, spl);
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'Lifesteal heals you.');
+    if (cls === 'jester' && foes[ti].hp > 0) { const k = (['wet', 'oil', 'shock'] as Status[])[(n - 1) % 3]; apply(ti, k, 2); } // Mayhem: one trick per room
     trig('hit', ti, dmg);
     if (crit) trig('crit', ti, dmg);
     reap(); flushSiphon();
@@ -616,8 +630,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     trig('turn', lowest());
     if (!alive()) return;
     castSpell(); // the next spell in the rotation, if there's MP for it...
-    if (cls === 'mage' && alive()) castSpell(); // Arcane Flow: a second spell
-    if (cls === 'ranger' && actions % 3 === 0 && alive()) volley();
+    if (cls === 'mage' && alive() && actions % 2 === 0) castSpell(); // Arcane Flow: a second spell every other turn
+    if (cls === 'ranger' && actions % 2 === 0 && alive()) volley();
     if (alive()) { // ...then a weapon attack, every turn
       strike();
       if ((cls === 'monk' || (cls === 'berserker' && hp < s.maxHp * 0.5)) && alive()) strike();
@@ -642,7 +656,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
     let dmg = Math.max(1, Math.round((raw - (magic ? s.res : s.def)) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
-    if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.6)); s.def++; s.res++; }
+    if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.def++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); soak(ab); dmg -= ab;
@@ -662,7 +676,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
     if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
     if (hp <= 0 && run.revivesUsed < s.revives) {
-      run.revivesUsed++; hp = s.maxHp * (cls === 'lich' && run.revivesUsed === 1 ? 0.25 : 0.5); poison = 0; H.bleed = H.burn = H.chill = H.mark = 0;
+      run.revivesUsed++; hp = s.maxHp * (cls === 'lich' && run.revivesUsed === 1 ? 0.4 : 0.5); poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
       ev('revive', 'A holy light restores you!', -1, -1, Math.round(hp));
     }
   };
@@ -737,6 +751,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       }
       if (H.burn > 0) { const d = H.burn; lose(d); H.burn = Math.floor(H.burn / 2); ev('hit', `You burn for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) break; }
       if (H.bleed > 0) { const d = H.bleed; lose(d); if (!H.tracked) H.bleed--; ev('hit', `You bleed for ${d}.`, -1, -1, d, false); afterHit(); if (hp <= 0) break; }
+      if (H.shock > 0) { const d = 2 * H.shock; lose(d); H.shock--; ev('hit', `The shock jolts you for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) break; }
       if (H.chill > 0) H.chill--;
       act();
     }
@@ -766,7 +781,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   run.mpLost = Math.round(base.maxMp - Math.min(mp, base.maxMp));
   return { events, foes: start };
 }
-const HERO_COND: Record<HeroCond, string> = { bleed: 'Bleeding', mark: 'Marked', burn: 'Burning', chill: 'Chilled', poison: 'Poisoned', tracked: 'Tracked' };
+const HERO_COND: Record<HeroCond, string> = { bleed: 'Bleeding', mark: 'Marked', burn: 'Burning', chill: 'Chilled', poison: 'Poisoned', tracked: 'Tracked', shock: 'Shocked' };
 const STATUS_LABEL: Record<Status, string> = { burn: 'Burn', chill: 'Chill', shock: 'Shock', poison: 'Poison', bleed: 'Bleed', wet: 'Wet', oil: 'Oil', mark: 'Mark', confuse: 'Confusion', tracked: 'Tracked' };
 
 /** The free item after clearing room n. Fixed for the day, whatever the hero owns or plays as. */

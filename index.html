@@ -686,6 +686,23 @@ body.at-home > header, body.at-home > main, body.at-home > footer{display:none !
 .logo-ic{width:36px;height:36px;image-rendering:pixelated;filter:drop-shadow(2px 2px 0 rgba(0,0,0,.35))}
 @media (max-width:600px){.logo-ic{width:26px;height:26px}.logo{gap:6px}}
 body.lite .home-cta p.lede, body.lite .home-cta p.mute{display:block !important}
+
+/* almanac reactions: one tidy card each */
+.rx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:8px}
+.rx{background:#2b2142;border:2px solid #1d1418;border-top:5px solid var(--rc);border-radius:4px;padding:8px 10px 10px;box-shadow:0 3px 0 #1d1418;display:grid;gap:6px;align-content:start}
+.rx b{font-family:Silkscreen,monospace;font-weight:400;font-size:15px;letter-spacing:1px;color:var(--rc)}
+.rx-in{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rx-in em{font-style:normal;color:#8b9bb4;font-size:13px}
+.chip{font-style:normal;font-size:13px;color:var(--c);border:2px solid var(--c);border-radius:4px;padding:1px 6px;background:rgba(0,0,0,.25);white-space:nowrap}
+.rx p{margin:0;font:400 16px/1.25 var(--body);color:#d8d0c4}
+
+/* battle HUD: conditions on you sit under the HP bar in a fixed-height row; your stats always on show */
+.hud #a-hs{flex:1 1 100%;min-height:30px;display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;overflow:hidden;max-height:30px}
+.hud #a-hs:empty::before{content:"No conditions";font-size:13px;color:#6a6a8a;line-height:28px}
+.hstats{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px 14px;font:400 15px var(--body);color:#e8dcc4}
+.hstats span{white-space:nowrap}
+.hstats i{font-style:normal;font-family:Silkscreen,monospace;font-size:11px;color:#8b9bb4;margin-right:5px;letter-spacing:1px}
+.hstats .up{color:#6fe39a}.hstats .dn{color:#ff7a6a}
 </style>
 </head>
 <body>

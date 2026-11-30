@@ -4,7 +4,8 @@ import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
 import { SKILLS, CLASSES, ITEMS, STATUS_INFO } from './data';
 import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
-import { kClass, kMonster, kItemTile, kSnap } from './kenney';
+import { kClass, kMonster, kItemTile, kSnap, kNpc } from './kenney';
+export { kNpc };
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
 

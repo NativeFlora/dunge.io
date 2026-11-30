@@ -201,6 +201,22 @@ export function kClass(id: string, unarmed = false): string | undefined {
   const k = 'c:' + id + (unarmed ? ':u' : ''); if (!cache.has(k)) cache.set(k, drawSpec(s, false).toDataURL());
   return cache.get(k);
 }
+/** Friendly folk between rooms: plain Tiny Dungeon townsfolk, never armed. The base figure follows the NPC's
+ *  calling, its clothes take the NPC's colour, and the hair and skin vary by name so no two look alike. */
+const NPC_TILE: Record<string, number[]> = {
+  mage: [84, 100], cleric: [100, 99], monk: [111, 88], ranger: [112, 85], knight: [97, 98], berserker: [87, 86], rogue: [99, 85], warlock: [86, 111],
+};
+const NPC_HAIR = ['black', 'blonde', 'red', 'white', 'brown', 'ginger', 'dark'];
+const NPC_SKIN = ['#f7c282', '#e19a65', '#cf8254', '#bd6c4a', '#f4d6b0'];
+export function kNpc(seed: string, role: string, color: string): string {
+  const k = 'n:' + seed + role + color; if (cache.has(k)) return cache.get(k)!;
+  let h = 0; for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const pool = NPC_TILE[role] ?? [85, 99, 98, 86], t = pool[h % pool.length];
+  const used = [...(CLOTH[t] ?? []), ...(HAIR[t] ?? [])], skinOk = !used.some(c => c === 'J' || c === 'N' || c === 'C');
+  const map = look(t, color, NPC_HAIR[(h >>> 3) % NPC_HAIR.length], skinOk ? NPC_SKIN[(h >>> 6) % NPC_SKIN.length] : undefined);
+  cache.set(k, drawSpec({ t, map }, false).toDataURL());
+  return cache.get(k)!;
+}
 export function kMonster(name: string): string | undefined {
   const s = K_MON[name]; if (!s) return undefined;
   const k = 'm:' + name; if (!cache.has(k)) cache.set(k, drawSpec(s, true).toDataURL());

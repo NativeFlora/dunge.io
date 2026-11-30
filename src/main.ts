@@ -6,7 +6,7 @@ import {
 import { hashStr, utcDate } from './rng';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
-import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
+import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
@@ -527,7 +527,7 @@ function htmlShop() {
   const boss = next % DAILY_ROOMS === 0;
   if (!say) say = oneOf(SHOP_HELLO);
   return `
-  <section class="keeper">${img(classSprite('rogue', '#ffb84a'), 'px big char')}<div><div class="npc-name">Mumble, the shopkeeper</div>${talk(say)}</div></section>
+  <section class="keeper">${img(kNpc('mumble', 'rogue', '#ffb84a'), 'px big char')}<div><div class="npc-name">Mumble, the shopkeeper</div>${talk(say)}</div></section>
   ${heroBar()}
   <section class="card">
     <div id="detail" class="detail"></div>
@@ -593,7 +593,7 @@ function htmlNpc() {
   return `
   ${heroBar()}
   <section class="card npc">
-    <div class="npc-head">${img(classSprite(npc.look[0], npc.look[1], true), 'px big char npc-spr')}
+    <div class="npc-head">${img(kNpc(npc.id, npc.look[0], npc.look[1]), 'px big char npc-spr')}
       <div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
       <div class="purse col">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold<span class="sep"></span>${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="offers">${offers || '<p class="mute">Nothing for you here today. Maybe next time.</p>'}</div>

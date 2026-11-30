@@ -47,16 +47,16 @@ export const STATUS_INFO: Record<Status, { name: string; icon: string; color: st
   shock: { name: 'Shock', icon: '⚡', color: '#ffe14a', desc: 'Next hit it takes deals +15% per stack.' },
   poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Takes 2.2x its stacks as damage each turn. Never fades.' },
   bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'Takes 2.2x its stacks as damage whenever it attacks, then loses one stack.' },
-  wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Primes Chill (instant freeze), Shock (arcs to every wet foe) and puts out Burn (steam blinds).' },
-  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Burn on an oiled foe explodes for 5x (oil + burn), splashing half to the others.' },
+  wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Reacts with Chill (Freeze), Shock (Conduct) and Burn (Steam). Each reaction uses only 1 stack.' },
+  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Burn on an oiled foe explodes (uses 1 Oil and 1 Burn), splashing half to the others.' },
   mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: 'Takes +10% damage from everything per stack (max 10).' },
 };
 export const REACTIONS = [
-  ['Explosion', 'Burn + Oil', 'Big blast on the target, half to every other foe.'],
-  ['Steam', 'Burn + Wet', 'Puts the fire out and blinds: its next attack misses. Then it can\'t be blinded or frozen for 2 turns (bosses 3).'],
-  ['Thaw', 'Burn + Chill', 'Melts the chill for a burst of 3x chill + burn damage.'],
-  ['Freeze', 'Chill + Wet', 'Frozen at once: skips its next turn. Then it can\'t be frozen or blinded for 2 turns (bosses 3).'],
-  ['Conduct', 'Shock + Wet', 'Arcs 4x shock damage to every wet foe.'],
+  ['Explosion', 'Burn + Oil', 'Uses 1 Oil and 1 Burn: 5x (1 + the Burn applied) on the target, half to every other foe.'],
+  ['Steam', 'Burn + Wet', 'Uses 1 Burn and 1 Wet: its next attack misses. Then it can\'t be blinded or frozen for 2 turns (bosses 3).'],
+  ['Thaw', 'Burn + Chill', 'Uses 1 Burn and 1 Chill for a burst of 3x Chill + Burn damage.'],
+  ['Freeze', 'Chill + Wet', 'Uses 1 Chill and 1 Wet: frozen at once, skips its next turn. Then it can\'t be frozen or blinded for 2 turns (bosses 3).'],
+  ['Conduct', 'Shock + Wet', 'Uses 1 Shock: arcs 4x the Shock applied to every wet foe. Wet stays.'],
   ['Toxic smoke', 'Poison + Burn', 'Half its poison spreads to every other foe.'],
   ['Shatter', 'Hit on Frozen', 'Hits deal +50% and break the ice.'],
 ] as const;

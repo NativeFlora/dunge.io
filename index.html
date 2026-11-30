@@ -568,6 +568,48 @@ button.primary { background: #feae34 !important; color: #3f2631 !important; box-
 .alm-head { background: #3f2631 !important; }
 .alm-card { box-shadow: 0 0 0 3px #bd6c4a, 6px 6px 0 #1d1418 !important; }
 .unit .nm span { background: rgba(38,43,68,.85); color: #e4edf9; padding: 1px 5px; box-shadow: 0 0 0 2px #1d1418; }
+
+/* mobile arena: grow the room instead of pushing sprites out of it, and shrink crowds */
+@media (max-width: 600px) {
+  .stage { height: auto !important; min-height: 250px; padding: 40px 3% 18px !important; grid-template-columns: 0.8fr 1.6fr; align-content: end; }
+  .side.f { gap: 4px 2% !important; }
+  .side.f.n3, .side.f.n4, .side.f.n5, .side.f.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .side.f.n2 .spr { width: 60px !important; }
+  .side.f.n3 .spr, .side.f.n4 .spr, .side.f.n5 .spr, .side.f.n6 .spr { width: 46px !important; }
+  .side.h .spr { width: 64px !important; }
+  .unit { min-width: 0; max-width: 100%; }
+  .nm { font-size: 12px !important; max-width: 100%; }
+  .nm span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .nm .bar { width: 44px !important; height: 6px !important; }
+  .big .nm .bar { width: 90px !important; }
+  .badges { max-width: 100%; gap: 1px; min-height: 0; }
+  .bdg { font-size: 11px !important; line-height: 12px !important; padding: 0 2px !important; border-width: 1px !important; }
+}
+
+/* touch + tooltips on: tip text inside the boxes */
+.tipin { display: none; }
+body.tipsin .tipin { display: block; font: 400 15px var(--body); line-height: 1.15; color: #e4edf9; text-align: center; padding: 2px 4px 0; white-space: normal; word-break: break-word; }
+body.tipsin .tile .tipin, body.tipsin .clscard .tipin { font-size: 14px; color: #c0cbdc; }
+body.tipsin .stat { flex-wrap: wrap; height: auto !important; }
+body.tipsin .stat .tipin { flex-basis: 100%; text-align: left; font-size: 13px; color: #aab7cc; padding: 2px 0 0; }
+body.tipsin .kit { flex-direction: column; }
+body.tipsin .kit-i { display: grid; grid-template-columns: 30px 1fr; width: auto; height: auto; gap: 6px; align-items: center; padding: 3px; }
+body.tipsin .kit-i .tipin { text-align: left; font-size: 14px; }
+body.tipsin .hud .kit { flex-direction: row; }
+body.tipsin .foes li .tipin, body.tipsin .abil li .tipin { text-align: left; font-size: 14px; color: #aab7cc; grid-column: 1 / -1; }
+
+/* bigger, easier text: tooltips and almanac */
+#tip { font: 400 19px/1.2 var(--body) !important; max-width: min(360px, calc(100vw - 16px)) !important; padding: 10px 12px !important; }
+#tip b { font-size: 13px !important; letter-spacing: .5px; margin-bottom: 5px !important; }
+#tip p { margin: 4px 0 0 !important; }
+.alm-row { font: 400 19px/1.25 var(--body) !important; grid-template-columns: minmax(130px, 220px) 1fr !important; padding: 8px 0 !important; }
+.alm-row b { font-weight: 400; color: #fee761 !important; }
+.alm-intro { font: 400 18px/1.25 var(--body); color: #aab7cc; margin: 2px 0 8px; }
+.alm-body h3 { font-size: 16px !important; }
+.alm-body h4 { font-size: 13px !important; margin-top: 14px !important; }
+.alm-head nav a { font: 400 17px var(--body) !important; padding: 4px 10px !important; }
+.alm-head nav a.on { background: #feae34 !important; color: #3f2631 !important; }
+@media (max-width: 600px) { .alm-row { grid-template-columns: 1fr !important; gap: 2px !important; } .alm-head { padding: 10px !important; } }
 </style>
 </head>
 <body>

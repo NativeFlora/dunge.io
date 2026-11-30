@@ -15,7 +15,7 @@ export interface Day {
 }
 
 /** Monster strength multipliers: rooms 1-4, boss toughness (index 4) and boss damage (index 5), used when a day has no calibrated entry. */
-export const DEFAULT_DIFF = [7.46, 5.75, 3.4, 3.94, 5.45, 10.23]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
+export const DEFAULT_DIFF = [7.58, 5.85, 3.47, 3.98, 5.45, 10.59]; // rooms 1-4, boss HP, boss damage (median of the calibrated days)
 const BY_ID = new Map<string, Mod>();
 export const modById = (id: string) => {
   if (!BY_ID.size) [...ITEMS, ...SKILLS, ...BOONS].forEach(m => BY_ID.set(m.id, m));
@@ -319,22 +319,23 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (!quiet && sp('sage')) n += 1;
     if (cls === 'warlock') n += 1;
     if (k === 'burn' && sp('kiln')) n *= 2;
-    const add = (x: Status, v: number) => { R[x] = Math.min(CAP[x], R[x] + v); };
+    const add = (x: Status, v: number) => { if (v > 0) R[x] = Math.min(CAP[x], R[x] + v); };
     const smoke = () => {
       const share = Math.floor(R.poison / 2);
       if (share > 0) { foes.forEach((o, j) => { if (j !== i && o.hp > 0) S[j].poison = Math.min(CAP.poison, S[j].poison + share); }); react(i, 'Toxic smoke', 0); }
     };
     switch (k) {
+      // Reactions use up one stack of each input; whatever is left over stays on the foe.
       case 'burn':
-        if (R.wet > 0) { R.wet = 0; blind(i); react(i, 'Steam', 0); return; }
-        if (R.oil > 0) { const d = 5 * (R.oil + n); R.oil = 0; add('burn', n); react(i, 'Explosion', d, true); }
-        else if (R.chill > 0) { const d = 3 * R.chill + n; R.chill = 0; add('burn', n); react(i, 'Thaw', d); }
+        if (R.wet > 0) { R.wet--; blind(i); react(i, 'Steam', 0); add('burn', n - 1); if (R.poison > 0 && n > 1) smoke(); return; }
+        if (R.oil > 0) { const d = 5 * (1 + n); R.oil--; add('burn', n - 1); react(i, 'Explosion', d, true); }
+        else if (R.chill > 0) { const d = 3 * R.chill + n; R.chill--; add('burn', n - 1); react(i, 'Thaw', d); }
         else add('burn', n);
         if (R.poison > 0) smoke();
         return;
       case 'chill':
-        if (R.wet > 0) { R.wet = 0; freeze(i); react(i, 'Freeze', 0); return; }
-        if (R.burn > 0) { const d = 3 * n + R.burn; R.burn = 0; react(i, 'Thaw', d); return; }
+        if (R.wet > 0) { R.wet--; freeze(i); react(i, 'Freeze', 0); if (n > 1) R.chill = Math.min(4, R.chill + n - 1); return; }
+        if (R.burn > 0) { const d = 3 * n + R.burn; R.burn--; react(i, 'Thaw', d); n--; if (n <= 0) return; }
         R.chill += n;
         if (R.chill >= 5) { R.chill = 0; if (R.guard > 0) freeze(i); else { R.frozen = 1; ev('react', `${cap(the(foes[i]))} is frozen solid!`, -1, i, 0, true, 'chill'); } }
         return;
@@ -345,11 +346,12 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
           foes.forEach((o, j) => { if (o.hp > 0 && (j === i || S[j].wet > 0 || sp('stormheart'))) { harm(j, d, 'true'); any++; } });
           ev('spell', `Conduct! Lightning arcs through ${any} foe${any > 1 ? 's' : ''} for ${d}.`, -1, -2, d, true, 'shock');
           trig('react', i);
+          add('shock', n - 1);
           return;
         }
         add('shock', n); return;
       case 'wet':
-        if (R.burn > 0) { R.burn = 0; blind(i); react(i, 'Steam', 0); return; }
+        if (R.burn > 0) { R.burn--; blind(i); react(i, 'Steam', 0); add('wet', n - 1); return; }
         add('wet', n); return;
       case 'poison': add('poison', n); if (R.burn > 0) smoke(); return;
       default: add(k, n);

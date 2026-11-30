@@ -191,7 +191,25 @@ function render() {
   document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
+  inlineTips(ui);
   typeTalk();
+}
+/** Touch screens can't hover, and a tap selects. With tooltips on, the tip's text is written inside each box instead. */
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+const INLINE_SEL = '.tile, .choice, .stat, .kit-i, .clscard, .foes li, .abil li';
+function inlineTips(root: HTMLElement) {
+  if (!TOUCH || document.body.classList.contains('notips')) return;
+  document.body.classList.add('tipsin');
+  root.querySelectorAll<HTMLElement>(INLINE_SEL).forEach(el => {
+    if (el.closest('.hud') || el.querySelector('.tipin')) return;
+    const lines = (el.dataset.tip ?? '').split('\n');
+    const body = (lines.length > 1 ? lines.slice(1) : lines).filter(l => l && !/^(No combos|Costs |You own|Usually |Worth )/.test(l));
+    if (el.matches('.kit-i') && lines.length > 1) body[0] = `${lines[0].replace(/ \(.*\)$/, '')}: ${body[0]}`;
+    if (!body.length) return;
+    const d = document.createElement('div'); d.className = 'tipin';
+    d.textContent = (el.matches('.stat, .foes li') ? body.slice(0, 2) : body.slice(0, 1)).join(' ');
+    el.appendChild(d); el.dataset.inline = '1';
+  });
 }
 
 const STAT_TIP: Record<string, string> = {
@@ -864,11 +882,13 @@ function setInfo(on: boolean) {
   document.body.classList.add('lite'); document.body.classList.toggle('notips', !on);
   try { localStorage.setItem('dunge.tips', on ? '1' : '0'); } catch { /* private mode */ }
   const b = document.getElementById('nav-info'); if (b) { b.classList.toggle('on', on); b.textContent = on ? 'Tooltips: on' : 'Tooltips: off'; }
+  if (!on) document.body.classList.remove('tipsin');
+  if (typeof ui !== 'undefined' && mode !== 'battle') render();
 }
 setInfo((() => { try { return localStorage.getItem('dunge.tips') !== '0'; } catch { return true; } })());
 
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
-function almanacHtml() {
+function almanacHtml(page = almPage) {
   const row = (name: string, body: string, pre = '') => `<div class="alm-row"><b>${pre}${h(name)}</b><span>${h(body)}</span></div>`;
   const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i style="color:${s.color}">${s.icon}</i> `); }).join('')
     + row('Frozen', 'Skips its next turn. The next hit on it deals +50% and breaks the ice.', '<i style="color:#8ae0ff">✱</i> ')
@@ -900,23 +920,48 @@ function almanacHtml() {
     ['Level', 'Bought with xp at any time outside a fight. Raises every stat from the next room.'],
   ];
   const foes = Object.entries(ABILITY_TIP).map(([k, v]) => row(ABILITY_DESC[k as keyof typeof ABILITY_DESC] ?? k, v)).join('');
-  const sec = (id: string, title: string, intro: string, body: string) => `<section id="alm-${id}"><h3>${title}</h3>${intro ? `<p class="mute small">${intro}</p>` : ''}${body}</section>`;
+  // ---- what matters right now: the gear on show (shop, offers, loot, kit), the class, and the foes ahead ----
+  const ctxMods: Mod[] = [...run.owned.items, ...run.owned.skills].map(modById);
+  if (mode === 'shop') ctxMods.push(...run.day.shop.items, ...run.day.shop.skills);
+  if (mode === 'npc') run.offers.forEach(o => { const [k, id] = o.key.split(':'); if (k === 'item' || k === 'skill') ctxMods.push(modById(id)); });
+  if (mode === 'choice') ctxMods.push(lootFor(run));
+  const corpus = [run.day.cls.desc, ...ctxMods.map(m => m.desc), ...(mode === 'npc' ? run.offers.map(o => o.desc) : [])].join(' \n ');
+  const foesNow = mode === 'battle' ? bFoes : mode === 'title' ? [] : roomFoes(run.day, Math.min(run.room + 1, 999));
+  const traits = new Set<string>([...foesNow.flatMap(f => f.abil), ...(mode === 'title' ? run.day.boss.abil : [])]);
+  const has = (re: RegExp) => re.test(corpus);
+  const sts = (Object.keys(STATUS_INFO) as Status[]).filter(k => has(new RegExp(`\\b${STATUS_INFO[k].name}\\b`)));
+  const nowConds = sts.map(k => { const x = STATUS_INFO[k]; return row(x.name, x.desc, `<i style="color:${x.color}">${x.icon}</i> `); }).join('');
+  const nowReacts = REACTIONS.filter(([, w]) => { const [x, y] = w.split(' + '); return sts.some(k => STATUS_INFO[k].name === x) && (y === 'Frozen' || /Hit on/.test(w) || sts.some(k => STATUS_INFO[k].name === y)); })
+    .map(([n, w, d]) => row(`${n} (${w})`, d)).join('');
+  const nowKeys = ctxMods.filter(m => m.spec?.length).map(m => row(m.name, m.desc)).join('');
+  const TERM_RE: Record<string, RegExp> = { Crit: /[Cc]rit/, 'Crit damage': /crit damage/, Evade: /[Ee]vade/, Rest: /Rest/, 'Spell rotation': /Spell \(/, Splash: /splash/i, Execute: /[Ee]xecute/,
+    Reflect: /[Rr]eflect/, Lifesteal: /lifesteal/i, Barrier: /barrier/i, 'Battle start': /Battle start/, 'Potion / Revive': /potion|[Rr]evive/i, Pets: /[Pp]et/ };
+  const nowTerms = terms.filter(([n]) => (TERM_RE[n] ? has(TERM_RE[n]) : mode === 'title' && ['HP', 'MP', 'ATK / DEF', 'MAG / RES', 'SPD'].includes(n))).map(([n, d]) => row(n, d)).join('');
+  const nowFoes = [...traits].map(k => row(ABILITY_DESC[k as keyof typeof ABILITY_DESC] ?? k, ABILITY_TIP[k])).join('');
+  const where = { title: 'Before the run', shop: 'In the shop', npc: 'Between rooms', choice: 'Picking a reward', battle: 'In battle', victory: 'After the boss', end: 'Run over', board: 'Leaderboard' }[mode] ?? '';
+  const part = (t: string, body: string) => (body ? `<h4>${t}</h4>${body}` : '');
+  const now = part('Conditions you can apply', nowConds) + part('Reactions in reach', nowReacts) + part('Keystones on show', nowKeys) + part('Terms on your gear', nowTerms)
+    + part(mode === 'battle' ? 'Foe traits in this fight' : mode === 'title' ? "The boss's traits" : 'Foe traits in the next room', nowFoes);
+  const PAGES: [string, string, string, string][] = [
+    ['now', 'Right now', `${where}: only what's on show or in your kit.`, now || '<p class="mute">Nothing special here yet. The other pages have everything.</p>'],
+    ['cond', 'Conditions', 'Statuses you put on foes. Stacks add up; most have a cap.', conds],
+    ['react', 'Reactions', 'When a foe already has one status and gets another, they react. A reaction uses 1 stack of each input; the rest stays.', reacts],
+    ['combo', 'Combos', '"✦ combos" marks a pick that works with something you carry. That means one of these:', [
+      row('Reaction pair', 'One gear applies a status, another applies the status it reacts with (see Reactions).'),
+      row('Feeds a keystone', 'One gear applies a status that a keystone makes stronger.'),
+      row('Reaction booster', 'Gear that powers up reactions, with gear that starts them.'),
+      row('Pets', 'Pets with Pack Whistle or Beast Bond.'),
+      row('Spells', 'Spells with Spellweave, Prism, Ouroboros or Hemomancer Ring.'),
+    ].join('') + `<h4>Keystones</h4>` + keyRows],
+    ['terms', 'Terms', '', terms.map(([n, d]) => row(n, d)).join('')],
+    ['foes', 'Foe traits', '', foes],
+  ];
+  const cur = PAGES.find(x => x[0] === page) ?? PAGES[0];
   return `<div class="alm-card" role="dialog" aria-label="Almanac">
-    <div class="alm-head"><h2>Almanac</h2><nav>${[['cond', 'Conditions'], ['react', 'Reactions'], ['combo', 'Combos'], ['terms', 'Terms'], ['foes', 'Foe traits']].map(([id, t]) => `<a href="#alm-${id}" data-alm="${id}">${t}</a>`).join('')}</nav><button class="alm-x" data-nav="almanac" aria-label="Close">✕</button></div>
-    <div class="alm-body">
-      ${sec('cond', 'Conditions', 'Statuses you put on foes. Stacks add up; most have a cap.', conds)}
-      ${sec('react', 'Reactions', 'When a foe already has one status and gets another, they react. The first status is used up.', reacts)}
-      ${sec('combo', 'Combos', 'In the shop and between rooms, "✦ combos" marks a pick that works with something you carry. That means one of these:', [
-        row('Reaction pair', 'One gear applies a status, another applies the status it reacts with (see Reactions).'),
-        row('Feeds a keystone', 'One gear applies a status that a keystone below makes stronger.'),
-        row('Reaction booster', 'Gear that powers up reactions, with gear that starts them.'),
-        row('Pets', 'Pets with Pack Whistle or Beast Bond.'),
-        row('Spells', 'Spells with Spellweave, Prism, Ouroboros or Hemomancer Ring.'),
-      ].join('') + `<h4>Keystones</h4>` + keyRows)}
-      ${sec('terms', 'Terms', '', terms.map(([n, d]) => row(n, d)).join(''))}
-      ${sec('foes', 'Foe traits', '', foes)}
-    </div></div>`;
+    <div class="alm-head"><h2>Almanac</h2><nav>${PAGES.map(([id, t]) => `<a href="#" data-alm="${id}" class="${id === cur[0] ? 'on' : ''}">${t}</a>`).join('')}</nav><button class="alm-x" data-nav="almanac" aria-label="Close">✕</button></div>
+    <div class="alm-body"><section><h3>${cur[1]}</h3>${cur[2] ? `<p class="alm-intro">${h(cur[2])}</p>` : ''}${cur[3]}</section></div></div>`;
 }
+let almPage = 'now';
 function toggleAlmanac(open?: boolean) {
   let el = document.getElementById('almanac');
   if (!el) { el = document.createElement('div'); el.id = 'almanac'; el.className = 'alm'; el.hidden = true; document.body.appendChild(el);
@@ -924,10 +969,10 @@ function toggleAlmanac(open?: boolean) {
       const t = e.target as HTMLElement;
       if (t === el || t.closest('.alm-x')) { toggleAlmanac(false); return; }
       const a = t.closest('[data-alm]') as HTMLElement | null;
-      if (a) { e.preventDefault(); el!.querySelector(`#alm-${a.dataset.alm}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      if (a) { e.preventDefault(); almPage = a.dataset.alm!; el!.innerHTML = almanacHtml(); }
     }); }
   const show = open ?? !!el.hidden;
-  if (show) el.innerHTML = almanacHtml();
+  if (show) { almPage = 'now'; el.innerHTML = almanacHtml(); }
   el.hidden = !show;
   document.getElementById('nav-alm')?.classList.toggle('on', show);
 }
@@ -1020,6 +1065,7 @@ document.addEventListener('scroll', hideTip, true);
 document.addEventListener('touchstart', e => {
   const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
   clearTimeout(tipTimer);
+  if (el && el.dataset.inline) { hideTip(); return; } // its text is already in the box
   if (el) { showTip(el); tipTimer = window.setTimeout(hideTip, 3500); } else hideTip();
 }, { passive: true });
 

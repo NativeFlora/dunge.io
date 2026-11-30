@@ -80,7 +80,7 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--mute); }
   box-shadow: 0 2px 0 rgba(255,255,255,.08) inset, 0 6px 0 var(--shadow), 0 16px 30px rgba(0,0,0,.3); }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
 @media (max-width: 720px) { .cols { grid-template-columns: minmax(0, 1fr); } }
-img.px { image-rendering: pixelated; width: 48px; height: 48px; display: block; }
+img.px { image-rendering: pixelated; width: 48px; height: 48px; display: block; flex: none; object-fit: contain; }
 img.px.sm { width: 22px; height: 22px; } img.px.big { width: 72px; height: 72px; }
 button { font: 600 15px Fredoka, sans-serif; color: var(--ink); background: var(--panel2); border: 2px solid var(--line2); border-radius: 16px; box-shadow: 0 4px 0 var(--shadow);
   padding: 12px 18px; min-height: 44px; cursor: pointer; transition: transform .08s, border-color .15s, background .15s; }
@@ -104,6 +104,7 @@ input { font: 700 16px Nunito, sans-serif; color: var(--ink); background: var(--
 .ascii { margin: 0; font: 15px/1.15 "DejaVu Sans Mono", Menlo, Consolas, monospace; color: var(--boss); text-shadow: 0 0 12px rgba(216,120,58,.5); }
 .boss-name { font-family: Fredoka, sans-serif; font-weight: 700; font-size: 24px; color: var(--boss); }
 .abil { margin: 10px 0 0; padding-left: 18px; color: var(--violet); font-size: 14px; }
+.intel { margin-top: 16px; } .abil.full li { margin: 6px 0; } .abil.full b { color: var(--violet); } .abil.full span { color: #c8c0d8; }
 .cta { display: grid; justify-items: center; gap: 12px; margin-top: 22px; text-align: center; }
 .purse { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--mute); }
 .purse b { font-family: Silkscreen, monospace; color: var(--ink); font-size: 16px; } .purse .sep { width: 14px; }
@@ -686,6 +687,36 @@ body.at-home > header, body.at-home > main, body.at-home > footer{display:none !
 .logo-ic{width:36px;height:36px;image-rendering:pixelated;filter:drop-shadow(2px 2px 0 rgba(0,0,0,.35))}
 @media (max-width:600px){.logo-ic{width:26px;height:26px}.logo{gap:6px}}
 body.lite .home-cta p.lede, body.lite .home-cta p.mute{display:block !important}
+
+/* almanac reactions: one tidy card each */
+.rx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:8px}
+.rx{background:#2b2142;border:2px solid #1d1418;border-top:5px solid var(--rc);border-radius:4px;padding:8px 10px 10px;box-shadow:0 3px 0 #1d1418;display:grid;gap:6px;align-content:start}
+.rx b{font-family:Silkscreen,monospace;font-weight:400;font-size:15px;letter-spacing:1px;color:var(--rc)}
+.rx-in{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rx-in em{font-style:normal;color:#8b9bb4;font-size:13px}
+.chip{font-style:normal;font-size:13px;color:var(--c);border:2px solid var(--c);border-radius:4px;padding:1px 6px;background:rgba(0,0,0,.25);white-space:nowrap}
+.rx p{margin:0;font:400 16px/1.25 var(--body);color:#d8d0c4}
+
+/* battle HUD: conditions on you sit under the HP bar in a fixed-height row; your stats always on show */
+.hud #a-hs{flex:1 1 100%;min-height:30px;display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;overflow:hidden;max-height:30px}
+.hud #a-hs:empty::before{content:"No conditions";font-size:13px;color:#6a6a8a;line-height:28px}
+.hstats{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px 14px;font:400 15px var(--body);color:#e8dcc4}
+.hstats span{white-space:nowrap}
+.hstats i{font-style:normal;font-family:Silkscreen,monospace;font-size:11px;color:#8b9bb4;margin-right:5px;letter-spacing:1px}
+.hstats .up{color:#6fe39a}.hstats .dn{color:#ff7a6a}
+/* replay visits: picks pop up, then warp into the stat block */
+.stage.inter .picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 640px; position: relative; z-index: 2; }
+.pick { display: grid; justify-items: center; gap: 4px; width: 92px; padding: 8px 6px; border-radius: 8px; background: rgba(12,8,20,.72); border: 2px solid #e0a040; animation: pickIn .32s cubic-bezier(.2,1.6,.4,1) backwards; transition: transform .42s cubic-bezier(.6,0,.9,.4), opacity .42s ease-in; }
+.pick img.px { width: 40px; height: 40px; } .pick span { font-size: 12px; line-height: 1.2; color: #f2e8d4; overflow-wrap: anywhere; }
+.pick.warp { opacity: 0; filter: brightness(2.2) drop-shadow(0 0 8px #fee761); }
+@keyframes pickIn { from { transform: translateY(14px) scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.stage.inter .after p { margin: 4px 0 0; }
+.stage.inter > p, .stage.inter .after p { justify-self: center; background: rgba(12,8,20,.72); padding: 4px 14px; border-radius: 8px; }
+.stage.visit { overflow: visible !important; z-index: 3; } .stage.visit .pick { position: relative; z-index: 5; }
+#r-hud { margin-top: 12px; } #r-hud .purse { display: flex; align-items: center; gap: 6px; }
+.hud.pulse { animation: hudPulse .7s ease-out; }
+@keyframes hudPulse { 0% { box-shadow: 0 0 0 0 rgba(254,231,97,.9); } 100% { box-shadow: 0 0 0 14px rgba(254,231,97,0); } }
+@media (max-width: 600px) { .pick { width: 76px; } .pick img.px { width: 32px; height: 32px; } }
 </style>
 </head>
 <body>

@@ -1,5 +1,5 @@
 // The interacting pool: 100 items and 100 skills built on statuses, reactions, triggers, pets and keystones.
-import type { Act, Fx, Mod, Spec, SpellDef, Src, Stats, Status, Trig, Who } from './data';
+import type { Act, Fx, HeroCond, Mod, Spec, SpellDef, Src, Stats, Status, Trig, Who } from './data';
 
 // ---------- builders ----------
 const st = (s: Status, n: number, to: Who = 'target'): Act => ({ k: 'st', s, n, to });
@@ -13,6 +13,8 @@ const on = (t: Trig, ...d: Act[]): Fx => ({ on: t, do: d });
 const nth = (t: Trig, n: number, ...d: Act[]): Fx => ({ on: t, n, do: d });
 const vs = (t: Trig, s: Status, ...d: Act[]): Fx => ({ on: t, if: s, do: d });
 const pet = (say: string, ...d: Act[]): Fx => ({ on: 'turn', do: d, say });
+/** The price of power: a condition on yourself. */
+const self = (s: HeroCond, n: number): Act => ({ k: 'self', s, n });
 
 type Art = [string, (string | undefined)[]];
 export const NEW_ITEM_ART: Record<string, Art> = {};
@@ -120,7 +122,7 @@ export const NEW_ITEMS: Mod[] = [
   I('toad', 'Pet Toad', 39, 'Each turn it licks the weakest foe: 1 dmg + Poison 1', 'poison', ['frog', pal('green')], { fx: [pet('Your toad licks', dmg('flat', 1, 'lowest'), st('poison', 1, 'lowest'))] }),
   I('gland', 'Venom Gland', 45, 'Hits on poisoned foes deal +30% ATK', 'poison', ['gland', pal('poison')], { fx: [vs('hit', 'poison', dmg('atk', 0.3))] }),
   I('blightbow', 'Blight Bow', 54, '+6 ATK. Hits Poison 2', 'poison', ['bow', pal('poison')], { stats: { atk: 6 }, fx: [on('hit', st('poison', 2))] }),
-  I('censer', 'Smoking Censer', 57, 'Battle start: Poison 2 and Burn 1 to all (toxic smoke!)', 'poison', ['lamp', pal('poison')], { fx: [on('start', st('poison', 2, 'all'), st('burn', 1, 'all'))] }),
+  I('censer', 'Smoking Censer', 57, 'Battle start: Poison 3 to all', 'poison', ['lamp', pal('poison')], { fx: [on('start', st('poison', 3, 'all'))] }),
   I('hydrafang', 'Hydra Fang', 60, 'Poison damage heals you for half', 'poison', ['fang', pal('poison')], { spec: ['hydra'] }),
   I('plaguemask', 'Plague Mask', 66, '+6 DEF. Each turn: Poison 1 to all', 'poison', ['mask', pal('oil')], { stats: { def: 6 }, fx: [on('turn', st('poison', 1, 'all'))] }),
   // blood
@@ -145,9 +147,9 @@ export const NEW_ITEMS: Mod[] = [
   // oil
   I('oilflask', 'Oil Flask', 18, 'Battle start: Oil 2 to all', 'oil', ['flask', pal('oil')], { fx: [on('start', st('oil', 2, 'all'))] }),
   I('greasy', 'Greasy Gloves', 27, '+3 ATK. Hits Oil 1', 'oil', ['gauntlet', pal('oil')], { stats: { atk: 3 }, fx: [on('hit', st('oil', 1))] }),
-  I('molotov', 'Molotov', 33, 'Every 4th hit: Oil 2 + Burn 2 the target', 'oil', ['potion', pal('fire')], { fx: [nth('hit', 4, st('oil', 2), st('burn', 2))] }),
+  I('molotov', 'Molotov', 33, 'Every 4th hit: Oil 3 the target', 'oil', ['potion', pal('fire')], { fx: [nth('hit', 4, st('oil', 3))] }),
   I('beetle', 'Pet Beetle', 36, 'Each turn it rolls into the weakest foe: 2 dmg + Oil 1', 'oil', ['beetle', ['#4a8a6a', '#1e3a2e', '#8ae0b0', '#ffd84a']], { fx: [pet('Your beetle rolls', dmg('flat', 2, 'lowest'), st('oil', 1, 'lowest'))] }),
-  I('oillamp', 'Oil Lamp', 45, 'Battle start: Oil 2 to all, then Burn 1 the strongest (boom)', 'oil', ['lamp', pal('gold')], { fx: [on('start', st('oil', 2, 'all'), st('burn', 1, 'highest'))] }),
+  I('oillamp', 'Oil Lamp', 45, 'Battle start: Oil 3 to all', 'oil', ['lamp', pal('gold')], { fx: [on('start', st('oil', 3, 'all'))] }),
   I('keg', 'Powder Keg', 57, 'When a foe falls: 12 dmg + Oil 1 to all', 'oil', ['bomb', ['#3a3a4a', '#16161e', '#8a8aa0', '#ff7a3c']], { fx: [on('kill', dmg('flat', 12, 'all'), st('oil', 1, 'all'))] }),
   I('apron', 'Alchemist Apron', 63, 'Reactions deal double damage', 'oil', ['robe', pal('violet')], { spec: ['alchemy'] }),
   // hunt / mark
@@ -182,7 +184,7 @@ export const NEW_ITEMS: Mod[] = [
   I('contagion', 'Contagion Jar', 54, 'When a foe falls, its statuses spread to every other foe', 'odd', ['jar', pal('poison')], { spec: ['contagion'] }),
   I('glasssword', 'Glass Sword', 57, 'Deal +60% damage. Max HP -40%', 'odd', ['sword', pal('glass')], { spec: ['glass'] }),
   I('echobell', 'Echo Bell', 60, 'Every 2nd spell chimes: 0.6x MAG to all (magic)', 'odd', ['bell', pal('gold')], { fx: [nth('cast', 2, dmg('mag', 0.6, 'all', true))] }),
-  I('prism', 'Prism', 63, 'Your spells also apply Burn 2, then Chill 2, then Shock 2, in turn', 'odd', ['gem', pal('glass')], { spec: ['prism'] }),
+  I('prism', 'Prism', 63, 'Your spells also apply 2 of one element, changing each room: Burn, then Chill, then Shock', 'odd', ['gem', pal('glass')], { spec: ['prism'] }),
   I('doll', 'Nesting Doll', 66, 'Revive once at 50% HP. When a foe falls: heal 3', 'odd', ['doll', pal('blood')], { stats: { revives: 1 }, fx: [on('kill', heal('flat', 3))] }),
   I('hourglass', 'Hourglass', 69, 'Take a free turn at the start of every battle', 'odd', ['hourglass', pal('gold')], { spec: ['hourglass'] }),
 ];
@@ -309,18 +311,18 @@ export const NEW_SKILLS: Mod[] = [
 ELEM_COLOR.mind = '#b04ac8';
 const every = (t: Trig, n: number, say: string, ...d: Act[]): Fx => ({ on: t, n, do: d, say });
 export const MORE_SPELLS: Record<string, SpellDef> = {
-  befuddle: { name: 'Befuddle', mp: 6, acts: [st('poison', 1, 'highest'), st('shock', 1, 'highest')] },
-  huntshot: { name: "Hunter's Shot", mp: 6, acts: [dmg('mag', 0.8, 'highest', true), st('mark', 1, 'highest'), st('bleed', 2, 'highest')] },
-  napalm: { name: 'Napalm', mp: 8, acts: [st('oil', 2, 'all'), st('burn', 1, 'all')] },
+  befuddle: { name: 'Befuddle', mp: 6, acts: [st('shock', 2, 'highest')] },
+  huntshot: { name: "Hunter's Shot", mp: 6, acts: [dmg('mag', 0.8, 'highest', true), st('mark', 2, 'highest')] },
+  napalm: { name: 'Napalm', mp: 8, acts: [st('oil', 3, 'all')] },
   icelance: { name: 'Ice Lance', mp: 7, acts: [dmg('mag', 1.4, 'highest', true), st('chill', 2, 'highest')] },
   acidrain: { name: 'Acid Rain', mp: 9, acts: [st('wet', 1, 'all'), st('poison', 2, 'all')] },
-  tempest: { name: 'Tempest', mp: 13, acts: [dmg('mag', 1, 'all', true), st('shock', 2, 'all'), st('wet', 1, 'all')] },
+  tempest: { name: 'Tempest', mp: 13, acts: [dmg('mag', 1, 'all', true), st('shock', 3, 'all')] },
   bloodleech: { name: 'Blood Leech', mp: 7, acts: [dmg('mag', 1, 'lowest', true), heal('mag', 0.6)] },
-  madness: { name: 'Madness', mp: 14, acts: [st('poison', 1, 'all'), st('shock', 1, 'all')] },
+  madness: { name: 'Madness', mp: 14, acts: [st('shock', 2, 'all')] },
   frostnova: { name: 'Frost Nova', mp: 10, acts: [dmg('mag', 0.8, 'all', true), st('chill', 3, 'all')] },
   venombolt: { name: 'Venom Bolt', mp: 5, acts: [dmg('mag', 0.7, 'lowest', true), st('poison', 3, 'lowest')] },
   staticfield: { name: 'Static Field', mp: 6, acts: [st('shock', 2, 'all')] },
-  bloodrain: { name: 'Blood Rain', mp: 11, acts: [st('bleed', 2, 'all'), st('mark', 1, 'all')] },
+  bloodrain: { name: 'Blood Rain', mp: 11, acts: [st('bleed', 3, 'all')] },
   stoneskin: { name: 'Stone Skin', mp: 6, acts: [bar('mag', 3)] },
   barrage: { name: 'Arcane Barrage', mp: 12, acts: [dmg('mag', 2, 'lowest', true), dmg('mag', 1, 'highest', true)] },
 };
@@ -346,8 +348,8 @@ export const MORE_ITEMS: Mod[] = [
   // storm
   I('battery', 'Battery', 21, '+10 MP. Every 3rd turn: Shock 2 to all', 'storm', ['coil', pal('storm')], { stats: { maxMp: 10 }, fx: [nth('turn', 3, st('shock', 2, 'all'))] }),
   I('conductor', 'Conductor Rod', 33, 'Hits on wet foes Shock 2', 'storm', ['rod', pal('storm')], { fx: [vs('hit', 'wet', st('shock', 2))] }),
-  I('eel', 'Pet Eel', 42, 'Each turn it zaps the weakest foe: 2 dmg + Wet 1, Shock 1', 'storm', ['fish', pal('storm')], { fx: [pet('Your eel zaps', dmg('flat', 2, 'lowest'), st('wet', 1, 'lowest'), st('shock', 1, 'lowest'))] }),
-  I('stormhelm', 'Storm Helm', 48, '+8 RES. Battle start: Shock 2 and Wet 1 to all', 'storm', ['helm', pal('storm')], { stats: { res: 8 }, fx: [on('start', st('shock', 2, 'all'), st('wet', 1, 'all'))] }),
+  I('eel', 'Pet Eel', 42, 'Each turn it zaps the weakest foe: 2 dmg + Wet 2', 'storm', ['fish', pal('storm')], { fx: [pet('Your eel zaps', dmg('flat', 2, 'lowest'), st('wet', 2, 'lowest'))] }),
+  I('stormhelm', 'Storm Helm', 48, '+8 RES. Battle start: Shock 3 to all', 'storm', ['helm', pal('storm')], { stats: { res: 8 }, fx: [on('start', st('shock', 3, 'all'))] }),
   I('capacitor', 'Capacitor', 51, 'Every reaction: Shock 2 to all', 'storm', ['gem', pal('storm')], { fx: [on('react', st('shock', 2, 'all'))] }),
   I('voltblade', 'Volt Blade', 60, '+10 ATK. Crits Shock 4 to all', 'storm', ['sword', pal('storm')], { stats: { atk: 10 }, fx: [on('crit', st('shock', 4, 'all'))] }),
   I('thundercrown', 'Thunder Crown', 78, '+8 MAG, +10 MP. Each turn: Shock 1 to all', 'storm', ['crown', pal('storm')], { stats: { mag: 8, maxMp: 10 }, fx: [on('turn', st('shock', 1, 'all'))] }),
@@ -383,35 +385,35 @@ export const MORE_ITEMS: Mod[] = [
   I('lampoil', 'Lamp Oil', 30, '+4 MAG. Your spells Oil 1', 'oil', ['lamp', pal('oil')], { stats: { mag: 4 }, fx: [on('cast', st('oil', 1))] }),
   I('tarboots', 'Tar Boots', 33, '+20 HP, -1 SPD. Blocks Oil 2 to all', 'oil', ['boots', pal('oil')], { stats: { maxHp: 20, spd: -1 }, fx: [on('block', st('oil', 2, 'all'))] }),
   I('sludge', 'Pet Sludge', 39, 'Each turn it oozes on the weakest foe: 2 dmg + Oil 1', 'oil', ['slime', pal('oil')], { fx: [pet('Your sludge oozes', dmg('flat', 2, 'lowest'), st('oil', 1, 'lowest'))] }),
-  I('flintlock', 'Flintlock', 42, '+6 ATK. Crits Oil 2 + Burn 1', 'oil', ['pistol', pal('oil')], { stats: { atk: 6 }, fx: [on('crit', st('oil', 2), st('burn', 1))] }),
-  I('firebomb', 'Fire Bomb', 51, 'Battle start: Oil 3 + Burn 1 the strongest foe', 'oil', ['bomb', pal('fire')], { fx: [on('start', st('oil', 3, 'highest'), st('burn', 1, 'highest'))] }),
+  I('flintlock', 'Flintlock', 42, '+6 ATK. Crits Oil 3', 'oil', ['pistol', pal('oil')], { stats: { atk: 6 }, fx: [on('crit', st('oil', 3))] }),
+  I('firebomb', 'Fire Bomb', 51, 'Battle start: Oil 4 the strongest foe', 'oil', ['bomb', pal('fire')], { fx: [on('start', st('oil', 4, 'highest'))] }),
   I('refinery', 'Refinery', 60, 'Every reaction: Oil 1 to all', 'oil', ['kiln', pal('oil')], { fx: [on('react', st('oil', 1, 'all'))] }),
   // hunt & Tracked
   I('snare', 'Snare', 27, 'Battle start: Bleed 2 the strongest foe', 'hunt', ['trap', pal('hunt')], { fx: [on('start', st('bleed', 2, 'highest'))] }),
   I('skinknife', 'Skinning Knife', 30, '+5 ATK. Hits on marked foes Bleed 2', 'hunt', ['dagger', pal('hunt')], { stats: { atk: 5 }, fx: [vs('hit', 'mark', st('bleed', 2))] }),
-  I('trackboots', 'Tracker Boots', 33, '+4 SPD. Battle start: Mark 1 + Bleed 1 the strongest foe', 'hunt', ['boots', pal('hunt')], { stats: { spd: 4 }, fx: [on('start', st('mark', 1, 'highest'), st('bleed', 1, 'highest'))] }),
+  I('trackboots', 'Tracker Boots', 33, '+4 SPD. Battle start: Mark 2 the strongest foe', 'hunt', ['boots', pal('hunt')], { stats: { spd: 4 }, fx: [on('start', st('mark', 2, 'highest'))] }),
   I('falcon', 'Pet Falcon', 42, 'Each turn it strikes the strongest foe: 2 dmg + Mark 1', 'hunt', ['owl', pal('hunt')], { fx: [pet('Your falcon strikes', dmg('flat', 2, 'highest'), st('mark', 1, 'highest'))] }),
   I('ledger', 'Bounty Ledger', 45, 'Hits on Tracked foes deal +40% ATK', 'hunt', ['scroll', pal('blood')], { fx: [vs('hit', 'tracked', dmg('atk', 0.4))] }),
-  I('warhorn', 'War Horn', 48, 'When a foe falls: Mark 1 + Bleed 1 to all', 'hunt', ['horn', pal('blood')], { fx: [on('kill', st('mark', 1, 'all'), st('bleed', 1, 'all'))] }),
-  I('bloodhound', 'Pet Bloodhound', 54, 'Each turn it hunts the weakest foe: 3 dmg + Mark 1, Bleed 1', 'hunt', ['cat', pal('hunt')], { fx: [pet('Your bloodhound hunts', dmg('flat', 3, 'lowest'), st('mark', 1, 'lowest'), st('bleed', 1, 'lowest'))] }),
+  I('warhorn', 'War Horn', 48, 'When a foe falls: Mark 2 to all', 'hunt', ['horn', pal('blood')], { fx: [on('kill', st('mark', 2, 'all'))] }),
+  I('bloodhound', 'Pet Bloodhound', 54, 'Each turn it hunts the weakest foe: 3 dmg + Mark 2', 'hunt', ['cat', pal('hunt')], { fx: [pet('Your bloodhound hunts', dmg('flat', 3, 'lowest'), st('mark', 2, 'lowest'))] }),
   I('longbow', 'Longbow', 60, '+10 ATK. Every 3rd hit: Mark 2 to all', 'hunt', ['bow', pal('hunt')], { stats: { atk: 10 }, fx: [nth('hit', 3, st('mark', 2, 'all'))] }),
   // mind & Confusion
-  I('jesterbells', 'Jester Bells', 30, 'Every 4th turn: Poison 1 + Shock 1 (Seizure) the strongest foe', 'mind', ['bell', pal('violet')], { fx: [nth('turn', 4, st('poison', 1, 'highest'), st('shock', 1, 'highest'))] }),
-  I('smokebomb', 'Smoke Bomb', 36, 'First drop under 50% HP each battle: Poison 1 + Shock 1 (Seizure) to all', 'mind', ['bomb', pal('violet')], { fx: [on('low', st('poison', 1, 'all'), st('shock', 1, 'all'))] }),
-  I('hypnomirror', 'Hypno Mirror', 39, 'Battle start: Poison 1 + Shock 1 (Seizure) the strongest foe', 'mind', ['mirror', pal('violet')], { fx: [on('start', st('poison', 1, 'highest'), st('shock', 1, 'highest'))] }),
-  I('lotus', 'Lotus Incense', 42, 'Every reaction: Poison 1 + Shock 1 (Seizure) the strongest foe', 'mind', ['lamp', pal('pink')], { fx: [on('react', st('poison', 1, 'highest'), st('shock', 1, 'highest'))] }),
-  I('parrot', 'Pet Parrot', 45, 'Every 3rd turn it squawks at the strongest foe: Poison 1 + Shock 1 (Seizure)', 'mind', ['owl', ['#e84537', '#763b36', '#fee761', '#0099db']], { fx: [every('turn', 3, 'Your parrot squawks', st('poison', 1, 'highest'), st('shock', 1, 'highest'))] }),
-  I('kaleidoscope', 'Kaleidoscope', 48, 'Every 2nd reaction: Poison 1 + Shock 1 (Seizure)', 'mind', ['spyglass', pal('violet')], { fx: [nth('react', 2, st('poison', 1), st('shock', 1))] }),
-  I('dreamdust', 'Dream Dust', 54, 'Battle start: Poison 1 + Shock 1 (Seizure) and Chill 1 to all', 'mind', ['jar', pal('violet')], { fx: [on('start', st('poison', 1, 'all'), st('shock', 1, 'all'), st('chill', 1, 'all'))] }),
-  I('madmask', 'Mask of Madness', 57, '+8 ATK. Crits Poison 1 + Shock 1 (Seizure)', 'mind', ['mask', pal('violet')], { stats: { atk: 8 }, fx: [on('crit', st('poison', 1), st('shock', 1))] }),
+  I('jesterbells', 'Jester Bells', 30, 'Every 4th turn: Shock 2 the strongest foe', 'mind', ['bell', pal('violet')], { fx: [nth('turn', 4, st('shock', 2, 'highest'))] }),
+  I('smokebomb', 'Smoke Bomb', 36, 'First drop under 50% HP each battle: Shock 2 to all', 'mind', ['bomb', pal('violet')], { fx: [on('low', st('shock', 2, 'all'))] }),
+  I('hypnomirror', 'Hypno Mirror', 39, 'Battle start: Shock 2 the strongest foe', 'mind', ['mirror', pal('violet')], { fx: [on('start', st('shock', 2, 'highest'))] }),
+  I('lotus', 'Lotus Incense', 42, 'Every reaction: Shock 2 the strongest foe', 'mind', ['lamp', pal('pink')], { fx: [on('react', st('shock', 2, 'highest'))] }),
+  I('parrot', 'Pet Parrot', 45, 'Every 3rd turn it squawks at the strongest foe: Shock 2', 'mind', ['owl', ['#e84537', '#763b36', '#fee761', '#0099db']], { fx: [every('turn', 3, 'Your parrot squawks', st('shock', 2, 'highest'))] }),
+  I('kaleidoscope', 'Kaleidoscope', 48, 'Every 2nd reaction: Shock 2', 'mind', ['spyglass', pal('violet')], { fx: [nth('react', 2, st('shock', 2))] }),
+  I('dreamdust', 'Dream Dust', 54, 'Battle start: Shock 3 to all', 'mind', ['jar', pal('violet')], { fx: [on('start', st('shock', 3, 'all'))] }),
+  I('madmask', 'Mask of Madness', 57, '+8 ATK. Crits Shock 2', 'mind', ['mask', pal('violet')], { stats: { atk: 8 }, fx: [on('crit', st('shock', 2))] }),
   I('puppet', 'Puppet Strings', 63, 'Hits on confused foes deal +50% ATK', 'mind', ['doll', pal('violet')], { fx: [vs('hit', 'confuse', dmg('atk', 0.5))] }),
-  I('whispercrown', 'Crown of Whispers', 72, '+8 MAG. Every 3rd spell: Poison 1 + Shock 1 (Seizure)', 'mind', ['crown', pal('violet')], { stats: { mag: 8 }, fx: [nth('cast', 3, st('poison', 1), st('shock', 1))] }),
+  I('whispercrown', 'Crown of Whispers', 72, '+8 MAG. Every 3rd spell: Shock 2', 'mind', ['crown', pal('violet')], { stats: { mag: 8 }, fx: [nth('cast', 3, st('shock', 2))] }),
   // guard
   I('cushion', 'Feather Cushion', 18, '+6 Rest. When hurt: heal 2', 'guard', ['pillow', pal('glass')], { stats: { rest: 6 }, fx: [on('hurt', heal('flat', 2))] }),
   I('gambeson', 'Gambeson', 27, '+25 HP, +4 DEF', 'guard', ['robe', pal('steel')], { stats: { maxHp: 25, def: 4 } }),
   I('kiteshield', 'Kite Shield', 39, '+10 DEF. Blocks: 6 barrier', 'guard', ['tower', pal('steel')], { stats: { def: 10 }, fx: [on('block', bar('flat', 6))] }),
   I('wardstone', 'Ward Stone', 45, '+4 RES. Each turn: 2 barrier', 'guard', ['stone', pal('glass')], { stats: { res: 4 }, fx: [on('turn', bar('flat', 2))] }),
-  I('thornshield', 'Thorn Shield', 51, '+8 DEF. Blocks Bleed 2 + Mark 1 the attacker', 'guard', ['buckler', pal('green')], { stats: { def: 8 }, fx: [on('block', st('bleed', 2), st('mark', 1))] }),
+  I('thornshield', 'Thorn Shield', 51, '+8 DEF. Blocks Bleed 3 the attacker', 'guard', ['buckler', pal('green')], { stats: { def: 8 }, fx: [on('block', st('bleed', 3))] }),
   I('guardidol', 'Guardian Idol', 60, 'First drop under 50% HP each battle: 40 barrier', 'guard', ['idol', pal('gold')], { fx: [on('low', bar('flat', 40))] }),
   I('fortress', 'Fortress Plate', 78, '+20 DEF, +30 HP, -3 SPD', 'guard', ['plate', pal('steel')], { stats: { def: 20, maxHp: 30, spd: -3 } }),
   // power
@@ -435,26 +437,39 @@ export const MORE_ITEMS: Mod[] = [
   I('trollblood', 'Troll Blood', 57, 'Each turn: heal 3', 'life', ['potion', pal('green')], { fx: [on('turn', heal('flat', 3))] }),
   I('phoenixegg', 'Phoenix Egg', 66, 'Revive once at 50% HP', 'life', ['globe', pal('fire')], { stats: { revives: 1 } }),
   // oddities
-  I('cursedcoin', 'Cursed Coin', 36, '-10 HP. Battle start: Mark 2 + Poison 1 + Shock 1 (Seizure) the strongest foe', 'odd', ['horseshoe', pal('violet')], { stats: { maxHp: -10 }, fx: [on('start', st('mark', 2, 'highest'), st('poison', 1, 'highest'), st('shock', 1, 'highest'))] }),
-  I('tarot', 'Tarot Deck', 45, 'Battle start: Burn 1, Chill 1, Shock 1, Poison 1 to all', 'odd', ['scroll', pal('violet')], { fx: [on('start', st('burn', 1, 'all'), st('chill', 1, 'all'), st('shock', 1, 'all'), st('poison', 1, 'all'))] }),
+  I('cursedcoin', 'Cursed Coin', 36, '-10 HP. Battle start: Mark 2 + Shock 2 the strongest foe', 'odd', ['horseshoe', pal('violet')], { stats: { maxHp: -10 }, fx: [on('start', st('mark', 2, 'highest'), st('shock', 2, 'highest'))] }),
+  I('tarot', 'Tarot Deck', 45, 'Battle start: Burn 3, Shock 1 to all', 'odd', ['scroll', pal('violet')], { fx: [on('start', st('burn', 3, 'all'), st('shock', 1, 'all'))] }),
   I('voodoo', 'Voodoo Doll', 48, 'When hurt: 30% of the damage hits the attacker, Mark 1', 'odd', ['doll', pal('oil')], { fx: [on('hurt', dmg('amt', 0.3), st('mark', 1))] }),
   I('mimic', 'Pet Mimic', 54, 'Each turn it chomps the weakest foe for 5', 'odd', ['lunchbox', pal('gold')], { fx: [pet('Your mimic chomps', dmg('flat', 5, 'lowest'))] }),
+  // ---- high risk, high reward: big upsides with a real cost to you ----
+  I('thundermaul', 'Thunder Maul', 46, '+18 ATK. Every hit: Shock 1 on you', 'storm', ['mace', pal('storm')], { stats: { atk: 18 }, fx: [on('hit', self('shock', 1))] }),
+  I('cursedblade', 'Cursed Blade', 44, '+14 ATK, +2 Crit. Battle start: Bleed 4 on you', 'blood', ['sword', pal('blood')], { stats: { atk: 14, crit: 2 }, fx: [on('start', self('bleed', 4))] }),
+  I('frostbrand', 'Frostbrand', 38, '+12 ATK. Hits Chill 2. Battle start: Chill 3 on you', 'frost', ['scimitar', pal('frost')], { stats: { atk: 12 }, fx: [on('hit', st('chill', 2)), on('start', self('chill', 3))] }),
+  I('viperfang', 'Viper Fang', 32, '+9 ATK. Hits Poison 2. Battle start: Poison 4 on you', 'poison', ['dagger', pal('poison')], { stats: { atk: 9 }, fx: [on('hit', st('poison', 2)), on('start', self('poison', 4))] }),
+  I('berserkhelm', 'Berserker Helm', 38, '+10 ATK, +4 SPD, -5 DEF', 'power', ['helm', pal('blood')], { stats: { atk: 10, spd: 4, def: -5 } }),
+  I('hellfire', 'Hellfire Tome', 40, '+14 MAG. Every spell: Burn 2 on you', 'fire', ['scroll', pal('fire')], { stats: { mag: 14 }, fx: [on('cast', self('burn', 2))] }),
+  I('overring', 'Overcharged Ring', 34, '+8 MAG, +10 MP. Every spell: Shock 1 on you', 'storm', ['ring', pal('storm')], { stats: { mag: 8, maxMp: 10 }, fx: [on('cast', self('shock', 1))] }),
+  I('witchlamp', 'Witchfire Lantern', 42, '+8 MAG. Battle start: Burn 3 to all, and Burn 2 on you', 'fire', ['lamp', pal('violet')], { stats: { mag: 8 }, fx: [on('start', st('burn', 3, 'all'), self('burn', 2))] }),
+  I('bloodpact', 'Blood Pact', 36, '+30 max HP. Each turn: Bleed 1 on you', 'blood', ['amulet', pal('blood')], { stats: { maxHp: 30 }, fx: [on('turn', self('bleed', 1))] }),
+  I('hunterhood', "Hunter's Hood", 40, '+5 SPD, +3 Crit. Battle start: Mark 2 on you', 'hunt', ['hood', pal('hunt')], { stats: { spd: 5, crit: 3 }, fx: [on('start', self('mark', 2))] }),
+  I('lodestone', 'Lodestone Shield', 38, '+14 DEF, -4 SPD', 'guard', ['buckler', pal('steel')], { stats: { def: 14, spd: -4 } }),
+  I('glasshalo', 'Glass Halo', 44, '+10 MAG, +6 RES. Battle start: you are Tracked', 'odd', ['crown', pal('glass')], { stats: { mag: 10, res: 6 }, fx: [on('start', self('tracked', 1))] }),
 ];
 
 export const MORE_SKILLS: Mod[] = [
   // spells
-  K('befuddle', 'Befuddle', 15, 'Spell (6 MP): Poison 1 + Shock 1 (Seizure) the strongest foe', 'mind', 'spiral', { spell: 'befuddle' }),
-  K('huntshot', "Hunter's Shot", 15, 'Spell (6 MP): 0.8x MAG + Mark 1, Bleed 2 to the strongest foe', 'hunt', 'target', { spell: 'huntshot' }),
-  K('napalm', 'Napalm', 18, 'Spell (8 MP): Oil 2 + Burn 1 to all', 'oil', 'fireball', { spell: 'napalm' }),
+  K('befuddle', 'Befuddle', 15, 'Spell (6 MP): Shock 2 the strongest foe', 'mind', 'spiral', { spell: 'befuddle' }),
+  K('huntshot', "Hunter's Shot", 15, 'Spell (6 MP): 0.8x MAG + Mark 2 to the strongest foe', 'hunt', 'target', { spell: 'huntshot' }),
+  K('napalm', 'Napalm', 18, 'Spell (8 MP): Oil 3 to all', 'oil', 'fireball', { spell: 'napalm' }),
   K('icelance', 'Ice Lance', 15, 'Spell (7 MP): 1.4x MAG + Chill 2 to the strongest foe', 'frost', 'missile', { spell: 'icelance' }),
   K('acidrain', 'Acid Rain', 21, 'Spell (9 MP): Wet 1 + Poison 2 to all', 'poison', 'cloud', { spell: 'acidrain' }),
-  K('tempest', 'Tempest', 30, 'Spell (13 MP): 1x MAG + Shock 2, Wet 1 to all', 'storm', 'arc', { spell: 'tempest' }),
+  K('tempest', 'Tempest', 30, 'Spell (13 MP): 1x MAG + Shock 3 to all', 'storm', 'arc', { spell: 'tempest' }),
   K('bloodleech', 'Blood Leech', 15, 'Spell (7 MP): 1x MAG to the weakest foe, heal 0.6x MAG', 'blood', 'fangs', { spell: 'bloodleech' }),
-  K('madness', 'Madness', 33, 'Spell (14 MP): Poison 1 + Shock 1 (Seizure) to all', 'mind', 'swirl', { spell: 'madness' }),
+  K('madness', 'Madness', 33, 'Spell (14 MP): Shock 2 to all', 'mind', 'swirl', { spell: 'madness' }),
   K('frostnova', 'Frost Nova', 24, 'Spell (10 MP): 0.8x MAG + Chill 3 to all', 'frost', 'flake', { spell: 'frostnova' }),
   K('venombolt', 'Venom Bolt', 12, 'Spell (5 MP): 0.7x MAG + Poison 3 to the weakest foe', 'poison', 'dropskull', { spell: 'venombolt' }),
   K('staticfield', 'Static Field', 12, 'Spell (6 MP): Shock 2 to all', 'storm', 'bolt', { spell: 'staticfield' }),
-  K('bloodrain', 'Blood Rain', 24, 'Spell (11 MP): Bleed 2 + Mark 1 to all', 'blood', 'drop', { spell: 'bloodrain' }),
+  K('bloodrain', 'Blood Rain', 24, 'Spell (11 MP): Bleed 3 to all', 'blood', 'drop', { spell: 'bloodrain' }),
   K('stoneskin', 'Stone Skin', 12, 'Spell (6 MP): barrier 3x MAG', 'guard', 'bricks', { spell: 'stoneskin' }),
   K('barrage', 'Arcane Barrage', 27, 'Spell (12 MP): 2x MAG to the weakest foe, 1x MAG to the strongest', 'mana', 'triple', { spell: 'barrage' }),
   // fire
@@ -509,23 +524,23 @@ export const MORE_SKILLS: Mod[] = [
   K('tarpit', 'Tar Pit', 18, 'When hurt: Oil 2 to all', 'oil', 'bubble', { fx: [on('hurt', st('oil', 2, 'all'))] }),
   K('sabotage', 'Sabotage', 21, 'Crits Oil 3', 'oil', 'barrel', { fx: [on('crit', st('oil', 3))] }),
   K('flashpoint', 'Flashpoint', 24, 'Hits on oiled foes Burn 2', 'oil', 'flame', { fx: [vs('hit', 'oil', st('burn', 2))] }),
-  K('firebrand', 'Firebrand', 27, 'When a foe falls: Oil 1 + Burn 1 to all', 'oil', 'fireball', { fx: [on('kill', st('oil', 1, 'all'), st('burn', 1, 'all'))] }),
+  K('firebrand', 'Firebrand', 27, 'When a foe falls: Oil 2 to all', 'oil', 'fireball', { fx: [on('kill', st('oil', 2, 'all'))] }),
   // hunt & Tracked
-  K('stalk', 'Stalk', 12, 'Battle start: Mark 1 + Bleed 1 the weakest foe', 'hunt', 'paw', { fx: [on('start', st('mark', 1, 'lowest'), st('bleed', 1, 'lowest'))] }),
+  K('stalk', 'Stalk', 12, 'Battle start: Mark 2 the weakest foe', 'hunt', 'paw', { fx: [on('start', st('mark', 2, 'lowest'))] }),
   K('huntersmark', "Hunter's Mark", 15, 'Every 3rd hit: Mark 2', 'hunt', 'target', { fx: [nth('hit', 3, st('mark', 2))] }),
-  K('bloodtrail', 'Blood Trail', 18, 'When a foe falls: Mark 1 + Bleed 1 to all', 'hunt', 'drop', { fx: [on('kill', st('mark', 1, 'all'), st('bleed', 1, 'all'))] }),
+  K('bloodtrail', 'Blood Trail', 18, 'When a foe falls: Mark 2 to all', 'hunt', 'drop', { fx: [on('kill', st('mark', 2, 'all'))] }),
   K('deadeye', 'Deadeye', 24, 'Crit +1. Crits on marked foes deal +0.5x ATK', 'hunt', 'eye', { stats: { crit: 1 }, fx: [vs('crit', 'mark', dmg('atk', 0.5))] }),
   K('pursuit', 'Pursuit', 24, 'Hits on Tracked foes Bleed 2', 'hunt', 'paw', { fx: [vs('hit', 'tracked', st('bleed', 2))] }),
   K('throat', 'Go for the Throat', 27, 'Hits on Tracked foes deal +40% ATK', 'hunt', 'fangs', { fx: [vs('hit', 'tracked', dmg('atk', 0.4))] }),
   K('trophyhunter', 'Trophy Hunter', 21, 'When a Tracked foe falls: +1 gold, heal 6', 'hunt', 'coin', { fx: [vs('kill', 'tracked', gold(1), heal('flat', 6))] }),
   // mind & Confusion
-  K('jest', 'Jest', 15, 'Battle start: Poison 1 + Shock 1 (Seizure) the weakest foe', 'mind', 'note', { fx: [on('start', st('poison', 1, 'lowest'), st('shock', 1, 'lowest'))] }),
-  K('taunt', 'Taunt', 18, 'Every 3rd time you are hurt: Poison 1 + Shock 1 (Seizure) the attacker', 'mind', 'fist', { fx: [nth('hurt', 3, st('poison', 1), st('shock', 1))] }),
-  K('illusion', 'Illusion', 21, 'Evades Poison 1 + Shock 1 (Seizure) the attacker', 'mind', 'wing', { fx: [on('evade', st('poison', 1), st('shock', 1))] }),
-  K('dazzle', 'Dazzle', 21, 'Every 3rd crit: Poison 1 + Shock 1 (Seizure)', 'mind', 'sparkle', { fx: [nth('crit', 3, st('poison', 1), st('shock', 1))] }),
-  K('bewilder', 'Bewilder', 24, 'Every 4th turn: Poison 1 + Shock 1 (Seizure) the strongest foe', 'mind', 'spiral', { fx: [nth('turn', 4, st('poison', 1, 'highest'), st('shock', 1, 'highest'))] }),
-  K('hysteria', 'Hysteria', 24, 'When a foe falls: Poison 1 + Shock 1 (Seizure) the strongest foe', 'mind', 'skull', { fx: [on('kill', st('poison', 1, 'highest'), st('shock', 1, 'highest'))] }),
-  K('vertigo', 'Vertigo', 21, 'Every 2nd reaction: Poison 1 + Shock 1 (Seizure)', 'mind', 'swirl', { fx: [nth('react', 2, st('poison', 1), st('shock', 1))] }),
+  K('jest', 'Jest', 15, 'Battle start: Shock 2 the weakest foe', 'mind', 'note', { fx: [on('start', st('shock', 2, 'lowest'))] }),
+  K('taunt', 'Taunt', 18, 'Every 3rd time you are hurt: Shock 2 the attacker', 'mind', 'fist', { fx: [nth('hurt', 3, st('shock', 2))] }),
+  K('illusion', 'Illusion', 21, 'Evades Shock 2 the attacker', 'mind', 'wing', { fx: [on('evade', st('shock', 2))] }),
+  K('dazzle', 'Dazzle', 21, 'Every 3rd crit: Shock 2', 'mind', 'sparkle', { fx: [nth('crit', 3, st('shock', 2))] }),
+  K('bewilder', 'Bewilder', 24, 'Every 4th turn: Shock 2 the strongest foe', 'mind', 'spiral', { fx: [nth('turn', 4, st('shock', 2, 'highest'))] }),
+  K('hysteria', 'Hysteria', 24, 'When a foe falls: Shock 2 the strongest foe', 'mind', 'skull', { fx: [on('kill', st('shock', 2, 'highest'))] }),
+  K('vertigo', 'Vertigo', 21, 'Every 2nd reaction: Shock 2', 'mind', 'swirl', { fx: [nth('react', 2, st('shock', 2))] }),
   K('mindbreak', 'Mind Break', 27, 'Hits on confused foes deal +50% ATK', 'mind', 'burst', { fx: [vs('hit', 'confuse', dmg('atk', 0.5))] }),
   // guard
   K('guardup', 'Guard Up', 15, 'Battle start: barrier 2x DEF', 'guard', 'shield', { fx: [on('start', bar('def', 2))] }),
@@ -551,9 +566,17 @@ export const MORE_SKILLS: Mod[] = [
   K('regrowth', 'Regrowth', 24, 'Every 2nd turn: heal 4', 'life', 'leaf', { fx: [nth('turn', 2, heal('flat', 4))] }),
   // oddities & summons
   K('jinx', 'Jinx', 15, 'Battle start: Mark 2 the strongest foe', 'odd', 'eye', { fx: [on('start', st('mark', 2, 'highest'))] }),
-  K('prankster', 'Prankster', 21, 'Every 3rd hit: Wet 1 + Shock 1', 'odd', 'bubble', { fx: [nth('hit', 3, st('wet', 1), st('shock', 1))] }),
-  K('chaos', 'Chaos Theory', 27, 'Every 3rd turn: Burn 1, Wet 1, Shock 1 to all', 'odd', 'sparkle', { fx: [nth('turn', 3, st('burn', 1, 'all'), st('wet', 1, 'all'), st('shock', 1, 'all'))] }),
+  K('prankster', 'Prankster', 21, 'Every 3rd hit: Wet 2', 'odd', 'bubble', { fx: [nth('hit', 3, st('wet', 2))] }),
+  K('chaos', 'Chaos Theory', 27, 'Every 3rd turn: Burn 2, Shock 1 to all', 'odd', 'sparkle', { fx: [nth('turn', 3, st('burn', 2, 'all'), st('shock', 1, 'all'))] }),
   K('raven', 'Summon Raven', 18, 'A raven: each turn 2 dmg + Mark 1 to the strongest foe', 'pet', 'feather', { fx: [pet('Your raven pecks', dmg('flat', 2, 'highest'), st('mark', 1, 'highest'))] }),
   K('imp', 'Summon Imp', 21, 'An imp: each turn 2 dmg + Burn 1 to the strongest foe', 'pet', 'flame', { fx: [pet('Your imp jabs', dmg('flat', 2, 'highest'), st('burn', 1, 'highest'))] }),
   K('serpent', 'Summon Serpent', 21, 'A serpent: each turn 1 dmg + Poison 2 to the weakest foe', 'pet', 'dropskull', { fx: [pet('Your serpent bites', dmg('flat', 1, 'lowest'), st('poison', 2, 'lowest'))] }),
+  // ---- high risk, high reward ----
+  K('reckless', 'Reckless Swing', 18, '+8 ATK, -4 DEF', 'power', 'blade', { stats: { atk: 8, def: -4 } }),
+  K('bloodrage', 'Blood Rage', 16, 'Hits Bleed 2. Every 2nd hit: Bleed 1 on you', 'blood', 'fangs', { fx: [on('hit', st('bleed', 2)), nth('hit', 2, self('bleed', 1))] }),
+  K('painengine', 'Pain Engine', 16, 'When hurt: +2 ATK this battle. Battle start: Mark 1 on you', 'power', 'muscle', { fx: [on('hurt', buff('atk', 2)), on('start', self('mark', 1))] }),
+  K('overclock', 'Overclock', 16, '+6 SPD. Every 3rd turn: Shock 1 on you', 'storm', 'bolt', { stats: { spd: 6 }, fx: [nth('turn', 3, self('shock', 1))] }),
+  K('deathwish', 'Death Wish', 18, 'Crit +4, Crit damage +50%. Battle start: you are Tracked', 'hunt', 'skull', { stats: { crit: 4, critMult: 0.5 }, fx: [on('start', self('tracked', 1))] }),
+  K('coldblood', 'Cold Blood', 15, '+6 ATK, +2 Crit. Battle start: Chill 2 on you', 'frost', 'flake', { stats: { atk: 6, crit: 2 }, fx: [on('start', self('chill', 2))] }),
+  K('burnout', 'Burnout', 18, '+8 MAG. Every 2nd spell: Burn 2 on you', 'fire', 'flame', { stats: { mag: 8 }, fx: [nth('cast', 2, self('burn', 2))] }),
 ];

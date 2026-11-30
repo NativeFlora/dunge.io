@@ -4,7 +4,8 @@ import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
 import { SKILLS, CLASSES, ITEMS, STATUS_INFO } from './data';
 import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
-import { kClass, kMonster, kItemTile, kSnap } from './kenney';
+import { kClass, kMonster, kItemTile, kSnap, kNpc } from './kenney';
+export { kNpc };
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
 
@@ -1292,11 +1293,11 @@ export function shapeSprite(shape: string, key: string): string {
   const url = kSnap(c).toDataURL(); cache.set(k, url); return url;
 }
 
-export function classSprite(id: string, color: string): string {
-  const k = 'c:' + id + color;
+export function classSprite(id: string, color: string, unarmed = false): string {
+  const k = 'c:' + id + color + (unarmed ? ':u' : '');
   if (cache.has(k)) return cache.get(k)!;
   const spec = CLASS_FOLK[id] ?? CLASS_FOLK.rogue;
-  const url = kClass(id) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
+  const url = kClass(id, unarmed) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
   cache.set(k, url); return url;
 }
 

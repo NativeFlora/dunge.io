@@ -24,10 +24,11 @@ npm i
 npm run build      # dist/index.html, single self-contained page
 npm run typecheck
 npm run balance    # held-out random builds: deaths per room, boss kill rate, replay determinism
-npm run calibrate -- 2028-01-01 2028-12-31   # regenerate src/difficulty.ts
+npm run calibrate -- 2026-12-01 2027-05-31   # retune the one shared difficulty curve on those days
+npm run calibrate -- check 2027-06-01 2027-07-30   # share of unseen days with a winning line (measures only)
 ```
 
-`?date=YYYY-MM-DD` plays any day. The wooden header beam shows the live score, a Tooltips on/off switch, Daily and Random. Hovering an item lights up the things you carry that combo with it. "Random delve" on the title starts an unranked run on a random calibrated day.
+`?date=YYYY-MM-DD` plays any day. The wooden header beam shows the live score, a Tooltips on/off switch, Daily and Random. Hovering an item lights up the things you carry that combo with it. "Random delve" on the title starts an unranked run on a random past day.
 
 | File | Role |
 | --- | --- |
@@ -39,7 +40,7 @@ npm run calibrate -- 2028-01-01 2028-12-31   # regenerate src/difficulty.ts
 | `src/sim.ts` | Pure deterministic sim (`newRun`, `buy`, `sell`, `fight`, `replay`); will be shared with the leaderboard server for re-verification |
 | `src/folk.ts` | Hero, NPC and monster sprites: side-facing pixel folk built from body, headgear, gear and weapon layers, outlined and 3-tone shaded; beasts have their own masks |
 | `src/npc.ts` | The 30 NPCs, their offers, hidden boons, and the last shop |
-| `src/difficulty.ts` | Generated per-room difficulty (calibrated 2026-11-20 to 2027-06-30). Random builds (buy random things until broke) lose ~29% in each of rooms 1-4 (~75% total), and the boss keeps its toughness while its damage is tuned so ~1% of all random builds beat it. Other dates use median defaults |
+| `src/difficulty.ts` | One generated difficulty curve shared by every day (no per-day tuning or solving). It is calibrated on a pooled sample of random builds from many days: rooms 1-4 each kill ~29% (~75% total), the boss keeps its toughness and its damage is set so ~4% of all random builds win. Winnability comes from the average strength of the content, checked on unseen days with `calibrate check` |
 | `src/sprites.ts` | Pixel sprites with voxel shading for all 40 items and 40 skills (12x12 masks + palettes, drawn to canvas), plus minimalist class and monster sprites |
 | `src/main.ts` | HTML screens (title, shop, reward choice, sprite battle scene, victory, results, replay) and input |
 

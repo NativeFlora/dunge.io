@@ -1,65 +1,75 @@
-// Calibrates each day's monster strength room by room against random builds:
-// rooms 1-4 each kill ~29% of the random builds that reach them (~75% gone before the boss).
-// The boss keeps its toughness (index 4) and its damage (index 5) is tuned so ~1% of ALL random builds beat it.
-// Usage: node calibrate.js 2026-11-01 2027-12-31  -> writes src/difficulty.ts
+// Calibrates one difficulty curve per boss (each boss brings its own themed minions), shared by every day that
+// boss appears. Nothing is solved per day: each curve is tuned on a pooled sample of random builds from many days,
+// so the average strength of the game's items, skills, spells, classes and monsters is what makes a winning line
+// extremely likely on any given day.
+// Rooms 1-4 each kill ~29% of the random builds that reach them (~75% gone before the boss).
+// The boss's damage (index 5) is tuned so ~4% of ALL random builds beat it; if even max damage can't, its toughness (index 4) rises.
+// Usage: node calibrate.js 2026-12-01 2027-05-31   -> writes src/difficulty.ts (sampled from those days)
+//        node calibrate.js check 2027-06-01 2027-07-30 -> share of (day, class) pairs with a winning line, no writes
 import { writeFileSync } from 'fs';
 import { day, newRun, randomRun, randomShopper, randomNpc, randomChoice, fight, choose, cloneRun, Run } from '../src/sim';
-import { DAILY_ROOMS } from '../src/data';
-import { DIFFICULTY } from '../src/difficulty';
-import { DEFAULT_DIFF } from '../src/sim';
+import { DAILY_ROOMS, BOSSES } from '../src/data';
+import { DIFF_BASE } from '../src/difficulty';
 import { mulberry32, hashStr } from '../src/rng';
 
 export const ROOM_KILL = 1 - Math.pow(0.25, 1 / 4); // per regular room, so 25% reach the boss
-export const CLEAR = 0.01; // share of all random builds that beat the boss
-const N = +(process.env.SAMPLES ?? 3000);
+export const CLEAR = +(process.env.CLEAR ?? 0.04); // share of all random builds that beat the boss
+const N = +(process.env.SAMPLES ?? 60); // random builds per sample day
 
-/** Share of the population that survives room n at multiplier m. */
-function survive(pop: Run[], k: number, m: number): number {
-  pop[0].day.diff[k] = m;
+const dates = (from: string, to: string) => {
+  const out: string[] = [];
+  for (let t = Date.parse(from); t <= Date.parse(to); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+};
+
+/** Share of the population that survives the current room with diff[k] = m. */
+function survive(pop: Run[], diff: number[], k: number, m: number): number {
+  diff[k] = m;
   let ok = 0;
   for (const run of pop) { const c = cloneRun(run); fight(c, false); if (!c.dead) ok++; }
   return ok / pop.length;
 }
-function bisect(pop: Run[], k: number, target: number): number {
-  let lo = 0.02, hi = 60;
+function bisect(pop: Run[], diff: number[], k: number, target: number, lo = 0.02, hi = 60): number {
   for (let i = 0; i < 16; i++) {
     const mid = Math.sqrt(lo * hi); // geometric: multipliers span orders of magnitude
-    if (survive(pop, k, mid) > target) lo = mid; else hi = mid;
+    if (survive(pop, diff, k, mid) > target) lo = mid; else hi = mid;
   }
   return Math.round(hi * 1000) / 1000;
 }
-export function calibrate(date: string): { diff: number[]; reach: number[] } {
-  const bossHp = (DIFFICULTY[date] ?? DEFAULT_DIFF)[4]; // keep the boss as tanky as before
-  const d = day(date, [1, 1, 1, 1, bossHp, 1]);
-  const r = mulberry32(hashStr(date + ':calib'));
+export function calibrate(days: string[]): { diff: number[]; reach: number[] } {
+  const diff = [1, 1, 1, 1, DIFF_BASE[4], 1]; // one array shared by every run, so a bisection moves all days at once
   let pop: Run[] = [];
-  for (let k = 0; k < N; k++) {
-    const run = randomRunWithDay(date, r, d);
-    randomShopper(run, r); pop.push(run);
+  const rngs = new Map<string, () => number>();
+  for (const date of days) {
+    const r = mulberry32(hashStr(date + ':calib')); rngs.set(date, r);
+    const d = day(date, diff);
+    for (let k = 0; k < N; k++) { const run = randomRun(date, r, d); run.day.diff = diff; randomShopper(run, r); pop.push(run); }
   }
-  const diff: number[] = [], reach: number[] = [];
+  const total = pop.length, reach: number[] = [];
   for (let n = 1; n <= DAILY_ROOMS; n++) {
     reach.push(pop.length);
-    if (n < DAILY_ROOMS) { diff.push(bisect(pop, n - 1, 1 - ROOM_KILL)); pop[0].day.diff[n - 1] = diff[n - 1]; }
-    else { diff.push(bossHp, bisect(pop, 5, Math.min(1, CLEAR * N / pop.length))); pop[0].day.diff[5] = diff[5]; }
+    if (n < DAILY_ROOMS) diff[n - 1] = bisect(pop, diff, n - 1, 1 - ROOM_KILL);
+    else {
+      const t = Math.min(1, CLEAR * total / pop.length);
+      diff[5] = bisect(pop, diff, 5, t, 0.02, 30);
+      if (diff[5] >= 30) diff[4] = bisect(pop, diff, 4, t, diff[4], 200); // a slow boss dies before it can hit back: make it tougher instead
+    }
     const next: Run[] = [];
-    for (const run of pop) { fight(run, false); if (!run.dead) { if (n < DAILY_ROOMS) { choose(run, randomChoice(r)); randomNpc(run, r); } next.push(run); } }
+    for (const run of pop) {
+      const r = rngs.get(run.day.date)!;
+      fight(run, false);
+      if (!run.dead) { if (n < DAILY_ROOMS) { choose(run, randomChoice(r)); randomNpc(run, r); } next.push(run); }
+    }
     pop = next;
-    if (!pop.length) { while (diff.length < 6) diff.push(diff[diff.length - 1]); break; }
+    if (!pop.length) break;
   }
   reach.push(pop.length);
   return { diff, reach };
 }
-// all runs share one Day object so the bisection can move a room's multiplier for everyone at once
-function randomRunWithDay(date: string, r: () => number, d: ReturnType<typeof day>): Run {
-  const run = randomRun(date, r, d);
-  run.day.diff = d.diff;
-  return run;
-}
 
 /** Random lines played as one class until one beats all 5 rooms. Returns the tries it took, or 0 if none in the budget. */
-export function winnable(date: string, diff: number[], cls: string, budget = 6000): number {
-  const d = day(date, diff);
+export function winnable(date: string, cls: string, budget = 3000): number {
+  const d = day(date);
   const r = mulberry32(hashStr(`${date}:${cls}:solve`));
   for (let k = 1; k <= budget; k++) {
     const run = newRun(date, cls, d);
@@ -72,26 +82,33 @@ export function winnable(date: string, diff: number[], cls: string, budget = 600
   }
   return 0;
 }
-/** Every class offered that day must have a winning line; if one doesn't, ease the whole dungeon 5% at a time. */
-export function ensureWinnable(date: string, diff: number[]): { diff: number[]; eased: number; tries: number[] } {
-  let eased = 0;
-  for (;;) {
-    const tries = day(date, diff).classes.map(c => winnable(date, diff, c.id));
-    if (tries.every(t => t > 0) || eased >= 40) return { diff, eased, tries };
-    diff = diff.map((x, i) => (i === 4 ? x : Math.round(x * 0.95 * 1000) / 1000));
-    eased++;
-  }
-}
 
-const [from, to] = process.argv.slice(2);
-if (from) {
-  const out: Record<string, number[]> = { ...DIFFICULTY };
-  for (let t = Date.parse(from); t <= Date.parse(to ?? from); t += 864e5) {
-    const date = new Date(t).toISOString().slice(0, 10);
-    const cal = calibrate(date), { diff, eased, tries } = ensureWinnable(date, cal.diff);
-    out[date] = diff;
-    process.stdout.write(`${date} ${diff.join(' ')}  reach ${cal.reach.join(' ')}  solve ${tries.join('/')}${eased ? ` eased ${eased}` : ''}\n`);
+const args = process.argv.slice(2);
+if (args[0] === 'check') {
+  // a check only measures: it never changes the curve or any day
+  let ok = 0, all = 0, okDays = 0;
+  const ds = dates(args[1], args[2] ?? args[1]);
+  for (const date of ds) {
+    const tries = day(date).classes.map(c => winnable(date, c.id));
+    all += tries.length; ok += tries.filter(t => t > 0).length;
+    if (tries.some(t => t > 0)) okDays++;
+    process.stdout.write(`${date} solve ${tries.join('/')}\n`);
   }
-  const body = Object.entries(out).sort().map(([k, v]) => `  '${k}': [${v.join(', ')}],`).join('\n');
-  writeFileSync('src/difficulty.ts', `// Generated by scripts/calibrate.ts: per-day monster multipliers for rooms 1-4, boss toughness and boss damage.\nexport const DIFFICULTY: Record<string, number[]> = {\n${body}\n};\n`);
+  process.stdout.write(`days with a winning line: ${okDays}/${ds.length} (${(100 * okDays / ds.length).toFixed(1)}%), day+class pairs: ${ok}/${all} (${(100 * ok / all).toFixed(1)}%)\n`);
+} else if (args[0]) {
+  const ds = dates(args[0], args[1] ?? args[0]);
+  const out: string[] = [];
+  for (const b of BOSSES) {
+    const mine = ds.filter(date => day(date).boss.name === b.name);
+    const { diff, reach } = calibrate(mine);
+    process.stdout.write(`${b.name}: ${mine.length} days x ${N} builds: ${diff.join(' ')}  reach ${reach.join(' ')}\n`);
+    out.push(`  '${b.name}': [${diff.join(', ')}],`);
+  }
+  writeFileSync('src/difficulty.ts', `// Generated by scripts/calibrate.ts from ${ds[0]} to ${ds[ds.length - 1]} (${N} random builds a day).
+// One curve per boss, shared by every day it appears: monster multipliers for rooms 1-4, boss toughness, boss damage.
+export const DIFF_BASE = [6.89, 5.37, 3.12, 3.6, 5.45, 9.62];
+export const DIFF: Record<string, number[]> = {
+${out.join('\n')}
+};
+`);
 }

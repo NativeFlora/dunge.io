@@ -1,4 +1,4 @@
-import { BOSS_HEX, CLASSES, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
+import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
 import {
   day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
   Run, Ev, Foe, Choice, Build,
@@ -6,8 +6,7 @@ import {
 import { hashStr, utcDate } from './rng';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
-import { DIFFICULTY } from './difficulty';
-import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite } from './sprites';
+import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
@@ -182,7 +181,7 @@ const KW_COL: Record<string, string> = {};
   const adj: Record<string, string> = { burn: 'burning', chill: 'chilled', shock: 'shocked', poison: 'poisoned', bleed: 'bleeding', wet: 'wet', oil: 'oiled', mark: 'marked', confuse: 'confused', tracked: 'Tracked' };
   for (const [k, v] of Object.entries(STATUS_INFO)) { KW_COL[v.name] = v.color; if (adj[k]) KW_COL[adj[k]] = v.color; }
   KW_COL.Frozen = KW_COL.frozen = '#8ae0ff';
-  for (const r of REACTIONS) KW_COL[r[0]] = '#feae34';
+  for (const r of REACTIONS) KW_COL[r[0]] = REACT_COLOR[r[0]] ?? '#feae34';
   Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#8b9bb4', MAG: '#d176d0', RES: '#5ab8e8', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#4a8aff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#e84537', Rest: '#43c08a', Revive: '#ff706d', Spell: '#9b6cff' });
 }
 const KW_RE = new RegExp(`\\b(${Object.keys(KW_COL).sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
@@ -195,8 +194,8 @@ const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
 function rotationHtml() {
   const rot = rotationOf(run.day, run.owned), mage = run.day.cls.id === 'mage';
   if (!rot.length) return `<p class="mute small">No spells yet: each turn is a weapon attack.</p>`;
-  return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${spellMp(SPELLS[sp as keyof typeof SPELLS].mp, mage)} MP</span></li>`).join('')}</ol>
-    <p class="mute small">Each turn: cast the next spell in this order (if you have the MP), then attack with your weapon. Loops forever.</p>`;
+  return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${Math.ceil(spellMp(SPELLS[sp as keyof typeof SPELLS].mp, mage) / 2)}/${spellMp(SPELLS[sp as keyof typeof SPELLS].mp, mage)} MP</span></li>`).join('')}</ol>
+    <p class="mute small">Each turn: cast the next spell in this order (if you have the MP), then attack with your weapon. Loops forever. The first pass through the list costs half MP, so more spells means more cheap casts.</p>`;
 }
 
 function render() {
@@ -401,10 +400,10 @@ function htmlTitle() {
       <h2>Room ${DAILY_ROOMS} boss</h2>
       <div class="boss-row">${img(monsterSprite(boss.name), 'px big char boss-spr')}
         <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
-        <ul class="abil">${boss.abil.map(a => `<li data-tip="${h(ABILITY_TIP[a])}">${h(ABILITY_DESC[a])}</li>`).join('')}${(BOSS_HEX[boss.name] ?? []).map(([k, n]) => `<li data-tip="${h(`Its hits leave you ${k === 'mark' ? 'Marked' : k} ${n}. ${HERO_COND_TIP[k]}`)}">${k === 'mark' ? 'marks' : k === 'bleed' ? 'makes you bleed' : k === 'burn' ? 'burns' : k === 'chill' ? 'chills' : 'poisons'} (${n})</li>`).join('')}</ul></div>
+        <ul class="abil">${bossTraits(boss).map(([n]) => `<li>${h(n)}</li>`).join('')}</ul></div>
       </div>
-      ${THEMES[boss.name] ? `<p class="lair">Its lair: ${h(THEMES[boss.name].note)}</p>` : ''}
-      <p class="mute small">Rooms 1 to 4 are built to wear you down. The boss is built to finish the job.</p>
+      ${THEMES[boss.name] ? `<p class="lair">Its lair: ${h(cap1(andList(THEMES[boss.name].foes.map(f => f + 's'))))}</p>` : ''}
+      <p class="mute small">Rooms 1 to 4 are built to wear you down. The boss is built to finish the job. You'll learn how its tricks work before room 4.</p>
     </div>
   </section>
   <section class="card" style="margin-top:16px">
@@ -421,7 +420,7 @@ function htmlTitle() {
 function withClassStats() { const b = { ...run.day.base }; for (const [k, v] of Object.entries(run.day.cls.stats)) (b as any)[k] -= v as number; return b; }
 const HERO_COND_TIP: Record<string, string> = {
   bleed: 'You lose that much HP each turn, then one less.', mark: 'You take +10% damage per stack this fight.', burn: 'You lose that much HP each turn, then it halves.',
-  chill: 'You are 8% slower per stack; one fades each turn.', poison: 'You lose that much HP each turn, then one less.', tracked: '',
+  chill: 'You are 8% slower per stack; one fades each turn.', poison: 'You lose that much HP each turn, then one less.', tracked: '', shock: 'You lose 2 HP per stack each turn, then one less.',
 };
 const ABILITY_TIP: Record<string, string> = {
   swift: 'Evades every 6th weapon hit.', poison: 'Its hits poison you: damage at the start of your turns.', drain: 'Heals itself for half the damage it deals.',
@@ -429,15 +428,25 @@ const ABILITY_TIP: Record<string, string> = {
   heal: 'Every 3rd turn heals the most hurt foe.', breath: 'Every 4th turn breathes fire for heavy magic damage.', ethereal: 'Attacks with magic. Can\'t be evaded.',
   armored: 'Heavily armoured: very high DEF.',
   track: "Its hits leave you Tracked: you can't evade, take +20% damage, and your Bleed won't fade. From room 20.",
+  venom: 'Battle start: Poison 3 on you.', scorch: 'Battle start: Burn 4 on you.', zap: 'Every 3rd turn: Shock 2 on you. Poison + Shock on you: you lose a turn.',
+  rally: 'Battle start: its allies deal +25% damage.', frenzy: 'Gains +10% ATK every turn. Kill it fast.', cleanse: 'Every 4th turn: clears all its conditions.',
+  harden: 'Every 4th turn: +2 DEF and RES.', summon: 'Every 5th turn: calls a minion from its lair (up to 3).', spikes: 'Your weapon hits on it cost you 20% of the damage dealt.',
 };
-/** Random delve: a random calibrated day other than today, unranked and kept off the board. */
+/** A boss's tricks: [purple name, how and when it works]. The title shows only the names; the full workings come before room 4. */
+function bossTraits(boss: { name: string; abil: string[] }): [string, string][] {
+  const hex = (BOSS_HEX[boss.name] ?? []).map(([k, n]): [string, string] => [`${k === 'mark' ? 'marks' : k === 'bleed' ? 'makes you bleed' : k === 'burn' ? 'burns' : k === 'chill' ? 'chills' : 'poisons'} (${n})`, `Its hits leave you ${k === 'mark' ? 'Marked' : k} ${n}. ${HERO_COND_TIP[k as keyof typeof HERO_COND_TIP]}`]);
+  return [...boss.abil.map((a): [string, string] => [ABILITY_DESC[a as keyof typeof ABILITY_DESC], ABILITY_TIP[a]]), ...hex];
+}
+const cap1 = (t: string) => t[0].toUpperCase() + t.slice(1);
+const andList = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+/** Random delve: a random past day other than today, unranked and kept off the board. */
 let runDate = DATE;
 const isRandom = () => runDate !== DATE;
 function randomDate() {
-  const days = Object.keys(DIFFICULTY).filter(d => d !== DATE);
-  if (days.length) return days[Math.floor(Math.random() * days.length)];
-  const t = new Date(Date.UTC(2020, 0, 1) + Math.floor(Math.random() * 3000) * 864e5);
-  return t.toISOString().slice(0, 10);
+  for (;;) {
+    const d = new Date(Date.UTC(2020, 0, 1) + Math.floor(Math.random() * 3000) * 864e5).toISOString().slice(0, 10);
+    if (d !== DATE) return d;
+  }
 }
 function keepName() {
   const n = document.getElementById('name') as HTMLInputElement | null;
@@ -525,7 +534,7 @@ function htmlShop() {
   const boss = next % DAILY_ROOMS === 0;
   if (!say) say = oneOf(SHOP_HELLO);
   return `
-  <section class="keeper">${img(classSprite('rogue', '#ffb84a'), 'px big char')}<div><div class="npc-name">Mumble, the shopkeeper</div>${talk(say)}</div></section>
+  <section class="keeper">${img(kNpc('mumble', 'rogue', '#ffb84a'), 'px big char')}<div><div class="npc-name">Mumble, the shopkeeper</div>${talk(say)}</div></section>
   ${heroBar()}
   <section class="card">
     <div id="detail" class="detail"></div>
@@ -591,7 +600,7 @@ function htmlNpc() {
   return `
   ${heroBar()}
   <section class="card npc">
-    <div class="npc-head">${img(classSprite(npc.look[0], npc.look[1]), 'px big char npc-spr')}
+    <div class="npc-head">${img(kNpc(npc.id, npc.look[0], npc.look[1]), 'px big char npc-spr')}
       <div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
       <div class="purse col">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold<span class="sep"></span>${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="offers">${offers || '<p class="mute">Nothing for you here today. Maybe next time.</p>'}</div>
@@ -604,7 +613,10 @@ function htmlNpc() {
       ${foeList(roomFoes(run.day, next))}
       <button class="primary" data-act="fight">${boss ? `Fight ${h(next === DAILY_ROOMS ? run.day.bossName : roomFoes(run.day, next)[0].name)}` : `Fight room ${next}`}</button>
     </div>
-  </section>`;
+  </section>
+  ${next === DAILY_ROOMS - 1 || next === DAILY_ROOMS ? `<section class="card boss intel"><h2>Scouting report: ${h(run.day.bossName)}</h2>
+    <p class="mute small">What the ${h(run.day.boss.name)} waiting in room ${DAILY_ROOMS} does, and when.</p>
+    <ul class="abil full">${bossTraits(run.day.boss).map(([n, how]) => `<li><b>${h(n)}</b> <span>${h(how)}</span></li>`).join('')}</ul></section>` : ''}`;
 }
 
 // ---------- reward choice ----------
@@ -673,7 +685,7 @@ function controls() {
 }
 function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed:"]').forEach(b => b.classList.toggle('on', b.dataset.bact === `speed:${speed}`)); screen.style.setProperty('--t', `${Math.round(160 / speed)}ms`); }
 function setupArena(foes: Foe[], ev: Ev) {
-  bFoes = foes;
+  bFoes = [...foes]; hudBase = null;
   const boss = foes[0].boss;
   const tag = (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
   screen.className = 'arena' + (boss ? ' bossfight' : '');
@@ -687,11 +699,19 @@ function setupArena(foes: Foe[], ev: Ev) {
     <div class="banner" id="a-ban"></div>
   </div>
   <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span>${lvTag(view.run)}</div>
-    <div id="a-hp" class="m"></div><div id="a-mp" class="m"></div><div class="badges hb" id="a-hs"></div>${kitHtml(view.run)}</div>
+    <div id="a-hp" class="m"></div><div id="a-mp" class="m"></div><div class="badges hb" id="a-hs" aria-label="Conditions on you"></div><div class="hstats" id="a-st"></div>${kitHtml(view.run)}</div>
   <div class="log" id="a-log"></div>
   ${controls()}`;
   refreshCtl();
   fitArena();
+}
+/** A summoned foe walks into the room. */
+function addUnit(fo: Foe) {
+  const side = screen.querySelector<HTMLElement>('.side.f'); if (!side) return;
+  const i = bFoes.length; bFoes.push(fo);
+  side.insertAdjacentHTML('beforeend', `<div class="unit foe" id="u${i}"><div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr" src="${monsterSprite(fo.kind)}" alt=""><i class="shadow"></i></div>`);
+  side.className = `side f n${bFoes.length}`;
+  fitArena(true);
 }
 /** Too many foes for the room? Keep their size and overlap them like a crowd, staggered so names stay readable. */
 function fitArena(reset = false) {
@@ -747,7 +767,9 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   }
   byId('a-hp')!.innerHTML = meter('HP', ev.hp, ev.maxHp, 'hp' + (ev.hp < ev.maxHp * 0.3 ? ' low' : ''));
   byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
-  byId('a-hs')!.innerHTML = heroBadgeHtml(ev.hs ?? '');
+  const toks = (ev.hs ?? '').split(' ').filter(Boolean), isStat = (t: string) => /^(atk|def|mag|res|spd)[+-]/.test(t);
+  byId('a-hs')!.innerHTML = heroBadgeHtml(toks.filter(t => !isStat(t)).join(' '));
+  byId('a-st')!.innerHTML = hudStats(toks.filter(isStat));
   byId('a-k')!.textContent = String(shownKills);
   const ban = byId('a-ban')!;
   ban.textContent = f.banner?.[0] ?? ''; ban.className = 'banner ' + (f.banner ? 'on ' + f.banner[1] : '');
@@ -762,9 +784,18 @@ const HERO_BADGE: Record<string, [string, string, string]> = {
   res: ['◈', '#7ad4ff', 'RES changed this room.'], spd: ['»', '#6ee87a', 'SPD changed this room.'],
   hbleed: ['🩸', '#ff5a7a', 'Bleeding: lose this much HP each turn, then one less.'], hmark: ['◎', '#ff5ad0', 'Marked: you take +10% damage per stack.'],
   hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -8% speed per stack, one fades each turn.'],
+  hshock: ['ϟ', '#fee761', 'Shocked: lose 2 HP per stack each turn, then one less.'],
   htracked: ['🎯', '#ff706d', "Tracked: you can't evade, you take +20% damage, and your Bleed won't fade."],
   stand: ['✚', '#ffd84a', 'Last Stand ready: survive one killing blow.'], wind: ['❦', '#6ee87a', 'Second Wind ready: heal 50% once below 25%.'],
 };
+/** Your stats in battle, live: what you walked in with plus this fight's changes. */
+let hudBase: Stats | null = null;
+function hudStats(changes: string[]) {
+  const b = hudBase ?? (hudBase = heroStats(view.run.day, view.run.owned).stats);
+  const d: Record<string, number> = {}; changes.forEach(t => { const m = /^([a-z]+)([+-]\d+)$/.exec(t); if (m) d[m[1]] = +m[2]; });
+  const cell = (k: string, label: string, v: number, sign = false) => { const x = d[k] ?? 0, n = v + x; return `<span class="${x > 0 ? 'up' : x < 0 ? 'dn' : ''}"><i>${label}</i>${sign && n > 0 ? '+' : ''}${n}</span>`; };
+  return cell('atk', 'ATK', b.atk) + cell('def', 'DEF', b.def) + cell('mag', 'MAG', b.mag) + cell('res', 'RES', b.res) + cell('spd', 'SPD', b.spd) + cell('crit', 'Crit', b.crit, true) + cell('evade', 'Evade', b.evade, true);
+}
 function heroBadgeHtml(hs: string) {
   return hs.split(' ').filter(Boolean).map(t => {
     const k = t.match(/^[a-z]+/)![0], n = t.slice(k.length), b = HERO_BADGE[k];
@@ -831,6 +862,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         show(ev, { cast: ev.el !== 'react' && ev.el !== 'shock', flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
       }
       case 'status': {
+        if (ev.add) addUnit(ev.add);
         const idx = ev.target === -2 ? ev.foes.map((_, i) => i).filter(i => !gone.has(i)) : [ev.target];
         sfx('status');
         const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : '↑';
@@ -901,6 +933,51 @@ function interlude(lines: [string, string][]) {
     <div class="stage inter" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>${lines.map(([t, c]) => `<p class="${c}">${h(t)}</p>`).join('')}</div>${controls()}`;
   refreshCtl();
 }
+/** The replay's stat block: the same HUD as in battle, for the run as it stands. */
+function replayHud(r: Run) {
+  hudBase = null;
+  const s = heroStats(r.day, r.owned).stats;
+  return `<div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(r.day.cls.name)}</span>${lvTag(r)}</div>
+    <div class="m">${meter('HP', hpOf(r), s.maxHp, 'hp')}</div><div class="m">${meter('MP', mpOf(r), s.maxMp, 'mp')}</div>
+    <div class="purse">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold ${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</div>
+    <div class="hstats" id="a-st">${hudStats([])}</div>${kitHtml(r)}`;
+}
+/** A shop or NPC visit in a replay: what they take pops up as icons with names, then each warps into the stat block. */
+async function visit(my: number, r: Run, title: string, picks: { name: string; src: string; take: () => void }[], none: string, after: () => string[]) {
+  screen.className = 'arena';
+  screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
+    <div class="stage inter visit" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>
+      <p class="b">${h(title)}</p>
+      ${picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick" style="animation-delay:${Math.round(i * 160 / speed)}ms">${img(p.src, 'px')}<span>${h(p.name)}</span></div>`).join('')}</div>` : `<p class="w">${h(none)}</p>`}
+      <div class="after"></div>
+    </div>
+    <div class="hud" id="r-hud">${replayHud(r)}</div>${controls()}`;
+  refreshCtl();
+  rlAdd(title, 'rb'); rlAdd(picks.length ? picks.map(p => p.name).join(', ') : none, 'rw');
+  await sleep(700 + picks.length * 160); if (my !== token) return false;
+  const hud = byId('r-hud');
+  const cards = [...screen.querySelectorAll<HTMLElement>('.pick')];
+  const land = () => { if (!hud) return; hud.innerHTML = replayHud(r); hud.classList.remove('pulse'); void hud.offsetWidth; hud.classList.add('pulse'); };
+  for (let k = 0; k < picks.length; k++) {
+    const c = cards[k];
+    if (c && hud && !skip) {
+      const a = c.getBoundingClientRect(), kit = hud.querySelector('.kit') ?? hud, b = kit.getBoundingClientRect();
+      const tx = Math.min(b.right - 20, b.left + 24 + 30 * k); // each one lands in its own slot of the kit row
+      c.style.transform = `translate(${tx - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(.3)`;
+      c.classList.add('warp'); sfx('buy');
+      await sleep(420); if (my !== token) return false;
+    }
+    picks[k].take(); land();
+  }
+  const extra = after();
+  if (extra.length) land();
+  const box = screen.querySelector('.after');
+  if (box) box.innerHTML = extra.map(t => `<p class="y">${h(t)}</p>`).join('');
+  extra.forEach(t => rlAdd(t, 'ry'));
+  if (extra.some(t => t.startsWith('Levels'))) sfx('level');
+  await sleep(1100);
+  return my === token;
+}
 async function watch(e: Entry) {
   const my = ++token;
   backTo = mode === 'board' ? 'board' : 'end'; paused = false;
@@ -909,34 +986,32 @@ async function watch(e: Entry) {
   const r = newRun(DATE, e.cls);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
-    let lines: [string, string][];
+    const lv = e.stages[i].lv ?? 0;
+    const levels = () => { for (let k = 0; k < lv; k++) levelUp(r); return lv ? [`Levels up to ${levelOf(r)}!`] : []; };
+    if (i === e.choices.length && !e.dead) { // retired here: settle the last visit without showing it
+      if (i === 0) [...e.stages[0].items, ...e.stages[0].skills].forEach(id => buy(r, id)); else { npcOf(r); (e.stages[i].npc ?? []).forEach(k => npcBuy(r, k)); }
+      levels(); break;
+    }
+    skip = false;
+    let ok: boolean;
     if (i === 0) {
       const bought = [...e.stages[0].items, ...e.stages[0].skills];
-      bought.forEach(id => buy(r, id));
-      lines = [[`${e.name} the ${r.day.cls.name}`, 'b'], [bought.length ? `Buys: ${bought.map(id => modById(id).name).join(', ')}` : 'Buys nothing', 'w']];
+      ok = await visit(my, r, `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels);
     } else {
       const npc = npcOf(r);
       const keys = e.stages[i].npc ?? [];
-      const names = keys.map(k => r.offers.find(o => o.key === k)?.name ?? k);
-      keys.forEach(k => npcBuy(r, k));
-      lines = [[`Meets ${npc.name} the ${npc.role}`, 'b'], [names.length ? `Takes: ${names.join(', ')}` : 'Walks on by', 'w']];
+      const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); } }; });
+      ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels);
     }
-    const lv = e.stages[i].lv ?? 0;
-    for (let k = 0; k < lv; k++) levelUp(r);
-    if (lv) lines.push([`Levels up to ${levelOf(r)}!`, 'y']);
-    if (i === e.choices.length && !e.dead) break;
-    skip = false;
-    interlude([...lines, [`gold ${r.gold}   xp ${r.xp}`, 'd']]);
-    await sleep(1700); if (my !== token) return;
+    if (!ok) return;
     const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
     if (r.dead) break;
     const c = e.choices[i];
-    const what = c === 'loot' ? `Takes the loot: ${lootFor(r).name}` : c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward: +${skipBonus(r.room)} score`;
-    choose(r, c);
+    const loot = c === 'loot' ? lootFor(r) : null;
+    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward: +${skipBonus(r.room)} score`;
     skip = false;
-    interlude([[`Room ${r.room} cleared`, 'g'], [what, 'w']]);
-    await sleep(1400); if (my !== token) return;
+    if (!(await visit(my, r, `Room ${r.room} cleared${loot ? ': takes the loot' : ''}`, loot ? [{ name: loot.name, src: spriteOf(loot), take: () => choose(r, c) }] : [], what, () => { if (!loot) choose(r, c); return []; }))) return;
   }
   const f = finalScore(r);
   skip = false;
@@ -1047,67 +1122,47 @@ setInfo((() => { try { return localStorage.getItem('dunge.tips') !== '0'; } catc
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
 function almanacHtml(page = almPage) {
   const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${paintText(name)}</b><span>${paintText(body)}</span></div>`;
+  const chip = (k: string) => { const s = STATUS_INFO[k as Status]; return s ? `<i class="chip" style="--c:${s.color}">${s.icon} ${s.name}</i>` : ''; };
   const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i>${s.icon}</i> `, s.color); }).join('')
-    + row('Frozen', 'Skips its next turn. The next hit on it deals +50% and breaks the ice.', '<i style="color:#8ae0ff">✱</i> ')
-    + row('Blind', 'Its next attack misses.', '<i style="color:#4ab0ff">◌</i> ')
-    + row('Guarded', 'After a Freeze, Steam or Confusion, a foe can\'t be frozen, blinded or confused again for 2 turns (bosses 3).', '<i>⛨</i> ')
-    + row('Poisoned (you)', 'Some foes poison you. You take the stacks as damage at the start of each of your turns, then lose one.', '<i style="color:#8ae05a">☠</i> ');
-  const reactCol = (r: typeof REACTIONS[number]) => (r[3] ? STATUS_INFO[r[3] as Status].color : '#8ae0ff');
-  const reacts = REACTIONS.map(r => row(`${r[0]} (${r[1]})`, r[2], '', reactCol(r))).join('');
+    + row('Frozen', 'Skips its next turn. The next hit deals +50% and breaks the ice.', '<i style="color:#8ae0ff">✱</i> ', '#8ae0ff')
+    + row('Blind', 'Its next attack misses.', '<i style="color:#4ab0ff">◌</i> ', '#4ab0ff')
+    + row('Guarded', 'After a Freeze, Steam or Confusion it can\'t be frozen, blinded or confused for 2 turns (bosses 3).', '<i>⛨</i> ', '#aab7cc');
+  const reacts = `<div class="rx-grid">${REACTIONS.map(r => {
+    const col = REACT_COLOR[r[0]] ?? '#feae34';
+    const ins = r[3] ? `${chip(r[3])}<em>+</em>${chip(r[4])}` : `<i class="chip" style="--c:#d8f4ff">⚔ Hit</i><em>on</em><i class="chip" style="--c:#8ae0ff">✱ Frozen</i>`;
+    return `<div class="rx" style="--rc:${col}"><b>${h(r[0])}</b><span class="rx-in">${ins}</span><p>${h(r[2])}</p></div>`;
+  }).join('')}</div>`;
   const keys = [...ITEMS, ...SKILLS].filter(m => m.spec?.length).sort((a, b) => a.name.localeCompare(b.name));
   const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc, '', ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m))).join('');
   const terms: [string, string][] = [
-    ['HP', 'Health. Never refills on its own between rooms: only Rest, healing and the Heal reward bring it back.'],
-    ['MP', 'Mana for spells. Refills fully after each room.'],
-    ['ATK / DEF', 'Weapon damage, and how much physical damage you shrug off per hit.'],
-    ['MAG / RES', 'Spell power, and how much magic damage you shrug off per hit.'],
-    ['SPD', 'How often you act. 10 SPD acts once per round; 20 acts twice.'],
-    ['Crit', 'A counter, not a chance. Crit +1 crits every 6th hit, +2 every 5th... +5 every 2nd. Past +5 you crit several in a row, then miss one.'],
-    ['Crit damage', 'Crits deal 2x by default. "+50% crit damage" makes it 2.5x.'],
-    ['Evade', 'Same counter as Crit, for weapon blows aimed at you: an evaded blow misses. Magic attacks can\'t be evaded.'],
+    ['HP', 'Health. It does not refill between rooms: only Rest, healing and the Heal reward bring it back.'],
+    ['MP', 'Mana for spells. Refills after each room.'],
+    ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
+    ['MAG / RES', 'Spell power, and magic damage you shrug off per hit.'],
+    ['SPD', 'How often you act. 10 acts once per round, 20 twice.'],
+    ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd.'],
+    ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
+    ['Evade', 'The same counter for blows aimed at you. Magic can\'t be evaded.'],
     ['Rest', 'HP healed after each room.'],
-    ['Spell rotation', 'Each turn you cast the next spell you can afford, in order, then make a weapon attack. Out of MP: just the attack.'],
-    ['Splash', 'A share of each weapon hit also lands on every other foe.'],
-    ['Execute', 'Foes left below this share of their HP die at once.'],
-    ['Reflect', 'A share of damage you take is dealt back to the attacker (up to 6% of its max HP per blow).'],
-    ['Lifesteal', 'Heal for a share of the weapon damage you deal.'],
-    ['Barrier', 'Absorbs damage before HP. Gone at the end of the battle.'],
-    ['Score', `How far you got: ${SCORE.kill.toLocaleString()} per foe defeated (bosses x4), ${SCORE.room.toLocaleString()} per room cleared, ${SCORE.boss.toLocaleString()} per boss room. Unspent gold adds ${SCORE.gold} each. Every point of HP you lose costs ${SCORE.hurt} (barriers and blocks don't count). XP and damage dealt give nothing, and a foe left alive gives nothing.`],
-    ['Battle start', 'Happens once, before anyone acts. Stat boosts from it last your first 5 turns of each fight.'],
-    ['Potion / Revive', 'A potion heals 50% when you drop below 30%. A revive brings you back at 50% when you fall. Both are used up for the run.'],
-    ['Pets', 'Items that act on their own each turn. Pack Whistle and Beast Bond make every pet act twice.'],
-    ['Level', 'Bought with xp at any time outside a fight. Raises every stat from the next room.'],
+    ['Spell rotation', 'Each turn: cast the next spell you can afford, then attack. The first pass through your spells costs half MP.'],
+    ['Splash', 'A share of each weapon hit lands on every other foe.'],
+    ['Execute', 'Foes below this share of their HP die at once.'],
+    ['Reflect', 'A share of damage taken goes back to the attacker (max 6% of its HP per blow).'],
+    ['Lifesteal', 'Heal a share of the weapon damage you deal.'],
+    ['Barrier', 'Soaks damage before HP. Gone after the battle.'],
+    ['Battle start', 'Happens before anyone acts. Its stat boosts last 5 turns.'],
+    ['Potion / Revive', 'A potion heals 50% below 30% HP. A revive brings you back at 50%. Each is used up.'],
+    ['Pets', 'Items that act on their own each turn.'],
+    ['Level', 'Bought with xp outside a fight. Raises every stat.'],
+    ['Score', `${SCORE.kill.toLocaleString()} per foe (bosses x4), ${SCORE.room.toLocaleString()} per room, ${SCORE.boss.toLocaleString()} per boss room, ${SCORE.gold} per unspent gold, minus ${SCORE.hurt} per HP lost.`],
   ];
-  const foes = Object.entries(ABILITY_TIP).map(([k, v]) => row(ABILITY_DESC[k as keyof typeof ABILITY_DESC] ?? k, v)).join('');
-  // ---- what matters right now: the gear on show (shop, offers, loot, kit), the class, and the foes ahead ----
-  const ctxMods: Mod[] = [...run.owned.items, ...run.owned.skills].map(modById);
-  if (mode === 'shop') ctxMods.push(...run.day.shop.items, ...run.day.shop.skills);
-  if (mode === 'npc') run.offers.forEach(o => { const [k, id] = o.key.split(':'); if (k === 'item' || k === 'skill') ctxMods.push(modById(id)); });
-  if (mode === 'choice') ctxMods.push(lootFor(run));
-  const corpus = [run.day.cls.desc, ...ctxMods.map(m => m.desc), ...(mode === 'npc' ? run.offers.map(o => o.desc) : [])].join(' \n ');
-  const foesNow = mode === 'battle' ? bFoes : mode === 'title' ? [] : roomFoes(run.day, Math.min(run.room + 1, 999));
-  const traits = new Set<string>([...foesNow.flatMap(f => f.abil), ...(mode === 'title' ? run.day.boss.abil : [])]);
-  const has = (re: RegExp) => re.test(corpus);
-  const sts = (Object.keys(STATUS_INFO) as Status[]).filter(k => has(new RegExp(`\\b${STATUS_INFO[k].name}\\b`)));
-  const nowConds = sts.map(k => { const x = STATUS_INFO[k]; return row(x.name, x.desc, `<i>${x.icon}</i> `, x.color); }).join('');
-  const nowReacts = REACTIONS.filter(r => r[3] ? sts.includes(r[3] as Status) && sts.includes(r[4] as Status) : sts.includes('chill'))
-    .map(r => row(`${r[0]} (${r[1]})`, r[2], '', reactCol(r))).join('');
-  const nowKeys = ctxMods.filter(m => m.spec?.length).map(m => row(m.name, m.desc)).join('');
-  const TERM_RE: Record<string, RegExp> = { Crit: /[Cc]rit/, 'Crit damage': /crit damage/, Evade: /[Ee]vade/, Rest: /Rest/, 'Spell rotation': /Spell \(/, Splash: /splash/i, Execute: /[Ee]xecute/,
-    Reflect: /[Rr]eflect/, Lifesteal: /lifesteal/i, Barrier: /barrier/i, 'Battle start': /Battle start/, 'Potion / Revive': /potion|[Rr]evive/i, Pets: /[Pp]et/ };
-  const nowTerms = terms.filter(([n]) => (TERM_RE[n] ? has(TERM_RE[n]) : mode === 'title' && ['HP', 'MP', 'ATK / DEF', 'MAG / RES', 'SPD'].includes(n))).map(([n, d]) => row(n, d)).join('');
-  const nowFoes = [...traits].map(k => row(ABILITY_DESC[k as keyof typeof ABILITY_DESC] ?? k, ABILITY_TIP[k])).join('');
-  const where = { title: 'Before the run', shop: 'In the shop', npc: 'Between rooms', choice: 'Picking a reward', battle: 'In battle', victory: 'After the boss', end: 'Run over', board: 'Leaderboard' }[mode] ?? '';
-  const part = (t: string, body: string) => (body ? `<h4>${t}</h4>${body}` : '');
-  const now = part('Conditions you can apply', nowConds) + part('Reactions in reach', nowReacts) + part('Keystones on show', nowKeys) + part('Terms on your gear', nowTerms)
-    + part(mode === 'battle' ? 'Foe traits in this fight' : mode === 'title' ? "The boss's traits" : 'Foe traits in the next room', nowFoes);
+  const foes = Object.entries(ABILITY_TIP).filter(([, v]) => v).map(([k, v]) => row(ABILITY_DESC[k as keyof typeof ABILITY_DESC] ?? k, v)).join('');
   const PAGES: [string, string, string, string][] = [
-    ['now', 'Right now', `${where}: only what's on show or in your kit.`, now || '<p class="mute">Nothing special here yet. The other pages have everything.</p>'],
-    ['cond', 'Conditions', 'Statuses you put on foes. Stacks add up; most have a cap.', conds],
-    ['react', 'Reactions', 'Everything one action applies lands at once, then reactions resolve in the order you got your gear (class first). A single stack of the first status sets off all of the second.', reacts],
-    ['combo', 'Combos', '"✦ combos" marks a pick that works with something you carry. That means one of these:', [
-      row('Reaction pair', 'One gear applies a status, another applies the status it reacts with (see Reactions).', '', '#feae34'),
-      row('Feeds a keystone', 'One gear applies a status that a keystone makes stronger.', '', '#d176d0'),
+    ['cond', 'Conditions', 'What you put on foes. Stacks add up.', conds],
+    ['react', 'Reactions', 'One stack of the first condition sets off all of the second. Each needs two different sources.', reacts],
+    ['combo', 'Combos', '"✦ combos" marks a pick that works with something you carry:', [
+      row('Reaction pair', 'One piece of gear applies a condition, another applies its partner.', '', '#feae34'),
+      row('Keystone fuel', 'Gear that applies a condition a keystone makes stronger.', '', '#d176d0'),
       row('Reaction booster', 'Gear that powers up reactions, with gear that starts them.', '', '#ff706d'),
       row('Pets', 'Pets with Pack Whistle or Beast Bond.', '', '#e07ab0'),
       row('Spells', 'Spells with Spellweave, Prism, Ouroboros or Hemomancer Ring.', '', '#9b6cff'),
@@ -1120,7 +1175,7 @@ function almanacHtml(page = almPage) {
     <div class="alm-head"><h2>Almanac</h2><nav>${PAGES.map(([id, t]) => `<a href="#" data-alm="${id}" class="${id === cur[0] ? 'on' : ''}">${t}</a>`).join('')}</nav><button class="alm-x" data-nav="almanac" aria-label="Close">✕</button></div>
     <div class="alm-body"><section><h3>${cur[1]}</h3>${cur[2] ? `<p class="alm-intro">${h(cur[2])}</p>` : ''}${cur[3]}</section></div></div>`;
 }
-let almPage = 'now';
+let almPage = 'cond';
 function toggleAlmanac(open?: boolean) {
   let el = document.getElementById('almanac');
   if (!el) { el = document.createElement('div'); el.id = 'almanac'; el.className = 'alm'; el.hidden = true; document.body.appendChild(el);
@@ -1131,7 +1186,7 @@ function toggleAlmanac(open?: boolean) {
       if (a) { e.preventDefault(); almPage = a.dataset.alm!; el!.innerHTML = almanacHtml(); }
     }); }
   const show = open ?? !!el.hidden;
-  if (show) { almPage = 'now'; el.innerHTML = almanacHtml(); }
+  if (show) { el.innerHTML = almanacHtml(); }
   el.hidden = !show;
   document.getElementById('nav-alm')?.classList.toggle('on', show);
 }

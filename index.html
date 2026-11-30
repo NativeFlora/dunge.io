@@ -703,6 +703,19 @@ body.lite .home-cta p.lede, body.lite .home-cta p.mute{display:block !important}
 .hstats span{white-space:nowrap}
 .hstats i{font-style:normal;font-family:Silkscreen,monospace;font-size:11px;color:#8b9bb4;margin-right:5px;letter-spacing:1px}
 .hstats .up{color:#6fe39a}.hstats .dn{color:#ff7a6a}
+/* replay visits: picks pop up, then warp into the stat block */
+.stage.inter .picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 640px; position: relative; z-index: 2; }
+.pick { display: grid; justify-items: center; gap: 4px; width: 92px; padding: 8px 6px; border-radius: 8px; background: rgba(12,8,20,.72); border: 2px solid #e0a040; animation: pickIn .32s cubic-bezier(.2,1.6,.4,1) backwards; transition: transform .42s cubic-bezier(.6,0,.9,.4), opacity .42s ease-in; }
+.pick img.px { width: 40px; height: 40px; } .pick span { font-size: 12px; line-height: 1.2; color: #f2e8d4; overflow-wrap: anywhere; }
+.pick.warp { opacity: 0; filter: brightness(2.2) drop-shadow(0 0 8px #fee761); }
+@keyframes pickIn { from { transform: translateY(14px) scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.stage.inter .after p { margin: 4px 0 0; }
+.stage.inter > p, .stage.inter .after p { justify-self: center; background: rgba(12,8,20,.72); padding: 4px 14px; border-radius: 8px; }
+.stage.visit { overflow: visible !important; z-index: 3; } .stage.visit .pick { position: relative; z-index: 5; }
+#r-hud { margin-top: 12px; } #r-hud .purse { display: flex; align-items: center; gap: 6px; }
+.hud.pulse { animation: hudPulse .7s ease-out; }
+@keyframes hudPulse { 0% { box-shadow: 0 0 0 0 rgba(254,231,97,.9); } 100% { box-shadow: 0 0 0 14px rgba(254,231,97,0); } }
+@media (max-width: 600px) { .pick { width: 76px; } .pick img.px { width: 32px; height: 32px; } }
 </style>
 </head>
 <body>

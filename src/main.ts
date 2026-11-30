@@ -923,6 +923,51 @@ function interlude(lines: [string, string][]) {
     <div class="stage inter" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>${lines.map(([t, c]) => `<p class="${c}">${h(t)}</p>`).join('')}</div>${controls()}`;
   refreshCtl();
 }
+/** The replay's stat block: the same HUD as in battle, for the run as it stands. */
+function replayHud(r: Run) {
+  hudBase = null;
+  const s = heroStats(r.day, r.owned).stats;
+  return `<div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(r.day.cls.name)}</span>${lvTag(r)}</div>
+    <div class="m">${meter('HP', hpOf(r), s.maxHp, 'hp')}</div><div class="m">${meter('MP', mpOf(r), s.maxMp, 'mp')}</div>
+    <div class="purse">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold ${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</div>
+    <div class="hstats" id="a-st">${hudStats([])}</div>${kitHtml(r)}`;
+}
+/** A shop or NPC visit in a replay: what they take pops up as icons with names, then each warps into the stat block. */
+async function visit(my: number, r: Run, title: string, picks: { name: string; src: string; take: () => void }[], none: string, after: () => string[]) {
+  screen.className = 'arena';
+  screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
+    <div class="stage inter visit" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>
+      <p class="b">${h(title)}</p>
+      ${picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick" style="animation-delay:${Math.round(i * 160 / speed)}ms">${img(p.src, 'px')}<span>${h(p.name)}</span></div>`).join('')}</div>` : `<p class="w">${h(none)}</p>`}
+      <div class="after"></div>
+    </div>
+    <div class="hud" id="r-hud">${replayHud(r)}</div>${controls()}`;
+  refreshCtl();
+  rlAdd(title, 'rb'); rlAdd(picks.length ? picks.map(p => p.name).join(', ') : none, 'rw');
+  await sleep(700 + picks.length * 160); if (my !== token) return false;
+  const hud = byId('r-hud');
+  const cards = [...screen.querySelectorAll<HTMLElement>('.pick')];
+  const land = () => { if (!hud) return; hud.innerHTML = replayHud(r); hud.classList.remove('pulse'); void hud.offsetWidth; hud.classList.add('pulse'); };
+  for (let k = 0; k < picks.length; k++) {
+    const c = cards[k];
+    if (c && hud && !skip) {
+      const a = c.getBoundingClientRect(), kit = hud.querySelector('.kit') ?? hud, b = kit.getBoundingClientRect();
+      const tx = Math.min(b.right - 20, b.left + 24 + 30 * k); // each one lands in its own slot of the kit row
+      c.style.transform = `translate(${tx - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(.3)`;
+      c.classList.add('warp'); sfx('buy');
+      await sleep(420); if (my !== token) return false;
+    }
+    picks[k].take(); land();
+  }
+  const extra = after();
+  if (extra.length) land();
+  const box = screen.querySelector('.after');
+  if (box) box.innerHTML = extra.map(t => `<p class="y">${h(t)}</p>`).join('');
+  extra.forEach(t => rlAdd(t, 'ry'));
+  if (extra.some(t => t.startsWith('Levels'))) sfx('level');
+  await sleep(1100);
+  return my === token;
+}
 async function watch(e: Entry) {
   const my = ++token;
   backTo = mode === 'board' ? 'board' : 'end'; paused = false;
@@ -931,34 +976,32 @@ async function watch(e: Entry) {
   const r = newRun(DATE, e.cls);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
-    let lines: [string, string][];
+    const lv = e.stages[i].lv ?? 0;
+    const levels = () => { for (let k = 0; k < lv; k++) levelUp(r); return lv ? [`Levels up to ${levelOf(r)}!`] : []; };
+    if (i === e.choices.length && !e.dead) { // retired here: settle the last visit without showing it
+      if (i === 0) [...e.stages[0].items, ...e.stages[0].skills].forEach(id => buy(r, id)); else { npcOf(r); (e.stages[i].npc ?? []).forEach(k => npcBuy(r, k)); }
+      levels(); break;
+    }
+    skip = false;
+    let ok: boolean;
     if (i === 0) {
       const bought = [...e.stages[0].items, ...e.stages[0].skills];
-      bought.forEach(id => buy(r, id));
-      lines = [[`${e.name} the ${r.day.cls.name}`, 'b'], [bought.length ? `Buys: ${bought.map(id => modById(id).name).join(', ')}` : 'Buys nothing', 'w']];
+      ok = await visit(my, r, `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels);
     } else {
       const npc = npcOf(r);
       const keys = e.stages[i].npc ?? [];
-      const names = keys.map(k => r.offers.find(o => o.key === k)?.name ?? k);
-      keys.forEach(k => npcBuy(r, k));
-      lines = [[`Meets ${npc.name} the ${npc.role}`, 'b'], [names.length ? `Takes: ${names.join(', ')}` : 'Walks on by', 'w']];
+      const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); } }; });
+      ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels);
     }
-    const lv = e.stages[i].lv ?? 0;
-    for (let k = 0; k < lv; k++) levelUp(r);
-    if (lv) lines.push([`Levels up to ${levelOf(r)}!`, 'y']);
-    if (i === e.choices.length && !e.dead) break;
-    skip = false;
-    interlude([...lines, [`gold ${r.gold}   xp ${r.xp}`, 'd']]);
-    await sleep(1700); if (my !== token) return;
+    if (!ok) return;
     const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
     if (r.dead) break;
     const c = e.choices[i];
-    const what = c === 'loot' ? `Takes the loot: ${lootFor(r).name}` : c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward: +${skipBonus(r.room)} score`;
-    choose(r, c);
+    const loot = c === 'loot' ? lootFor(r) : null;
+    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward: +${skipBonus(r.room)} score`;
     skip = false;
-    interlude([[`Room ${r.room} cleared`, 'g'], [what, 'w']]);
-    await sleep(1400); if (my !== token) return;
+    if (!(await visit(my, r, `Room ${r.room} cleared${loot ? ': takes the loot' : ''}`, loot ? [{ name: loot.name, src: spriteOf(loot), take: () => choose(r, c) }] : [], what, () => { if (!loot) choose(r, c); return []; }))) return;
   }
   const f = finalScore(r);
   skip = false;

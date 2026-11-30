@@ -400,10 +400,10 @@ function htmlTitle() {
       <h2>Room ${DAILY_ROOMS} boss</h2>
       <div class="boss-row">${img(monsterSprite(boss.name), 'px big char boss-spr')}
         <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
-        <ul class="abil">${boss.abil.map(a => `<li data-tip="${h(ABILITY_TIP[a])}">${h(ABILITY_DESC[a])}</li>`).join('')}${(BOSS_HEX[boss.name] ?? []).map(([k, n]) => `<li data-tip="${h(`Its hits leave you ${k === 'mark' ? 'Marked' : k} ${n}. ${HERO_COND_TIP[k]}`)}">${k === 'mark' ? 'marks' : k === 'bleed' ? 'makes you bleed' : k === 'burn' ? 'burns' : k === 'chill' ? 'chills' : 'poisons'} (${n})</li>`).join('')}</ul></div>
+        <ul class="abil">${bossTraits(boss).map(([n]) => `<li>${h(n)}</li>`).join('')}</ul></div>
       </div>
-      ${THEMES[boss.name] ? `<p class="lair">Its lair: ${h(THEMES[boss.name].note)}</p>` : ''}
-      <p class="mute small">Rooms 1 to 4 are built to wear you down. The boss is built to finish the job.</p>
+      ${THEMES[boss.name] ? `<p class="lair">Its lair: ${h(cap1(andList(THEMES[boss.name].foes.map(f => f + 's'))))}</p>` : ''}
+      <p class="mute small">Rooms 1 to 4 are built to wear you down. The boss is built to finish the job. You'll learn how its tricks work before room 4.</p>
     </div>
   </section>
   <section class="card" style="margin-top:16px">
@@ -432,6 +432,13 @@ const ABILITY_TIP: Record<string, string> = {
   rally: 'Battle start: its allies deal +25% damage.', frenzy: 'Gains +10% ATK every turn. Kill it fast.', cleanse: 'Every 4th turn: clears all its conditions.',
   harden: 'Every 4th turn: +2 DEF and RES.', summon: 'Every 5th turn: calls a minion from its lair (up to 3).', spikes: 'Your weapon hits on it cost you 20% of the damage dealt.',
 };
+/** A boss's tricks: [purple name, how and when it works]. The title shows only the names; the full workings come before room 4. */
+function bossTraits(boss: { name: string; abil: string[] }): [string, string][] {
+  const hex = (BOSS_HEX[boss.name] ?? []).map(([k, n]): [string, string] => [`${k === 'mark' ? 'marks' : k === 'bleed' ? 'makes you bleed' : k === 'burn' ? 'burns' : k === 'chill' ? 'chills' : 'poisons'} (${n})`, `Its hits leave you ${k === 'mark' ? 'Marked' : k} ${n}. ${HERO_COND_TIP[k as keyof typeof HERO_COND_TIP]}`]);
+  return [...boss.abil.map((a): [string, string] => [ABILITY_DESC[a as keyof typeof ABILITY_DESC], ABILITY_TIP[a]]), ...hex];
+}
+const cap1 = (t: string) => t[0].toUpperCase() + t.slice(1);
+const andList = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 /** Random delve: a random past day other than today, unranked and kept off the board. */
 let runDate = DATE;
 const isRandom = () => runDate !== DATE;
@@ -606,7 +613,10 @@ function htmlNpc() {
       ${foeList(roomFoes(run.day, next))}
       <button class="primary" data-act="fight">${boss ? `Fight ${h(next === DAILY_ROOMS ? run.day.bossName : roomFoes(run.day, next)[0].name)}` : `Fight room ${next}`}</button>
     </div>
-  </section>`;
+  </section>
+  ${next === DAILY_ROOMS - 1 || next === DAILY_ROOMS ? `<section class="card boss intel"><h2>Scouting report: ${h(run.day.bossName)}</h2>
+    <p class="mute small">What the ${h(run.day.boss.name)} waiting in room ${DAILY_ROOMS} does, and when.</p>
+    <ul class="abil full">${bossTraits(run.day.boss).map(([n, how]) => `<li><b>${h(n)}</b> <span>${h(how)}</span></li>`).join('')}</ul></section>` : ''}`;
 }
 
 // ---------- reward choice ----------

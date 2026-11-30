@@ -208,7 +208,7 @@ function render() {
 }
 /** Touch screens can't hover, and a tap selects. With tooltips on, the tip's text is written inside each box instead. */
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
-const INLINE_SEL = '.tile, .choice, .stat, .kit-i, .clscard, .foes li, .abil li';
+const INLINE_SEL = '.tile, .choice, .stat, .kit-i, .clscard, .foes li, .abil li, .offer';
 function inlineTips(root: HTMLElement) {
   if (!TOUCH || document.body.classList.contains('notips')) return;
   document.body.classList.add('tipsin');
@@ -219,7 +219,8 @@ function inlineTips(root: HTMLElement) {
     if (el.matches('.kit-i') && lines.length > 1) body[0] = `${lines[0].replace(/ \(.*\)$/, '')}: ${body[0]}`;
     if (!body.length) return;
     const d = document.createElement('div'); d.className = 'tipin';
-    d.innerHTML = paintText((el.matches('.stat, .foes li') ? body.slice(0, 2) : body.slice(0, 1)).join(' '));
+    d.innerHTML = el.matches('.offer') ? body.filter(l => l !== 'You own this.').map(paintText).join('<br>')
+      : paintText((el.matches('.stat, .foes li') ? body.slice(0, 2) : body.slice(0, 1)).join(' '));
     el.appendChild(d); el.dataset.inline = '1';
   });
 }
@@ -264,8 +265,9 @@ function statPair(r: Run): [StatSet, StatSet] {
   if (full.spec.has('glass')) { tot.atk = Math.round(tot.atk * 1.6); tot.mag = Math.round(tot.mag * 1.6); }
   return [base, tot];
 }
-const myStats = (r: Run = run) => { const [b, t] = statPair(r); return statGrid(b, undefined, false, t); };
-function statGrid(s: StatSet, base?: StatSet, graded = false, tot?: StatSet, totWhat = 'gear') {
+const myStats = (r: Run = run) => { const [b, t] = statPair(r); return statGrid(t, undefined, false, b); };
+/** s: the stats shown. from: if given, the change from it shows in brackets (green up, red down). */
+function statGrid(s: StatSet, base?: StatSet, graded = false, from?: StatSet) {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
     ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', plus(s.crit), ''], ['EVADE', plus(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
@@ -275,12 +277,11 @@ function statGrid(s: StatSet, base?: StatSet, graded = false, tot?: StatSet, tot
   const gr = (k: string) => (graded ? ' ' + grade(key[k], s[key[k]] as number) : '');
   const tipStd = (k: string) => (graded ? ` Standard: ${k === 'CRIT' || k === 'EVADE' ? plus(standard()[key[k]] as number) : standard()[key[k]]}.` : '');
   const totOf = (k: string) => {
-    if (!tot) return '';
-    const a = s[key[k]] as number, t = tot[key[k]] as number;
-    return ` <i class="tot ${t > a ? 'hi' : t < a ? 'lo' : ''}">(${k === 'CRIT' || k === 'EVADE' ? plus(t) : t})</i>`;
+    if (!from) return '';
+    const d = (s[key[k]] as number) - (from[key[k]] as number);
+    return d ? ` <i class="tot ${d > 0 ? 'hi' : 'lo'}">(${d > 0 ? '+' : ''}${d})</i>` : '';
   };
-  const totTip = (k: string) => (tot ? ` ${totWhat === 'class' ? 'Rolled' : 'Base'} ${k === 'CRIT' || k === 'EVADE' ? plus(s[key[k]] as number) : s[key[k]]}, total with your ${totWhat} in brackets.` : '');
-  return `<div class="stats${tot ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, (tot ?? s)[key[k]] as number) : '') + tipStd(k) + totTip(k))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
+  return `<div class="stats${from ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : '') + tipStd(k))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -328,8 +329,8 @@ function htmlTitle() {
       <div class="hero-row">${img(heroImg(), 'px big char')}
         <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
       </div>
-      ${statGrid(plain, undefined, false, heroStats(d, run.owned).stats, 'class')}
-      <p class="mute small">Today's rolled stats, and in brackets the total with your class: green where the class raises it, red where it lowers it. Hover any stat for what it does.</p>
+      ${statGrid(heroStats(d, run.owned).stats, undefined, true, plain)}
+      <p class="mute small">Your stats with your class. The class's changes are in brackets. Green is above a standard hero, yellow is about standard, orange is a little below and red is well below. Hover any stat for what it does.</p>
     </div>
     <div class="card boss">
       <h2>Room ${DAILY_ROOMS} boss</h2>

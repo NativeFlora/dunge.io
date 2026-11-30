@@ -355,9 +355,10 @@ let panning = false;
 async function leaveHome(to: 'delve' | 'board') {
   if (panning || homeEl.hidden) return; panning = true;
   if (to === 'board') { mode = 'board'; render(); } else preview(DATE);
+  document.body.classList.remove('at-home'); // the game below only exists once you Delve
   sfx('room');
   await pan(homeEl.offsetHeight, 1100);
-  homeEl.hidden = true; homeEl.innerHTML = ''; document.body.classList.remove('at-home');
+  homeEl.hidden = true; homeEl.innerHTML = '';
   window.scrollTo(0, 0); panning = false;
 }
 /** Back to the field: put it above the page and pan up to it. */
@@ -368,9 +369,10 @@ async function goHome() {
   if (!homeEl.hidden) { pan(0, 600); return; }
   panning = true;
   window.scrollTo(0, 0);
-  homeEl.hidden = false; document.body.classList.add('at-home'); drawHome();
+  homeEl.hidden = false; drawHome();
   window.scrollTo(0, homeEl.offsetHeight);
   await pan(0, 1000); panning = false;
+  document.body.classList.add('at-home');
 }
 homeEl.addEventListener('click', e => { const t = (e.target as HTMLElement).closest('[data-home]') as HTMLElement | null; if (t) leaveHome(t.dataset.home as 'delve' | 'board'); });
 let homeResize = 0;

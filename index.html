@@ -666,6 +666,9 @@ body.replaying #screen{margin:0;max-width:none}
 /* home: a full-screen field above the game */
 #home{position:relative;height:100vh;height:100svh;overflow:hidden;background:#4f9444}
 #home[hidden]{display:none}
+/* on the field there is nothing below to scroll to: only Delve goes down */
+body.at-home{overflow:hidden}
+body.at-home > header, body.at-home > main, body.at-home > footer{display:none !important}
 #home .hs-layer{position:absolute;inset:0;z-index:0}
 #home .hs-bg{position:absolute;left:0;top:0;image-rendering:pixelated;max-width:none}
 #home .walker{position:absolute;left:0;top:0;image-rendering:pixelated;pointer-events:none;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35))}

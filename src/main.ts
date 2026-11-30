@@ -331,7 +331,6 @@ function drawHome() {
   const me = myDaily(), top = boardEntries()[0];
   homeEl.innerHTML = `<div class="hs-layer"><img class="hs-bg" src="${sc.url}" alt="" style="width:${sc.w * sc.scale}px;height:${sc.h * sc.scale}px"></div>
     <div class="home-cta">
-      <img class="home-logo" src="${(document.querySelector('link[rel=icon]') as HTMLLinkElement | null)?.href ?? ''}" alt="">
       <h1 class="home-title">dunge<b>.</b>io</h1>
       <p class="home-sub">A new dungeon every day · ${DAILY_ROOMS} rooms · one boss · one ranked run</p>
       <div class="home-btns"><button class="primary delve" data-home="delve">▼ Delve ▼</button>${me ? '<button class="lbtn" data-home="board">Leaderboard</button>' : ''}</div>

@@ -100,3 +100,8 @@ for y in range(N):
         if c!='.': im.putpixel((x,y),tuple(int(K[c][i:i+2],16) for i in (1,3,5))+(255,))
 im.save('assets/logo.png'); im.resize((320,320),Image.NEAREST).save('/tmp/logo_big.png')
 open('/tmp/logo_grid.txt','w').write('\n'.join(''.join(r) for r in g))
+# favicon set, scaled up with hard pixels
+big = lambda n: im.resize((n, n), Image.NEAREST)
+big(64).save('assets/favicon.ico', sizes=[(32, 32), (64, 64)])
+big(192).save('assets/apple-touch-icon.png')
+big(64).save('assets/favicon.png')

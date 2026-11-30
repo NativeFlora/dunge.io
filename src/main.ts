@@ -206,11 +206,10 @@ function render() {
   inlineTips(ui);
   typeTalk();
 }
-/** Touch screens can't hover, and a tap selects. With tooltips on, the tip's text is written inside each box instead. */
-const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+/** With tooltips on, the tip text is written inside each box, on every screen. */
 const INLINE_SEL = '.tile, .choice, .stat, .kit-i, .clscard, .foes li, .abil li, .offer';
 function inlineTips(root: HTMLElement) {
-  if (!TOUCH || document.body.classList.contains('notips')) return;
+  if (document.body.classList.contains('notips')) return;
   document.body.classList.add('tipsin');
   root.querySelectorAll<HTMLElement>(INLINE_SEL).forEach(el => {
     if (el.closest('.hud') || el.querySelector('.tipin')) return;
@@ -1115,7 +1114,7 @@ function hideTip() { tipFor = null; tipBox.className = ''; }
 document.addEventListener('mouseover', e => {
   const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
   if (el === tipFor) return;
-  if (el) showTip(el); else hideTip();
+  if (el && !el.dataset.inline) showTip(el); else hideTip(); // baked-in tips never float
 });
 document.addEventListener('scroll', hideTip, true);
 // touch: a tap shows the tip for a moment (the tap still does its normal job)

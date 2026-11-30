@@ -612,6 +612,12 @@ body.tipsin .foes li .tipin, body.tipsin .abil li .tipin { text-align: left; fon
 .kw { color: color-mix(in srgb, var(--kc) 72%, #1a1020); font-weight: 700; }
 .tipin .kw, .tile .kw, .choice .kw, .offer .kw, .clscard .kw, .d-desc .kw { color: var(--kc); }
 .tile[style*="--ec"] { box-shadow: 0 -3px 0 var(--ec) inset, 0 4px 0 var(--shadow); }
+.side.f.crowd { display: flex !important; flex-wrap: nowrap; justify-content: center; align-items: end; gap: 0 !important; }
+.side.f.crowd .unit { flex: 0 0 auto; position: relative; }
+.side.f.crowd .unit:nth-child(even) { margin-bottom: 22px; }
+.side.f.crowd .unit:nth-child(odd) { z-index: 2; }
+.side.f.crowd .unit .nm { max-width: 84px; white-space: normal; }
+.side.f.crowd .unit .badges { flex-wrap: wrap; justify-content: center; max-width: 84px; }
 .stat .tot { font-style: normal; font-size: .82em; opacity: .9; } .stat .tot.hi { color: #43e1b3; } .stat .tot.lo { color: #ff706d; }
 .stats.withtot .stat b { white-space: nowrap; }
 .alm .kw, .legend .kw { color: var(--kc); }

@@ -265,7 +265,7 @@ function statPair(r: Run): [StatSet, StatSet] {
   return [base, tot];
 }
 const myStats = (r: Run = run) => { const [b, t] = statPair(r); return statGrid(b, undefined, false, t); };
-function statGrid(s: StatSet, base?: StatSet, graded = false, tot?: StatSet) {
+function statGrid(s: StatSet, base?: StatSet, graded = false, tot?: StatSet, totWhat = 'gear') {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
     ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', plus(s.crit), ''], ['EVADE', plus(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
@@ -279,7 +279,7 @@ function statGrid(s: StatSet, base?: StatSet, graded = false, tot?: StatSet) {
     const a = s[key[k]] as number, t = tot[key[k]] as number;
     return ` <i class="tot ${t > a ? 'hi' : t < a ? 'lo' : ''}">(${k === 'CRIT' || k === 'EVADE' ? plus(t) : t})</i>`;
   };
-  const totTip = (k: string) => (tot ? ` Base ${k === 'CRIT' || k === 'EVADE' ? plus(s[key[k]] as number) : s[key[k]]}, total with your gear in brackets.` : '');
+  const totTip = (k: string) => (tot ? ` ${totWhat === 'class' ? 'Rolled' : 'Base'} ${k === 'CRIT' || k === 'EVADE' ? plus(s[key[k]] as number) : s[key[k]]}, total with your ${totWhat} in brackets.` : '');
   return `<div class="stats${tot ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, (tot ?? s)[key[k]] as number) : '') + tipStd(k) + totTip(k))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
@@ -320,7 +320,7 @@ function htmlTitle() {
   return `
   <section class="hero-band">
     <h1>${isRandom() ? 'Random delve' : "Today's delve"}</h1>
-    <p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Unspent gold and xp count toward your score.</p>
+    <p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Score is how far you get; unspent gold breaks ties.</p>
   </section>
   <section class="cols">
     <div class="card">
@@ -328,8 +328,8 @@ function htmlTitle() {
       <div class="hero-row">${img(heroImg(), 'px big char')}
         <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
       </div>
-      ${statGrid(heroStats(d, run.owned).stats, plain, true)}
-      <p class="mute small">Green is above a standard hero, yellow is about standard, orange is a little below and red is well below. Hover any stat for what it does.</p>
+      ${statGrid(plain, undefined, false, heroStats(d, run.owned).stats, 'class')}
+      <p class="mute small">Today's rolled stats, and in brackets the total with your class: green where the class raises it, red where it lowers it. Hover any stat for what it does.</p>
     </div>
     <div class="card boss">
       <h2>Room ${DAILY_ROOMS} boss</h2>
@@ -620,18 +620,22 @@ function setupArena(foes: Foe[], ev: Ev) {
   refreshCtl();
   fitArena();
 }
-/** Shrink sprites (never the room) until every unit, name and badge row sits inside the stage. */
-function fitArena() {
-  const stage = byId('a-stage'); if (!stage) return;
+/** Too many foes for the room? Keep their size and overlap them like a crowd, staggered so names stay readable. */
+function fitArena(reset = false) {
+  const stage = byId('a-stage'), side = stage?.querySelector<HTMLElement>('.side.f'); if (!stage || !side) return;
   const box = stage.getBoundingClientRect(); if (!box.width) return;
-  const sprs = [...stage.querySelectorAll<HTMLElement>('.unit .spr')];
-  const out = () => [...stage.querySelectorAll<HTMLElement>('.unit:not(.gone)')].some(u => {
-    const r = u.getBoundingClientRect();
-    return r.top < box.top + 2 || r.bottom > box.bottom + 1 || r.left < box.left - 1 || r.right > box.right + 1;
-  });
-  for (let k = 0; k < 14 && out(); k++) sprs.forEach(e => { e.style.width = `${Math.max(20, Math.floor(e.getBoundingClientRect().width * 0.9))}px`; });
+  const units = [...side.querySelectorAll<HTMLElement>('.unit')];
+  if (reset) { side.classList.remove('crowd'); units.forEach(u => (u.style.marginLeft = '')); }
+  const out = () => units.some(u => { if (u.classList.contains('gone')) return false; const r = u.getBoundingClientRect(); return r.top < box.top + 2 || r.bottom > box.bottom + 1 || r.left < box.left - 1 || r.right > box.right + 1; });
+  if (side.classList.contains('crowd') || units.length < 2 || !out()) return;
+  side.classList.add('crowd');
+  const avail = side.getBoundingClientRect().width, widths = units.map(u => u.getBoundingClientRect().width);
+  const total = widths.reduce((a, b) => a + b, 0);
+  if (total <= avail) return;
+  const ov = Math.ceil((total - avail) / (units.length - 1));
+  units.forEach((u, k) => { if (k) u.style.marginLeft = `-${ov}px`; });
 }
-addEventListener('resize', () => { if (mode === 'battle') { byId('a-stage')?.querySelectorAll<HTMLElement>('.unit .spr').forEach(e => (e.style.width = '')); fitArena(); } });
+addEventListener('resize', () => { if (mode === 'battle') fitArena(true); });
 function popAt(p: Pop) {
   if (skip) return;
   const u = byId(p.i === -1 ? 'u-1' : 'u' + p.i); if (!u) return;

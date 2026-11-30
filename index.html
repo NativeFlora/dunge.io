@@ -541,6 +541,11 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
 .board li{grid-template-columns:28px minmax(0,1fr) auto auto 30px !important}
 .board li.empty{grid-template-columns:1fr !important}
 .watchbtn{min-height:24px !important;padding:2px 6px !important;font-size:11px !important}
+.board li .btag{display:flex;flex-direction:column;min-width:0;cursor:pointer;border-radius:8px}
+.board li .btag:hover .bname{color:var(--teal)}
+.board li .btag .bname,.board li .btag .mute{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board li.sel{outline:2px solid var(--gold)}
+.place .clsname{font-family:inherit;font-size:.8em}
 .board-scroll{max-height:420px;overflow-y:auto;padding-right:4px}
 .place{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .place div{background:#1e1916;border:3px solid #15110e;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
@@ -627,11 +632,35 @@ body.tipsin .foes li .tipin, body.tipsin .abil li .tipin { text-align: left; fon
 .alm-row:nth-of-type(even) { background: #241b37 !important; }
 .alm-row b { color: var(--ac, #fee761) !important; }
 .tile[style*="--ec"] .tname { color: color-mix(in srgb, var(--ec) 60%, #fff); }
+
+/* replay: full run log beside the arena */
+#rlog[hidden]{display:none}
+body.replaying main{max-width:1340px}
+body.replaying #playwrap{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start}
+body.replaying #screen{margin:0;max-width:none}
+#rlog{position:sticky;top:10px;display:flex;flex-direction:column;height:min(calc(100vh - 90px),760px);background:var(--slab);border:2px solid var(--line);border-radius:14px;overflow:hidden}
+#rlog .rl-head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);font-family:Silkscreen,monospace;font-size:13px}
+#rlog .rl-head .sp{flex:1}
+#rlog .rl-jump{min-height:26px;padding:2px 10px;font-size:12px;opacity:.55}
+#rlog.away .rl-jump{opacity:1;background:var(--gold);color:#3a2000}
+#rlog .rl-body{flex:1;overflow-y:auto;padding:8px 12px 16px;font-size:13.5px;line-height:1.45;overscroll-behavior:contain}
+#rlog .rl-body div{padding:1px 4px;border-radius:4px;color:#cdbfa6}
+#rlog .rl-body div.rh{margin-top:10px;font-family:Silkscreen,monospace;color:var(--gold);font-size:12px;border-bottom:1px dashed var(--line);border-radius:0}
+#rlog .rl-body div.rb{color:#fff}#rlog .rl-body div.rg{color:#6fe39a}#rlog .rl-body div.rr{color:#ff7a6a}#rlog .rl-body div.ry{color:#fee761}#rlog .rl-body div.rw{color:#e8dcc4}#rlog .rl-body div.rd{color:#8a7a62}
+#rlog .rl-body div.now{background:rgba(254,231,97,.14);color:#fff}
+@media (max-width:900px){body.replaying #playwrap{grid-template-columns:1fr}#rlog{position:static;height:280px}}
+
+/* sound: mute + volume, top bar */
+.snd{display:flex;align-items:center;gap:6px}
+.snd button{padding:6px 10px;min-height:32px;font-size:11px;min-width:64px}
+.snd button.off{opacity:.65}
+.snd input[type=range]{width:90px;accent-color:#ffd87a;cursor:pointer;background:none !important;border:0 !important;box-shadow:none !important;padding:0 !important;min-height:0 !important}
+@media (max-width:600px){header .snd{gap:4px}header .snd button{min-height:26px;padding:3px 5px !important;font-size:9px !important;min-width:0}header .snd input[type=range]{width:52px}header .hscore{margin-left:auto;margin-right:0}header .hsl{display:none}}
 </style>
 </head>
 <body>
-<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><nav class="nav"><button id="nav-alm" data-nav="almanac">Almanac</button><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
-<main><div id="ui"></div><div id="screen" class="arena" style="display:none"></div></main>
+<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><span class="snd"><button id="snd-mute" aria-label="Mute">♪ On</button><input id="snd-vol" type="range" min="0" max="100" step="1" aria-label="Volume"></span><nav class="nav"><button id="nav-alm" data-nav="almanac">Almanac</button><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
+<main><div id="ui"></div><div id="playwrap"><div id="screen" class="arena" style="display:none"></div><aside id="rlog" hidden><div class="rl-head"><b>Run log</b><span class="sp"></span><button id="rl-jump" class="rl-jump">Jump to current ▾</button></div><div class="rl-body" id="rl-body"></div></aside></div></main>
 <footer>A new dungeon every day at 00:00 UTC.</footer>
 <script>/*BUNDLE*/</script>
 </body>

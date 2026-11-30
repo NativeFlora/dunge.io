@@ -1,4 +1,4 @@
-import { CLASSES, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
+import { BOSS_HEX, CLASSES, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
 import {
   day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcAt, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
   Run, Ev, Foe, Choice, Build,
@@ -12,6 +12,9 @@ import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
 import { kArena, kWall } from './kenney';
+import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState } from './audio';
+/** Sound, but quiet while a battle is being skipped (bar the final beat). */
+const sfx = (k: Sfx) => { if (!(mode === 'battle' && skip) || k === 'clear' || k === 'death') rawSfx(k); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
 { const r = document.documentElement.style; r.setProperty('--k-arena', `url(${kArena()})`); r.setProperty('--k-wall', `url(${kWall()})`); }
 const screen = document.getElementById('screen') as HTMLDivElement;
@@ -120,27 +123,31 @@ function placing(e: Entry, board: Entry[]) {
 function boardRows(board: Entry[], limit: number, hi?: Entry) {
   return `<ol class="board">${board.slice(0, limit).map((e, i) => { const daily = !showInfinite, sc = daily ? e.daily ?? e.score : e.score, rooms = daily ? Math.min(e.rooms, DAILY_ROOMS) : e.rooms, died = daily ? e.dead && e.rooms < DAILY_ROOMS : e.dead;
     const me = hi ? e.at === hi.at && e.score === hi.score : e.at === lastAt;
-    return `<li class="${me ? 'me' : ''}"><span class="bname">${h(e.name)}<em>${h(CLASSES.find(c => c.id === e.cls)?.name ?? '')}</em></span><span class="mute">${died ? `died in room ${rooms + 1}` : `cleared room ${rooms}`}${e.ranked === false ? ' · practice' : ''}</span><b>${sc.toLocaleString()}</b><button class="watchbtn" data-act="watchi:${i}" data-tip="Watch this run">▶</button></li>`; }).join('') || `<li class="empty"><span class="mute">${showInfinite ? 'No infinite runs yet.' : 'No runs yet.'}</span></li>`}</ol>`;
+    const sel = picked && e.at === picked.at && e.score === picked.score;
+    return `<li class="${me ? 'me' : ''}${sel ? ' sel' : ''}"><span class="btag" data-act="sel:${i}"><span class="bname">${h(e.name)}<em>${h(CLASSES.find(c => c.id === e.cls)?.name ?? '')}</em></span><span class="mute">${died ? `died in room ${rooms + 1}` : `cleared room ${rooms}`}${e.ranked === false ? ' · practice' : ''}</span></span><b>${sc.toLocaleString()}</b><button class="watchbtn" data-act="watchi:${i}" data-tip="Watch this run">▶</button></li>`; }).join('') || `<li class="empty"><span class="mute">${showInfinite ? 'No infinite runs yet.' : 'No runs yet.'}</span></li>`}</ol>`;
 }
 function htmlBoard() {
   const board = boardEntries(), me = myDaily();
-  const pl = me ? placing(me, board) : null;
-  const sc = me ? boardKey(me) : 0;
+  const sel = (picked && board.find(x => x.at === picked!.at && x.score === picked!.score)) || me || board[0] || null;
+  const pl = sel ? placing(sel, board) : null;
+  const sc = sel ? boardKey(sel) : 0;
+  const mine = !!sel && !!me && sel.at === me.at && sel.score === me.score;
+  const cls = sel ? CLASSES.find(c => c.id === sel.cls) : undefined;
   return `
   <section class="hero-band"><h1>Leaderboard</h1><p class="lede">${DATE} · ${sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${sharedState === 'loading' ? ' (loading…)' : ''}</p></section>
   <section class="cols">
-    <div class="card"><h2>Your daily run</h2>${me && pl ? `
-      <div class="hero-row">${img(classSprite(me.cls, CLASSES.find(c => c.id === me.cls)?.color ?? "#888"), 'px big char')}<div><b>${h(me.name)}</b> <span class="mute">${h(CLASSES.find(c => c.id === me.cls)?.name ?? '')}</span>
-        <div class="mute runline">${me.rooms >= DAILY_ROOMS && !(me.dead && me.rooms === DAILY_ROOMS) ? `Cleared room ${DAILY_ROOMS}` : `Died in room ${Math.min(me.rooms, DAILY_ROOMS - 1) + 1}`}${me.rooms > DAILY_ROOMS ? `, then reached room ${me.rooms + (me.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
-      <div class="place"><div><span>Score</span><b>${sc.toLocaleString()}</b></div><div><span>Rank</span><b>${pl.rank} / ${pl.n}</b></div><div><span>Percentile</span><b>${pl.pct}<small>th</small></b></div></div>
-      <p class="mute small">${pl.n > 1 ? `You scored at least as high as ${pl.pct}% of the other ranked runs on today's ${showInfinite ? 'infinite' : 'daily'} board.` : 'Nobody else is on the board yet.'}</p>
-      ${pl.on ? '' : '<p class="mute small">Your run isn\'t on this board (no infinite rooms).</p>'}
-      <button data-act="watchme">Watch your run</button>` : '<p class="mute">Finish today\'s ranked run to see where you place.</p>'}
+    <div class="card"><h2>${mine ? 'Your daily run' : sel ? 'Selected run' : 'Your daily run'}</h2>${sel && pl ? `
+      <div class="hero-row">${img(classSprite(sel.cls, cls?.color ?? "#888"), 'px big char')}<div><b>${h(sel.name)}</b> <span class="mute">${h(cls?.name ?? '')}</span>${sel.ranked === false ? ' <span class="mute small">(practice)</span>' : ''}
+        <div class="mute runline">${sel.rooms >= DAILY_ROOMS && !(sel.dead && sel.rooms === DAILY_ROOMS) ? `Cleared room ${DAILY_ROOMS}` : `Died in room ${Math.min(sel.rooms, DAILY_ROOMS - 1) + 1}`}${sel.rooms > DAILY_ROOMS ? `, then reached room ${sel.rooms + (sel.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
+      <div class="place"><div><span>Class</span><b class="clsname" style="color:${cls?.color ?? '#ccc'}">${h(cls?.name ?? '?')}</b></div><div><span>Score</span><b>${sc.toLocaleString()}</b></div><div><span>Rank</span><b>${pl.rank} / ${pl.n}</b></div></div>
+      <p class="mute small">${pl.n > 1 ? `${mine ? 'You' : h(sel.name)} scored at least as high as ${pl.pct}% of the other ranked runs on today's ${showInfinite ? 'infinite' : 'daily'} board.` : 'Nobody else is on the board yet.'}</p>
+      ${pl.on ? '' : '<p class="mute small">This run isn\'t on this board (no infinite rooms).</p>'}
+      <button class="primary" data-act="watchsel">Watch this run</button>` : '<p class="mute">Finish today\'s ranked run to see where you place.</p>'}
     </div>
     <div class="card"><h2>${showInfinite ? 'Infinite scores' : 'Daily scores'}</h2>
       <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label><label class="infbox"><input type="checkbox" data-act="hideprac" ${hidePractice ? 'checked' : ''}> Hide my practice runs</label>
       <div class="board-scroll">${boardRows(board, 100, me ?? undefined)}</div>
-      <p class="mute small">Press ▶ to watch a run. Click the arena or press Space to pause.</p>
+      <p class="mute small">Tap a name to see the run, or ▶ to watch it. Click the arena or press Space to pause.</p>
     </div>
   </section>
   <section class="btns center"><button class="primary" data-act="new">Back</button></section>`;
@@ -159,6 +166,8 @@ let backTo: Mode = 'end';
 let lastAt = 0;
 let lastFinal = finalScore(run);
 let watching: Entry | null = null;
+/** The leaderboard entry picked by tapping its name. */
+let picked: Entry | null = null;
 let view = { run, name };
 const shopMods = () => [...run.day.shop.items, ...run.day.shop.skills];
 const isItem = (m: Mod) => ITEMS.includes(m);
@@ -191,6 +200,7 @@ function rotationHtml() {
 
 function render() {
   const pre = mode === 'battle';
+  setBattle(pre);
   screen.style.display = pre ? '' : 'none';
   ui.style.display = pre ? 'none' : '';
   if (pre) return;
@@ -198,7 +208,7 @@ function render() {
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   const hs = document.getElementById('hscore')!; const live = mode !== 'title' && !run.dead || mode === 'end';
-  hs.innerHTML = mode === 'title' || mode === 'board' ? '' : `score <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
+  hs.innerHTML = mode === 'title' || mode === 'board' ? '' : `<span class="hsl">score</span> <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
   document.getElementById('nav-daily')!.classList.toggle('on', !isRandom());
   document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
@@ -301,7 +311,7 @@ function heroBar() {
     ${kitHtml(run)}
   </section>`;
 }
-const purseHtml = (r: Run) => `<div class="hpurse"><span data-tip="${h(`Gold: ${r.gold}\nBuys items and offers. Each unspent gold is worth ${SCORE.gold} points at the end, a tie-breaker (a kill is worth ${SCORE.kill}).`)}">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold</span><span data-tip="${h(`XP: ${r.xp}\nBuys skills, spells and levels. Unspent xp is worth nothing: spend it.`)}">${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</span></div>`;
+const purseHtml = (r: Run) => `<div class="hpurse"><span data-tip="${h(`Gold: ${r.gold}\nBuys items and offers. Each unspent gold is worth ${SCORE.gold} points at the end (100 gold = one kill).`)}">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold</span><span data-tip="${h(`XP: ${r.xp}\nBuys skills, spells and levels. Unspent xp is worth nothing: spend it.`)}">${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</span></div>`;
 const meter = (label: string, v: number, max: number, cls: string) =>
   `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
 
@@ -335,7 +345,7 @@ function htmlTitle() {
       <h2>Room ${DAILY_ROOMS} boss</h2>
       <div class="boss-row">${img(monsterSprite(boss.name), 'px big char boss-spr')}
         <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
-        <ul class="abil">${boss.abil.map(a => `<li data-tip="${h(ABILITY_TIP[a])}">${h(ABILITY_DESC[a])}</li>`).join('')}</ul></div>
+        <ul class="abil">${boss.abil.map(a => `<li data-tip="${h(ABILITY_TIP[a])}">${h(ABILITY_DESC[a])}</li>`).join('')}${(BOSS_HEX[boss.name] ?? []).map(([k, n]) => `<li data-tip="${h(`Its hits leave you ${k === 'mark' ? 'Marked' : k} ${n}. ${HERO_COND_TIP[k]}`)}">${k === 'mark' ? 'marks' : k === 'bleed' ? 'makes you bleed' : k === 'burn' ? 'burns' : k === 'chill' ? 'chills' : 'poisons'} (${n})</li>`).join('')}</ul></div>
       </div>
       ${THEMES[boss.name] ? `<p class="lair">Its lair: ${h(THEMES[boss.name].note)}</p>` : ''}
       <p class="mute small">Rooms 1 to 4 are built to wear you down. The boss is built to finish the job.</p>
@@ -353,11 +363,16 @@ function htmlTitle() {
 }
 /** The day's base spread without the class lean, for highlighting. */
 function withClassStats() { const b = { ...run.day.base }; for (const [k, v] of Object.entries(run.day.cls.stats)) (b as any)[k] -= v as number; return b; }
+const HERO_COND_TIP: Record<string, string> = {
+  bleed: 'You lose that much HP each turn, then one less.', mark: 'You take +10% damage per stack this fight.', burn: 'You lose that much HP each turn, then it halves.',
+  chill: 'You are 8% slower per stack; one fades each turn.', poison: 'You lose that much HP each turn, then one less.', tracked: '',
+};
 const ABILITY_TIP: Record<string, string> = {
   swift: 'Evades every 6th weapon hit.', poison: 'Its hits poison you: damage at the start of your turns.', drain: 'Heals itself for half the damage it deals.',
   regen: 'Heals 4% of its max HP each turn.', enrage: 'Hits 50% harder below 50% HP.', bolt: 'Every 3rd turn casts a magic bolt.',
   heal: 'Every 3rd turn heals the most hurt foe.', breath: 'Every 4th turn breathes fire for heavy magic damage.', ethereal: 'Attacks with magic. Can\'t be evaded.',
   armored: 'Heavily armoured: very high DEF.',
+  track: "Its hits leave you Tracked: you can't evade, take +20% damage, and your Bleed won't fade. From room 20.",
 };
 /** Random delve: a random calibrated day other than today, unranked and kept off the board. */
 let runDate = DATE;
@@ -393,8 +408,8 @@ const SHOP_SELL = ['Changed your mind? Full refund. I am very generous.', 'Back 
 const SHOP_POOR = ["You can't afford that, friend.", 'Bit short there, hero.', 'Window shopping is free!'];
 const NPC_BUY = ['Thank you kindly!', 'Pleasure!', 'Good luck down there!', 'Come back alive, alright?'];
 function toggleMod(m: Mod) {
-  if (owned(m)) { if (sell(run, m.id)) say = oneOf(SHOP_SELL); }
-  else say = buy(run, m.id) ? oneOf(SHOP_BUY) : oneOf(SHOP_POOR);
+  if (owned(m)) { if (sell(run, m.id)) { say = oneOf(SHOP_SELL); sfx('sell'); } }
+  else if (buy(run, m.id)) { say = oneOf(SHOP_BUY); sfx('buy'); } else { say = oneOf(SHOP_POOR); sfx('click'); }
   render();
 }
 /** Jump King-style speech bubble; the text types itself out once. */
@@ -580,7 +595,7 @@ function foeList(nf: ReturnType<typeof roomFoes>) {
   return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || 'No special abilities.'))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}</span></li>`).join('')}</ul>`;
 }
 function pick(c: Choice) {
-  choose(run, c);
+  choose(run, c); sfx(c === 'purse' ? 'gold' : c === 'heal' ? 'heal' : 'buy');
   cursor = 0; hover = '';
   mode = run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc'; say = '';
   render();
@@ -687,6 +702,9 @@ const HERO_BADGE: Record<string, [string, string, string]> = {
   barrier: ['🛡', '#7ad4ff', 'Barrier: soaks damage before HP.'], poison: ['☠', '#8ae05a', 'Poisoned: lose this much HP each turn.'],
   atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
   res: ['◈', '#7ad4ff', 'RES changed this room.'], spd: ['»', '#6ee87a', 'SPD changed this room.'],
+  hbleed: ['🩸', '#ff5a7a', 'Bleeding: lose this much HP each turn, then one less.'], hmark: ['◎', '#ff5ad0', 'Marked: you take +10% damage per stack.'],
+  hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -8% speed per stack, one fades each turn.'],
+  htracked: ['🎯', '#ff706d', "Tracked: you can't evade, you take +20% damage, and your Bleed won't fade."],
   stand: ['✚', '#ffd84a', 'Last Stand ready: survive one killing blow.'], wind: ['❦', '#6ee87a', 'Second Wind ready: heal 50% once below 25%.'],
 };
 function heroBadgeHtml(hs: string) {
@@ -728,10 +746,11 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
   const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
   for (const ev of events) {
     if (my !== token) return false;
-    if (ev.msg) log.push(ev.msg);
+    if (ev.msg) { log.push(ev.msg); if (watching && ev.kind !== 'room') rlAdd(ev.msg); }
     switch (ev.kind) {
       case 'room':
-        setupArena(foes, ev);
+        if (watching) { rlAdd(ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`, 'rh'); if (ev.msg) rlAdd(ev.msg); }
+        setupArena(foes, ev); sfx(foes[0].boss ? 'boss' : 'room');
         show(ev, { intro: true, banner: [foes[0].boss ? foes[0].name : `Room ${ev.room}`, foes[0].boss ? 'bs' : 'y'] });
         await sleep(900); show(ev); await sleep(300); break;
       case 'cast':
@@ -741,6 +760,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         const crit = ev.kind === 'crit', spell = ev.kind === 'cast';
         const pop: Pop = { i: ev.target, text: `${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
         const self = ev.actor === ev.target;
+        sfx(crit ? 'crit' : spell ? 'spell' : ev.target === -1 ? 'hurt' : 'hit');
         const melee = !(self || (spell && ev.actor === -1));
         show(ev, { lunge: melee ? ev.actor : undefined, aim: ev.target, cast: spell && ev.actor === -1, flash: [ev.target], pops: [pop] });
         await sleep(crit || spell ? 380 : 270);
@@ -748,37 +768,39 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
       }
       case 'spell': {
         const idx = ev.foes.map((_, i) => i).filter(i => !gone.has(i));
+        sfx(ev.el === 'react' ? 'react' : 'spell');
         show(ev, { cast: ev.el !== 'react' && ev.el !== 'shock', flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
       }
       case 'status': {
         const idx = ev.target === -2 ? ev.foes.map((_, i) => i).filter(i => !gone.has(i)) : [ev.target];
+        sfx('status');
         const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : '↑';
         show(ev, { pops: idx.map(i => ({ i, text: `${icon}${ev.amt || ''}`, c: 'st', col: elCol(ev.el) })) }); await sleep(230); break;
       }
       case 'dot':
-        show(ev, { flash: [ev.target], pops: [{ i: ev.target, text: `${ev.amt}`, c: 'st', col: elCol(ev.el) }] }); await sleep(240); show(ev); await sleep(60); break;
+        sfx('dot'); show(ev, { flash: [ev.target], pops: [{ i: ev.target, text: `${ev.amt}`, c: 'st', col: elCol(ev.el) }] }); await sleep(240); show(ev); await sleep(60); break;
       case 'react':
-        show(ev, { flash: ev.amt ? [ev.target] : [], pops: [{ i: ev.target, text: ev.msg.split('!')[0].split(' on ')[0] + (ev.amt ? ` ${ev.amt}` : ''), c: 'st', col: elCol(ev.el), big: true }] }); await sleep(520); show(ev); await sleep(80); break;
+        sfx('react'); show(ev, { flash: ev.amt ? [ev.target] : [], pops: [{ i: ev.target, text: ev.msg.split('!')[0].split(' on ')[0] + (ev.amt ? ` ${ev.amt}` : ''), c: 'st', col: elCol(ev.el), big: true }] }); await sleep(520); show(ev); await sleep(80); break;
       case 'gold':
-        show(ev, { pops: [{ i: -1, text: `+${ev.amt} gold`, c: 'st', col: '#ffd84a' }] }); await sleep(260); break;
+        sfx('gold'); show(ev, { pops: [{ i: -1, text: `+${ev.amt} gold`, c: 'st', col: '#ffd84a' }] }); await sleep(260); break;
       case 'fheal':
-        show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
+        sfx('heal'); show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
       case 'shield':
-        show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
+        sfx('shield'); show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
       case 'miss': case 'block':
-        show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, aim: ev.target, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
+        sfx(ev.kind); show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, aim: ev.target, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
       case 'heal':
         if (!ev.msg) { show(ev); break; }
-        show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
+        sfx('heal'); show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
       case 'revive':
-        show(ev, { banner: ['Revived', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
+        sfx('revive'); show(ev, { banner: ['Revived', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
       case 'kill':
-        shownKills++;
+        shownKills++; sfx('kill');
         show(ev, { dying: ev.target }); await sleep(260); gone.add(ev.target); show(ev); await sleep(120); break;
       case 'clear':
-        show(ev, { banner: ['Victory', 'g'] }); await sleep(1000); break;
+        sfx('clear'); show(ev, { banner: ['Victory', 'g'] }); await sleep(1000); break;
       case 'death':
-        show(ev, { heroDead: true, banner: ['You died', 'r'] }); await sleep(1600); break;
+        sfx('death'); show(ev, { heroDead: true, banner: ['You died', 'r'] }); await sleep(1600); break;
     }
   }
   return my === token;
@@ -794,8 +816,27 @@ async function playRoom() {
   else { mode = 'choice'; cursor = 0; render(); }
 }
 
+// ---------- replay log: every line of the run, beside the arena ----------
+const rlog = document.getElementById('rlog')!, rlBody = document.getElementById('rl-body')!, rlJump = document.getElementById('rl-jump')!;
+let rlFollow = true, rlNow: HTMLElement | null = null;
+const rlAtEnd = () => rlBody.scrollHeight - rlBody.scrollTop - rlBody.clientHeight < 6;
+rlBody.addEventListener('scroll', () => { rlFollow = rlAtEnd(); rlog.classList.toggle('away', !rlFollow); }, { passive: true });
+rlJump.addEventListener('click', () => { rlFollow = true; rlog.classList.remove('away'); rlBody.scrollTop = rlBody.scrollHeight; });
+function rlOpen(on: boolean) {
+  rlog.hidden = !on; document.body.classList.toggle('replaying', on);
+  if (on) { rlBody.innerHTML = ''; rlNow = null; rlFollow = true; rlog.classList.remove('away'); }
+}
+function rlAdd(text: string, cls = '') {
+  if (rlog.hidden) return;
+  const d = document.createElement('div'); d.className = cls ? `${cls} now` : 'now'; d.innerHTML = cls === 'rh' ? h(text) : paintText(text);
+  rlNow?.classList.remove('now'); rlNow = d;
+  rlBody.appendChild(d);
+  if (rlFollow) rlBody.scrollTop = rlBody.scrollHeight;
+}
+
 // ---------- watch a recorded run ----------
 function interlude(lines: [string, string][]) {
+  lines.forEach(([t, c]) => rlAdd(t, c ? `r${c}` : ''));
   screen.className = 'arena';
   screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
     <div class="stage inter" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>${lines.map(([t, c]) => `<p class="${c}">${h(t)}</p>`).join('')}</div>${controls()}`;
@@ -804,7 +845,8 @@ function interlude(lines: [string, string][]) {
 async function watch(e: Entry) {
   const my = ++token;
   backTo = mode === 'board' ? 'board' : 'end'; paused = false;
-  watching = e; mode = 'battle'; render(); window.scrollTo(0, 0);
+  watching = e; mode = 'battle'; rlOpen(true); render(); window.scrollTo(0, 0);
+  rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
   const r = newRun(DATE, e.cls);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
@@ -844,7 +886,7 @@ async function watch(e: Entry) {
   await sleep(2000);
   if (my === token) stopWatching();
 }
-function stopWatching() { token++; watching = null; paused = false; view = { run, name }; mode = backTo; render(); }
+function stopWatching() { rlOpen(false); token++; watching = null; paused = false; view = { run, name }; mode = backTo; render(); }
 
 // ---------- victory / end ----------
 function htmlVictory() {
@@ -853,7 +895,7 @@ function htmlVictory() {
   <p class="lede">${h(name)} conquered today's dungeon. Score so far: <b>${finalScore(run).total.toLocaleString()}</b></p></section>
   <section class="card center">
     <p>Finish now to bank your score, or push on into infinite mode. Rooms keep getting harder and the shop stays open.
-    Death ends the run, but cleared rooms still count. Leftover HP only counts if you survive.</p>
+    Death ends the run, but cleared rooms still count. Every point of HP you lose costs 10 points, so a clean fight scores more.</p>
     <div class="btns"><button class="primary" data-act="inf">Continue: infinite mode</button><button data-act="fin">Finish run</button></div>
   </section>`;
 }
@@ -872,7 +914,7 @@ function finish() {
 function htmlEnd() {
   const p = run.pts, f = lastFinal;
   const rows: [string, number][] = [
-    ['Rooms cleared', p.rooms], ['Bosses', p.boss], ['Foes defeated', p.kills], ['Skipped rewards', p.skips], ['Gold left (tie-breaker)', f.gold],
+    ['Rooms cleared', p.rooms], ['Bosses', p.boss], ['Foes defeated', p.kills], ['Skipped rewards', p.skips], ['Gold left', f.gold], ['Damage taken', p.hurt ?? 0],
   ];
   const board = boardEntries();
   const top = board[0];
@@ -914,9 +956,9 @@ function act(a: string) {
   const [k, v] = a.split(':');
   if (k === 'start') startRun();
   else if (k === 'cls') preview(runDate, v);
-  else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); say = ok ? (npcAt(run.day.date, run.room).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
+  else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); sfx(ok ? 'buy' : 'click'); say = ok ? (npcAt(run.day.date, run.room).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
   else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }
-  else if (k === 'lvl') { if (levelUp(run)) { lvFlash = true; say = say && mode === 'shop' ? 'Ooh, stronger already!' : say; render(); lvFlash = false; } }
+  else if (k === 'lvl') { if (levelUp(run)) { sfx('level'); lvFlash = true; say = say && mode === 'shop' ? 'Ooh, stronger already!' : say; render(); lvFlash = false; } }
   else if (k === 'fight') playRoom();
   else if (k === 'choose') pick(v as Choice);
   else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; render(); }
@@ -929,6 +971,8 @@ function act(a: string) {
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }
   else if (k === 'watchi') { const e = boardEntries()[+v]; if (e) watch(e); }
   else if (k === 'watchme') { const e = myDaily(); if (e) watch(e); }
+  else if (k === 'sel') { const e = boardEntries()[+v]; if (e) { picked = e; const was = mode; mode = 'board'; render(); if (was !== 'board') window.scrollTo(0, 0); } }
+  else if (k === 'watchsel') { const b = boardEntries(); const e = (picked && b.find(x => x.at === picked!.at && x.score === picked!.score)) || myDaily() || b[0]; if (e) watch(e); }
   else if (k === 'board') { mode = 'board'; render(); window.scrollTo(0, 0); }
 }
 function setInfo(on: boolean) {
@@ -942,13 +986,14 @@ setInfo((() => { try { return localStorage.getItem('dunge.tips') !== '0'; } catc
 
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
 function almanacHtml(page = almPage) {
-  const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${h(name)}</b><span>${paintText(body)}</span></div>`;
+  const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${paintText(name)}</b><span>${paintText(body)}</span></div>`;
   const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i>${s.icon}</i> `, s.color); }).join('')
     + row('Frozen', 'Skips its next turn. The next hit on it deals +50% and breaks the ice.', '<i style="color:#8ae0ff">✱</i> ')
     + row('Blind', 'Its next attack misses.', '<i style="color:#4ab0ff">◌</i> ')
     + row('Guarded', 'After a Freeze, Steam or Confusion, a foe can\'t be frozen, blinded or confused again for 2 turns (bosses 3).', '<i>⛨</i> ')
     + row('Poisoned (you)', 'Some foes poison you. You take the stacks as damage at the start of each of your turns, then lose one.', '<i style="color:#8ae05a">☠</i> ');
-  const reacts = REACTIONS.map(([n, w, d]) => row(`${n} (${w})`, d)).join('');
+  const reactCol = (r: typeof REACTIONS[number]) => (r[3] ? STATUS_INFO[r[3] as Status].color : '#8ae0ff');
+  const reacts = REACTIONS.map(r => row(`${r[0]} (${r[1]})`, r[2], '', reactCol(r))).join('');
   const keys = [...ITEMS, ...SKILLS].filter(m => m.spec?.length).sort((a, b) => a.name.localeCompare(b.name));
   const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc, '', ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m))).join('');
   const terms: [string, string][] = [
@@ -967,7 +1012,7 @@ function almanacHtml(page = almPage) {
     ['Reflect', 'A share of damage you take is dealt back to the attacker (up to 6% of its max HP per blow).'],
     ['Lifesteal', 'Heal for a share of the weapon damage you deal.'],
     ['Barrier', 'Absorbs damage before HP. Gone at the end of the battle.'],
-    ['Score', `How far you got: ${SCORE.kill.toLocaleString()} per foe defeated (bosses x4), ${SCORE.room.toLocaleString()} per room cleared, ${SCORE.boss.toLocaleString()} per boss room. Unspent gold adds ${SCORE.gold} each, as a tie-breaker. XP, damage dealt and HP left give nothing, and a foe left alive gives nothing.`],
+    ['Score', `How far you got: ${SCORE.kill.toLocaleString()} per foe defeated (bosses x4), ${SCORE.room.toLocaleString()} per room cleared, ${SCORE.boss.toLocaleString()} per boss room. Unspent gold adds ${SCORE.gold} each. Every point of HP you lose costs ${SCORE.hurt} (barriers and blocks don't count). XP and damage dealt give nothing, and a foe left alive gives nothing.`],
     ['Battle start', 'Happens once, before anyone acts. Stat boosts from it last your first 5 turns of each fight.'],
     ['Potion / Revive', 'A potion heals 50% when you drop below 30%. A revive brings you back at 50% when you fall. Both are used up for the run.'],
     ['Pets', 'Items that act on their own each turn. Pack Whistle and Beast Bond make every pet act twice.'],
@@ -986,7 +1031,7 @@ function almanacHtml(page = almPage) {
   const sts = (Object.keys(STATUS_INFO) as Status[]).filter(k => has(new RegExp(`\\b${STATUS_INFO[k].name}\\b`)));
   const nowConds = sts.map(k => { const x = STATUS_INFO[k]; return row(x.name, x.desc, `<i>${x.icon}</i> `, x.color); }).join('');
   const nowReacts = REACTIONS.filter(r => r[3] ? sts.includes(r[3] as Status) && sts.includes(r[4] as Status) : sts.includes('chill'))
-    .map(([n, w, d]) => row(`${n} (${w})`, d)).join('');
+    .map(r => row(`${r[0]} (${r[1]})`, r[2], '', reactCol(r))).join('');
   const nowKeys = ctxMods.filter(m => m.spec?.length).map(m => row(m.name, m.desc)).join('');
   const TERM_RE: Record<string, RegExp> = { Crit: /[Cc]rit/, 'Crit damage': /crit damage/, Evade: /[Ee]vade/, Rest: /Rest/, 'Spell rotation': /Spell \(/, Splash: /splash/i, Execute: /[Ee]xecute/,
     Reflect: /[Rr]eflect/, Lifesteal: /lifesteal/i, Barrier: /barrier/i, 'Battle start': /Battle start/, 'Potion / Revive': /potion|[Rr]evive/i, Pets: /[Pp]et/ };
@@ -1001,11 +1046,11 @@ function almanacHtml(page = almPage) {
     ['cond', 'Conditions', 'Statuses you put on foes. Stacks add up; most have a cap.', conds],
     ['react', 'Reactions', 'Everything one action applies lands at once, then reactions resolve in the order you got your gear (class first). A single stack of the first status sets off all of the second.', reacts],
     ['combo', 'Combos', '"✦ combos" marks a pick that works with something you carry. That means one of these:', [
-      row('Reaction pair', 'One gear applies a status, another applies the status it reacts with (see Reactions).'),
-      row('Feeds a keystone', 'One gear applies a status that a keystone makes stronger.'),
-      row('Reaction booster', 'Gear that powers up reactions, with gear that starts them.'),
-      row('Pets', 'Pets with Pack Whistle or Beast Bond.'),
-      row('Spells', 'Spells with Spellweave, Prism, Ouroboros or Hemomancer Ring.'),
+      row('Reaction pair', 'One gear applies a status, another applies the status it reacts with (see Reactions).', '', '#feae34'),
+      row('Feeds a keystone', 'One gear applies a status that a keystone makes stronger.', '', '#d176d0'),
+      row('Reaction booster', 'Gear that powers up reactions, with gear that starts them.', '', '#ff706d'),
+      row('Pets', 'Pets with Pack Whistle or Beast Bond.', '', '#e07ab0'),
+      row('Spells', 'Spells with Spellweave, Prism, Ouroboros or Hemomancer Ring.', '', '#9b6cff'),
     ].join('') + `<h4>Keystones</h4>` + keyRows],
     ['terms', 'Terms', '', terms.map(([n, d]) => row(n, d)).join('')],
     ['foes', 'Foe traits', '', foes],
@@ -1030,12 +1075,23 @@ function toggleAlmanac(open?: boolean) {
   el.hidden = !show;
   document.getElementById('nav-alm')?.classList.toggle('on', show);
 }
+// ---------- sound controls ----------
+{
+  const mb = document.getElementById('snd-mute') as HTMLButtonElement, vs = document.getElementById('snd-vol') as HTMLInputElement;
+  const paint = () => { const a = audioState(); mb.textContent = a.muted ? '♪ Off' : '♪ On'; mb.classList.toggle('off', a.muted); vs.value = String(Math.round(a.vol * 100)); };
+  paint();
+  mb.addEventListener('click', () => { unlock(); setMuted(!audioState().muted); paint(); });
+  vs.addEventListener('input', () => { unlock(); setVolume(+vs.value / 100); paint(); });
+  const first = () => { unlock(); };
+  document.addEventListener('pointerdown', first, { capture: true });
+  document.addEventListener('keydown', first, { capture: true });
+}
 document.querySelector('header')!.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
   if (t.dataset.nav === 'info') { setInfo(document.body.classList.contains('notips')); return; }
   if (t.dataset.nav === 'almanac') { toggleAlmanac(); return; }
-  token++; watching = null; infinite = false;
+  token++; watching = null; rlOpen(false); infinite = false;
   preview(t.dataset.nav === 'random' ? randomDate() : DATE); window.scrollTo(0, 0);
 });
 ui.addEventListener('click', e => {

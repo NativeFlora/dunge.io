@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#21123a">
 <title>dunge.io</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link id="icon-inline" rel="alternate icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD6ElEQVR4nMWXf0hbVxTHPwlJyzYYQtoSp+Bwm4xhmlm0NRa0ULuVGUQFJ5LR/bEGVvpHBm3APxqCZtA/skILCwwig7WEtBOqrBnoOpgTatKl0B+W4TaR2joUV2Gsla7KdH887917L+/FZ5H1+9c999zz473zPefdZwNoqqpZ4zngx19v2mwieG9qQKPM35qk7u03DQ23QhcNdAJgNwr+f0DEdIjMjGC2L3SZeAQAfzi2KTs1HADdHYcASF++Ktd6qHUBXz0AqWzOUDaz0yMTjygJTE0/kJuvTF3Alr7NWreXMfsBjYEI5A/HyMQjjP80IXX+cEzq9SVV+9fDIRaNq6PkcbNwKsmuY/8AXhpXRxmzH5CEOX4uKQ1T2ZxMQOyLPXHeCrckB/K4AZTgPg9nMoqciRcGT4SCJIy8rZ85fi5JIhQkGujEH44V5YQD4MTueUX6/QvwebC5v+SEqw7KPiaz7nBmdp6KcjeJUJDh/nbGv1bqPXLzIb2n/UyO3uGTUFCeTWVzBHz1mvrr+ZCJR7A1VdWs9aYGaFwdVV7/+bcAWDjyM10zywVPvm+nk+t/rBR9reryJEJBWQr9jIgGOpU5ILDr0yBkJyA7wYX3IxqniVCQsx+8JuWyg13MOV24GlqYc7ooO9gFwL6dTklGKyjgQPJsCQClKxHZ3/rgADfGvi+QS9fXw/3tHD6qlMMfjkkuiFgFCajnQFvJX7xbs4O+76Ci3E3DXo8x4SygYa9Hro1mgeEc0DtQ97oapSuLACyOfyufXA+1rVkMh1rIXsvx+vra1dBC+vJVQyOzLgBIj9yX52Zm501S0yWgrsvUG+8w9VhZV5QrvJhzuojP1dLW2szQpR5m09toa+3j1Mkeahs7uLLUzMXpZSKV2voKe32MggREfcTHRaKrDYDqunr+fvKYi5eGTNd38zmoLDF90u6OQ4ZzQMMB9egU4xSUOosuSI/cp/e0v7AElSV4q+/hrYanBgmIGHou2A3OPhO81ffA56HnjJ3tD7+xbFf0PmCFRGrcTj4ytRcxLN8HMvGIhkQbBr/76n8l2NEKDGrsLc+BYt9uK0koHCnUmfm1xAHRhr/V9TD058t8lN7GYksfx35YZnZ3B1eW3iM2bXwR3QgFHDDiw1a0oaU5oEYmHpEkstqGeqhJaGkO6LEZEm5kbzYHirahGT7/ZQ97yGnkZu5oZBjU2ORvTZK9VnhrtjVV1awN97cbBjp8dFBzI3oWiCucmX8HwKMHC3LzydJTXnhpOwAD0f18tclhpMdAdL+pf9B9jo3w4YvDGlnvQI+N9HrIn9PzJ2stG20Fjnx2Q0kAnu/v+b+PTBvejDZooQAAAABJRU5ErkJggg==">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=VT323&family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -662,11 +666,14 @@ body.replaying #screen{margin:0;max-width:none}
 /* home: a full-screen field above the game */
 #home{position:relative;height:100vh;height:100svh;overflow:hidden;background:#4f9444}
 #home[hidden]{display:none}
-#home .hs-layer{position:absolute;inset:0}
+/* on the field there is nothing below to scroll to: only Delve goes down */
+body.at-home{overflow:hidden}
+body.at-home > header, body.at-home > main, body.at-home > footer{display:none !important}
+#home .hs-layer{position:absolute;inset:0;z-index:0}
 #home .hs-bg{position:absolute;left:0;top:0;image-rendering:pixelated;max-width:none}
 #home .walker{position:absolute;left:0;top:0;image-rendering:pixelated;pointer-events:none;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35))}
 #home::after{content:"";position:absolute;left:0;right:0;bottom:0;height:22vh;background:linear-gradient(transparent,rgba(16,13,10,.85));pointer-events:none;z-index:1}
-.home-cta{position:absolute;left:50%;top:50%;transform:translate(-50%,-30%);z-index:2;width:min(92vw,640px);display:grid;gap:14px;justify-items:center;text-align:center}
+.home-cta{position:absolute;left:50%;top:56%;transform:translate(-50%,-40%);z-index:2;width:min(92vw,640px);display:grid;gap:14px;justify-items:center;text-align:center}
 .home-title{font-family:var(--disp),Silkscreen,monospace;font-size:clamp(46px,10vw,96px);margin:0;letter-spacing:4px;color:#f2e8d4;text-shadow:4px 4px 0 #3f2631,0 0 0 #000,-2px -2px 0 #3f2631,2px -2px 0 #3f2631,-2px 2px 0 #3f2631}
 .home-title b{color:#feae34}
 .home-sub{margin:0;font:400 clamp(12px,2.4vw,16px) Silkscreen,monospace;letter-spacing:2px;color:#fff6dc;text-shadow:2px 2px 0 #3f2631;background:rgba(63,38,49,.55);padding:6px 12px}
@@ -675,13 +682,15 @@ body.replaying #screen{margin:0;max-width:none}
 #home .lbtn{align-self:center}
 .home-note{margin:0;font-size:14px;color:#fff6dc;text-shadow:2px 2px 0 #3f2631;background:rgba(63,38,49,.55);padding:4px 10px}
 .home-note b{color:#fee761}
-.logo{cursor:pointer}
+.logo{cursor:pointer;display:inline-flex;align-items:center;gap:10px}
+.logo-ic{width:36px;height:36px;image-rendering:pixelated;filter:drop-shadow(2px 2px 0 rgba(0,0,0,.35))}
+@media (max-width:600px){.logo-ic{width:26px;height:26px}.logo{gap:6px}}
 body.lite .home-cta p.lede, body.lite .home-cta p.mute{display:block !important}
 </style>
 </head>
 <body>
 <section id="home" hidden></section>
-<header><a class="logo" href="#">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><span class="snd"><button id="snd-mute" aria-label="Mute">♪ On</button><input id="snd-vol" type="range" min="0" max="100" step="1" aria-label="Volume"></span><nav class="nav"><button id="nav-alm" data-nav="almanac">Almanac</button><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
+<header><a class="logo" href="#"><img class="logo-ic" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD6ElEQVR4nMWXf0hbVxTHPwlJyzYYQtoSp+Bwm4xhmlm0NRa0ULuVGUQFJ5LR/bEGVvpHBm3APxqCZtA/skILCwwig7WEtBOqrBnoOpgTatKl0B+W4TaR2joUV2Gsla7KdH887917L+/FZ5H1+9c999zz473zPefdZwNoqqpZ4zngx19v2mwieG9qQKPM35qk7u03DQ23QhcNdAJgNwr+f0DEdIjMjGC2L3SZeAQAfzi2KTs1HADdHYcASF++Ktd6qHUBXz0AqWzOUDaz0yMTjygJTE0/kJuvTF3Alr7NWreXMfsBjYEI5A/HyMQjjP80IXX+cEzq9SVV+9fDIRaNq6PkcbNwKsmuY/8AXhpXRxmzH5CEOX4uKQ1T2ZxMQOyLPXHeCrckB/K4AZTgPg9nMoqciRcGT4SCJIy8rZ85fi5JIhQkGujEH44V5YQD4MTueUX6/QvwebC5v+SEqw7KPiaz7nBmdp6KcjeJUJDh/nbGv1bqPXLzIb2n/UyO3uGTUFCeTWVzBHz1mvrr+ZCJR7A1VdWs9aYGaFwdVV7/+bcAWDjyM10zywVPvm+nk+t/rBR9reryJEJBWQr9jIgGOpU5ILDr0yBkJyA7wYX3IxqniVCQsx+8JuWyg13MOV24GlqYc7ooO9gFwL6dTklGKyjgQPJsCQClKxHZ3/rgADfGvi+QS9fXw/3tHD6qlMMfjkkuiFgFCajnQFvJX7xbs4O+76Ci3E3DXo8x4SygYa9Hro1mgeEc0DtQ97oapSuLACyOfyufXA+1rVkMh1rIXsvx+vra1dBC+vJVQyOzLgBIj9yX52Zm501S0yWgrsvUG+8w9VhZV5QrvJhzuojP1dLW2szQpR5m09toa+3j1Mkeahs7uLLUzMXpZSKV2voKe32MggREfcTHRaKrDYDqunr+fvKYi5eGTNd38zmoLDF90u6OQ4ZzQMMB9egU4xSUOosuSI/cp/e0v7AElSV4q+/hrYanBgmIGHou2A3OPhO81ffA56HnjJ3tD7+xbFf0PmCFRGrcTj4ytRcxLN8HMvGIhkQbBr/76n8l2NEKDGrsLc+BYt9uK0koHCnUmfm1xAHRhr/V9TD058t8lN7GYksfx35YZnZ3B1eW3iM2bXwR3QgFHDDiw1a0oaU5oEYmHpEkstqGeqhJaGkO6LEZEm5kbzYHirahGT7/ZQ97yGnkZu5oZBjU2ORvTZK9VnhrtjVV1awN97cbBjp8dFBzI3oWiCucmX8HwKMHC3LzydJTXnhpOwAD0f18tclhpMdAdL+pf9B9jo3w4YvDGlnvQI+N9HrIn9PzJ2stG20Fjnx2Q0kAnu/v+b+PTBvejDZooQAAAABJRU5ErkJggg==" alt="">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><span class="snd"><button id="snd-mute" aria-label="Mute">♪ On</button><input id="snd-vol" type="range" min="0" max="100" step="1" aria-label="Volume"></span><nav class="nav"><button id="nav-alm" data-nav="almanac">Almanac</button><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
 <main><div id="ui"></div><div id="playwrap"><div id="screen" class="arena" style="display:none"></div><aside id="rlog" hidden><div class="rl-head"><b>Run log</b><span class="sp"></span><button id="rl-jump" class="rl-jump">Jump to current ▾</button></div><div class="rl-body" id="rl-body"></div></aside></div></main>
 <footer>A new dungeon every day at 00:00 UTC.</footer>
 <script>/*BUNDLE*/</script>

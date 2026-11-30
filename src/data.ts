@@ -50,7 +50,7 @@ export const STATUS_INFO: Record<Status, { name: string; icon: string; color: st
   wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Soaked. Reacts with Burn, Chill, Shock and Oil.' },
   oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slicked. Reacts with Burn and Wet.' },
   mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: 'Takes +10% damage from everything per stack (max 10).' },
-  confuse: { name: 'Confusion', icon: '💫', color: '#d176d0', desc: 'Each stack: its next attack hits another foe (or itself) for half damage instead of you. Then it is Guarded against Confusion for 2 turns.' },
+  confuse: { name: 'Confusion', icon: '💫', color: '#d176d0', desc: 'Only from Seizure (Poison + Shock). Its next attack hits another foe (or itself) for half damage instead of you. Then it is Guarded against Confusion for 2 turns.' },
   tracked: { name: 'Tracked', icon: '🎯', color: '#ff706d', desc: "Can't evade your blows, takes +20% from hits, and its Bleed never fades." },
 };
 /** Reactions: one stack of the trigger sets off ALL of the fuel. [name, inputs, text, trigger, fuel] */
@@ -195,15 +195,16 @@ export const SHOP_SIZE = { items: 10, skills: 10 };
 
 // After each cleared room the player picks one of these
 export const purse = (n: number) => ({ gold: 10 + 5 * n, xp: 3 + n });
-export const skipBonus = (n: number) => purse(n).gold * 3;
+export const skipBonus = (n: number) => purse(n).gold * SCORE.gold;
 
-// Score: how far you got. Each kill and each cleared room counts; unspent gold only breaks ties.
-// 1 gold = 3 points, so leftover gold beats a single kill only past ~330 gold. XP, damage and HP give nothing.
+// Score: how far you got. Each kill and each cleared room counts, unspent gold adds, HP lost subtracts.
+// 100 gold = 1,000 points (one kill); 100 damage taken = -1,000 points. XP and damage dealt give nothing.
 export const SCORE = {
   room: 2000,         // per room cleared
   boss: 10000,        // per boss room cleared
   kill: 1000,         // per foe defeated (bosses x4)
-  gold: 3,            // per unspent gold at the end
+  gold: 10,           // per unspent gold at the end
+  hurt: 10,           // minus, per point of HP lost (barriers and blocks don't count)
 };
 
 const m = (id: string, name: string, glyph: string, cost: number, desc: string, stats?: Partial<Stats>, flags?: Flag[], fx?: Fx[]): Mod =>
@@ -319,10 +320,18 @@ for (const m of [...ITEMS, ...SKILLS]) {
 }
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 
-export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored';
+export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored' | 'track';
+/** What each boss's blows leave on you (melee: Bleed, Mark; casters: elements, Poison). */
+export const BOSS_HEX: Record<string, [HeroCond, number][]> = {
+  'goblin king': [['bleed', 2]], ogre: [['mark', 1]], xorn: [['mark', 1], ['bleed', 1]], minotaur: [['bleed', 3]],
+  lich: [['chill', 2], ['poison', 2]], dragon: [['burn', 3]],
+};
+export type HeroCond = 'bleed' | 'mark' | 'burn' | 'chill' | 'poison' | 'tracked';
+/** Infinite mode: foes grow exponentially from this room, and some of them track you. */
+export const HARD_FROM = 20;
 export const ABILITY_DESC: Record<Ability, string> = {
   swift: 'evades every 6th blow', poison: 'poisons', drain: 'drains life', regen: 'regenerates', enrage: 'enrages',
-  bolt: 'casts bolts', heal: 'heals allies', breath: 'breathes fire', ethereal: 'magic attacks', armored: 'armored',
+  bolt: 'casts bolts', heal: 'heals allies', breath: 'breathes fire', ethereal: 'magic attacks', armored: 'armored', track: 'tracks you',
 };
 
 export interface MonsterType {

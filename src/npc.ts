@@ -144,13 +144,15 @@ export const LAST_SHOP: Npc = {
   },
 };
 /** Which NPC waits after room n (n >= 1), and what they offer right now. */
-export function npcAt(date: string, n: number): Npc {
+/** Who waits after room n. The spell tutor only comes if you have 2+ spells to reorder; otherwise the nurse does. */
+export function npcAt(date: string, n: number, spells = 2): Npc {
   if (n === 4) return LAST_SHOP;
   const r = mulberry32(seedOf(`${date}:npc:${n}`));
-  return NPCS[Math.floor(r() * NPCS.length)];
+  const npc = NPCS[Math.floor(r() * NPCS.length)];
+  return npc.id === 'tutor' && spells < 2 ? NPCS.find(x => x.id === 'nurse')! : npc;
 }
 export function offersAt(date: string, n: number, v: View): Offer[] {
-  const npc = npcAt(date, n);
+  const npc = npcAt(date, n, v.spells.length);
   const r = mulberry32(seedOf(`${date}:npc:${n}:offers`));
   r();
   return npc.offers(v, r);

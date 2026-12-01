@@ -1,110 +1,182 @@
 // Home page scene: a side-on landscape. Adventurers walk out of the forest, along a path past a lake, into the dungeon.
-// Drawn in the Tiny Dungeon palette and outline style.
+// Drawn in the Kenney Tiny palette with the sheets' own trees, bushes and rocks.
 import { KPAL, KTILES } from './kenneydata';
 
-const T = 16;
-const GRASS = ['#3f7a3a', '#4f9444', '#68b04f', '#2f5f33'];
+const P = KPAL; // Kenney Tiny palette: grass b/c/d/g, dirt C/I/Y, stone B/D/G, outline A
 const rnd = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const shade = (hex: string, f: number) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f)).toString(16).padStart(2, '0')).join('');
 
-function px(c: CanvasRenderingContext2D, x: number, y: number, col: string) { c.fillStyle = col; c.fillRect(x, y, 1, 1); }
-function tile(c: CanvasRenderingContext2D, t: number, ox: number, oy: number) {
+/** Paint a Kenney tile (skipping `skip` colours), optionally darkened for depth. */
+function tile(c: CanvasRenderingContext2D, t: number, ox: number, oy: number, dim = 1, skip = '') {
   const s = KTILES[t];
-  for (let i = 0; i < 256; i++) { const ch = s[i]; if (ch !== '.') px(c, ox + (i % 16), oy + Math.floor(i / 16), KPAL[ch]); }
+  for (let i = 0; i < 256; i++) { const ch = s[i]; if (ch === '.' || skip.includes(ch)) continue; c.fillStyle = dim === 1 ? P[ch] : shade(P[ch], dim); c.fillRect(ox + (i % 16), oy + (i >> 4), 1, 1); }
 }
-function grass(c: CanvasRenderingContext2D, tx: number, ty: number) {
-  const ox = tx * T, oy = ty * T;
-  c.fillStyle = GRASS[1]; c.fillRect(ox, oy, T, T);
-  for (let i = 0; i < 7; i++) {
-    const x = ox + Math.floor(rnd(tx, ty, i) * 15), y = oy + 1 + Math.floor(rnd(tx, ty, i + 9) * 14);
-    px(c, x, y, GRASS[2]); px(c, x + 1, y - 1, GRASS[2]); px(c, x, y + 1, GRASS[0]);
+/** Fill a shape with a 1px outline, Kenney style. `inside` tests a pixel, `fill` colours it. */
+function blob(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, inside: (x: number, y: number) => boolean, fill: (x: number, y: number) => string, line: string | null = P.A) {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (!inside(x, y)) continue;
+    const edge = line && (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1));
+    c.fillStyle = edge ? line! : fill(x, y); c.fillRect(x, y, 1, 1);
   }
-  if (rnd(tx, ty, 50) < 0.18) { const x = ox + 3 + Math.floor(rnd(tx, ty, 51) * 10), y = oy + 3 + Math.floor(rnd(tx, ty, 52) * 10), f = rnd(tx, ty, 53) < 0.5 ? KPAL.Z : KPAL.O; px(c, x, y, f); px(c, x, y + 1, GRASS[3]); }
-}
-function tree(c: CanvasRenderingContext2D, ox: number, oy: number, depth = 2) {
-  const rows = ['.....AAAAAA.....', '...AAccccccAA...', '..AcccbbccccA...', '.AccbbbccccccA..', '.AcbbccccccacA..', 'AccccccccaccccA.', 'AcccccccacccccA.', 'AccccaccccccdcA.', '.AccccccccdddA..', '.AAccccdddddAA..', '...AAAAdHHAAA...', '......AHHA......', '......AHHA......', '.....AAHIAA.....'];
-  const dark = depth === 0 ? 0.55 : depth === 1 ? 0.78 : 1, sh = (h: string) => '#' + [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * dark).toString(16).padStart(2, '0')).join('');
-  const map: Record<string, string> = { A: KPAL.A, b: sh('#8fd06a'), c: sh(GRASS[2]), a: sh(GRASS[1]), d: sh(GRASS[0]), H: sh(KPAL.F), I: sh(KPAL.H) };
-  rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') px(c, ox + x, oy + y, map[ch]); }));
 }
 
 export interface Scene { url: string; w: number; h: number; scale: number; way: [number, number][]; ground: number; sky: number }
 
-/** A side-on landscape: sky over a forest on the left, a grass field with a winding path past a lake, a rocky
- *  hill with the dungeon's mouth on the right, and the earth below (the buttons sit in it). Art pixels, scaled up. */
+/** A side-on landscape in the Kenney Tiny style: sky and clouds over snowy mountains, a forest on the left,
+ *  a grass field with a path past a lake into a rocky dungeon mouth on the right, and the earth below
+ *  (the buttons sit in it). Built from the sheet's own tiles and palette, then scaled up. */
 export function homeScene(vw: number, vh: number): Scene {
   const scale = Math.max(2, Math.round(Math.min(vh / 230, vw / 150)));
   const W = Math.ceil(vw / scale) + 1, H = Math.ceil(vh / scale) + 1;
   const horizon = Math.round(H * 0.46), ground = Math.round(H * 0.7); // sky | field | earth
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d')!;
-  // sky: flat bands, lighter toward the horizon, with a few blocky clouds
-  const SKY = ['#4a90e2', '#55a0ea', '#62acef', '#70b8f3'];
-  for (let y = 0; y < horizon; y++) { c.fillStyle = SKY[Math.min(3, Math.floor(y / horizon * 4))]; c.fillRect(0, y, W, 1); }
-  const cloud = (cx: number, cy: number, w: number) => {
-    c.fillStyle = '#e4edf9';
-    c.fillRect(cx, cy, w, 4); c.fillRect(cx + 3, cy - 3, w - 8, 3); c.fillRect(cx + 6, cy - 5, Math.max(4, w / 3), 2);
-    c.fillStyle = '#c0cbdc'; c.fillRect(cx + 1, cy + 3, w - 2, 1);
-  };
-  for (let i = 0; i < Math.max(2, Math.round(W / 70)); i++) cloud(Math.round((i + rnd(i, 1, 3) * 0.6) * W / Math.max(2, Math.round(W / 70))), Math.round(8 + rnd(i, 2, 3) * horizon * 0.25), 18 + Math.round(rnd(i, 3, 3) * 14));
-  // far hills on the horizon
-  for (let x = 0; x < W; x++) { const h = Math.round(6 + 4 * Math.sin(x / 23) + 3 * Math.sin(x / 9 + 1)); c.fillStyle = '#2f7a4a'; c.fillRect(x, horizon - h, 1, h); }
-  // the field
-  for (let y = horizon; y < ground; y++) for (let x = 0; x < W; x++) px(c, x, y, rnd(x, y, 1) < 0.06 ? GRASS[2] : rnd(x, y, 2) < 0.05 ? GRASS[0] : GRASS[1]);
-  for (let i = 0; i < W * 0.12; i++) { const x = Math.floor(rnd(i, 7, 5) * W), y = horizon + 2 + Math.floor(rnd(i, 8, 5) * (ground - horizon - 4)); px(c, x, y, rnd(i, 9, 5) < 0.5 ? KPAL.Z : KPAL.O); px(c, x, y + 1, GRASS[3]); }
-  // the dungeon: a rocky hill on the right with a dark mouth at the field's top edge
-  const hillW = Math.max(46, Math.round(W * 0.22)), hx = W - hillW + 6, mouthX = hx + Math.round(hillW * 0.42), mouthY = horizon + 6;
-  for (let x = hx - 8; x < W; x++) {
-    const t = (x - hx + 8) / (hillW + 2), top = Math.round(horizon - 34 * Math.sin(Math.min(1, t * 1.6) * Math.PI / 2) + 3 * Math.sin(x / 3));
-    for (let y = top; y < horizon + 10; y++) {
-      const edge = y === top || x === hx - 8;
-      px(c, x, y, edge ? KPAL.A : rnd(x, y, 11) < 0.12 ? KPAL.G : (y - top) < 3 ? KPAL.D : rnd(x >> 2, y >> 2, 12) < 0.3 ? KPAL.R : KPAL.B);
+  const busy = new Uint8Array(W * H), mark = (x: number, y: number) => { if (x >= 0 && y >= 0 && x < W && y < H) busy[y * W + x] = 1; };
+  const free = (x: number, y: number, r: number) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= W || Y >= H || busy[Y * W + X]) return false; } return true; };
+
+  // sky: bright flat bands, lighter toward the horizon
+  const SKY = ['#4fb6ec', '#5cc1f0', '#6bccf4', '#7dd6f7', '#93e0f9'];
+  for (let y = 0; y < horizon; y++) { c.fillStyle = SKY[Math.min(4, Math.floor(y / horizon * 5))]; c.fillRect(0, y, W, 1); }
+  // clouds: puffy rounded blobs, white with a soft blue underside
+  const nCloud = Math.max(3, Math.round(W / 60));
+  for (let i = 0; i < nCloud; i++) {
+    const cx = Math.round((i + 0.2 + rnd(i, 1, 3) * 0.6) * W / nCloud), cy = Math.round(10 + rnd(i, 2, 3) * horizon * 0.42), w = 14 + Math.round(rnd(i, 3, 3) * 12);
+    const puffs: [number, number, number][] = [[-w * 0.55, 1, 5], [-w * 0.2, -2, 7], [w * 0.2, -1, 6], [w * 0.55, 1, 5]];
+    const inside = (x: number, y: number) => y <= cy + 4 && puffs.some(([dx, dy, r]) => (x - cx - dx) ** 2 + (y - cy - dy) ** 2 <= r * r);
+    blob(c, cx - w - 6, cy - 12, cx + w + 6, cy + 5, inside, (x, y) => y >= cy + 2 ? P['#'] : y >= cy && rnd(x, y, 4) < 0.3 ? P['$'] : P.K, null);
+  }
+  // mountains: a pale far range, then a nearer range with snow caps, both outlined
+  const range = (n: number, k: number, hMin: number, hMax: number, far: boolean) => {
+    for (let i = 0; i < n; i++) {
+      const px = Math.round((i + 0.5 + (rnd(i, k, 61) - 0.5) * 0.6) * W / n), ph = Math.round(hMin + rnd(i, k, 62) * (hMax - hMin)), py = horizon - ph, slope = 0.9 + rnd(i, k, 63) * 0.4;
+      const top = (x: number) => py + Math.abs(x - px) * slope + (Math.abs(x - px) > 3 ? Math.round(rnd(x >> 2, i, 64 + k) * 2) : 0);
+      const cap = Math.round(ph * 0.3);
+      blob(c, px - Math.ceil(ph / slope) - 3, py, px + Math.ceil(ph / slope) + 3, horizon + 1, (x, y) => y >= top(x) && y <= horizon + 1,
+        (x, y) => {
+          const snow = y < py + cap + Math.round(rnd(x >> 1, i, 65) * 3) - (Math.abs(x - px) % 4 < 2 ? 1 : 0), left = x < px;
+          if (snow) return far ? (left ? P['$'] : P['#']) : (left ? P.K : P.D);
+          return far ? (left ? '#a9c6e8' : '#8fb0db') : (left ? P.a : (rnd(x >> 2, y >> 2, 66) < 0.15 ? P.R : P.B));
+        }, far ? '#6f8fc0' : P.A);
     }
+  };
+  range(Math.max(3, Math.round(W / 70)), 1, horizon * 0.42, horizon * 0.62, true);
+  range(Math.max(2, Math.round(W / 95)), 2, horizon * 0.28, horizon * 0.46, false);
+  // rolling green hills along the horizon
+  const hillTop = (x: number) => horizon - Math.round(7 + 4 * Math.sin(x / 19) + 3 * Math.sin(x / 7 + 2));
+  blob(c, -1, horizon - 16, W, horizon + 1, (x, y) => y >= hillTop(x) && y <= horizon + 1, (x, y) => y - hillTop(x) < 2 ? P.b : rnd(x >> 1, y >> 1, 67) < 0.12 ? P.g : P.d);
+  // the field: flat grass with the sheet's tufts and flowers
+  c.fillStyle = P.b; c.fillRect(0, horizon, W, ground - horizon);
+  c.fillStyle = P.d; c.fillRect(0, horizon, W, 1);
+  for (let y = horizon + 1; y < ground - 2; y += 6) for (let x = (y * 7) % 11 - 8; x < W; x += 13) {
+    const r = rnd(x, y, 5); if (r < 0.45) tile(c, 133, x + Math.round(rnd(x, y, 6) * 6), y - 6, 1, 'b'); else if (r < 0.53) tile(c, 134, x, y - 6, 1, 'b');
   }
-  for (let y = -16; y <= 0; y++) for (let x = -10; x <= 10; x++) { // the arch
-    const r = (x * x) / 100 + (y * y) / 256; if (r > 1.18) continue;
-    px(c, mouthX + x, mouthY + y, r > 0.92 ? KPAL.A : r > 0.78 ? KPAL.G : y > -4 ? '#14101a' : '#1c1826');
+
+  // the dungeon: a rocky mound on the right, mouth at the field's top edge
+  const hillW = Math.max(52, Math.round(W * 0.24)), hx = W - hillW + 4, mouthX = hx + Math.round(hillW * 0.42), mouthY = horizon + 8;
+  const rockTop = (x: number) => Math.round(horizon - 38 * Math.sin(Math.min(1, (x - hx + 10) / (hillW + 4) * 1.7) * Math.PI / 2) + 2 * Math.sin(x / 4) + (x > mouthX + 14 ? -4 : 0));
+  blob(c, hx - 10, horizon - 50, W + 2, horizon + 12, (x, y) => x >= hx - 10 && y >= rockTop(x) && y <= horizon + 12 - Math.max(0, (hx + 4 - x)),
+    (x, y) => {
+      const d = y - rockTop(x);
+      if (d < 3) return d < 2 && x % 9 < 6 ? P.b : P.g; // a mossy cap
+      if (d < 4) return P.D;
+      // boulders: a jittered Voronoi of stones, lit from the top left with dark seams between
+      const gx = Math.floor(x / 10), gy = Math.floor(y / 8); let d1 = 1e9, d2 = 1e9, sx = 0, sy = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const cx = (gx + i) * 10 + 2 + rnd(gx + i, gy + j, 81) * 6, cy = (gy + j) * 8 + 2 + rnd(gx + i, gy + j, 82) * 4, dd = (x - cx) ** 2 + ((y - cy) * 1.3) ** 2;
+        if (dd < d1) { d2 = d1; d1 = dd; sx = cx; sy = cy; } else if (dd < d2) d2 = dd;
+      }
+      if (Math.sqrt(d2) - Math.sqrt(d1) < 1.1) return P.G;
+      const lx = x - sx, ly = y - sy;
+      return lx + ly < -5 ? P.D : lx + ly > 5 ? P.R : P.B;
+    });
+  for (let y = -21; y <= 1; y++) for (let x = -15; x <= 15; x++) { // the arch: dressed stone ring round a dark mouth
+    const r = (x * x) / 225 + (y * y) / 441; if (r > 1 && y < 0 || Math.abs(x) > 15) continue;
+    const inner = (x * x) / 110 + (y * y) / 289;
+    c.fillStyle = inner <= 1 ? (y > -3 ? '#120c18' : inner > 0.8 ? P.E : '#1a1426') : r > 0.9 ? P.A : (Math.round(Math.atan2(y, x) * 4) % 2 ? P.D : P.B);
+    c.fillRect(mouthX + x, mouthY + y, 1, 1);
   }
-  // the forest on the left: rows of trees, back rows higher and darker
-  const forestW = Math.max(40, Math.round(W * 0.3));
-  for (let row = 0; row < 3; row++) for (let x = -6 + row * 5; x < forestW - row * 6; x += 11 + Math.floor(rnd(x, row, 21) * 4)) {
-    const tx = x + Math.floor(rnd(x, row, 22) * 4), ty = horizon - 22 + row * 7 + Math.floor(rnd(x, row, 23) * 3);
-    tree(c, tx, ty, row);
-  }
+  for (let y = -30; y <= 14; y++) for (let x = hx - 12; x < W; x++) mark(x, horizon + y);
+
   // the path: out of the forest, dipping past the lake, back up into the dungeon's mouth
+  const forestW = Math.max(44, Math.round(W * 0.3));
   const way: [number, number][] = [];
-  const x0 = Math.round(forestW * 0.55), y0 = horizon + 9, low = Math.round(horizon + (ground - horizon) * 0.62);
-  const lakeX = Math.round(x0 + (mouthX - x0) * 0.5), lakeY = Math.round(horizon + (ground - horizon) * 0.36);
-  const pts: [number, number][] = [[x0 - 30, y0 - 2], [x0, y0], [x0 + (lakeX - x0) * 0.35, low], [lakeX, low + 4], [lakeX + (mouthX - lakeX) * 0.6, low - 2], [mouthX - 6, mouthY + 6], [mouthX, mouthY - 1]];
-  for (let i = 0; i < pts.length - 1; i++) { // smooth: sample a curve through the points
+  const x0 = Math.round(forestW * 0.55), y0 = horizon + 10, low = Math.round(horizon + (ground - horizon) * 0.66);
+  const lakeX = Math.round(x0 + (mouthX - x0) * 0.5), lakeY = Math.round(horizon + (ground - horizon) * 0.33);
+  const pts: [number, number][] = [[x0 - 30, y0 - 2], [x0, y0], [x0 + (lakeX - x0) * 0.35, low], [lakeX, low + 3], [lakeX + (mouthX - lakeX) * 0.6, low - 2], [mouthX - 6, mouthY + 6], [mouthX, mouthY - 1]];
+  for (let i = 0; i < pts.length - 1; i++) {
     const [a, b] = [pts[i], pts[i + 1]];
     for (let k = 0; k < 8; k++) { const f = k / 8, e = f * f * (3 - 2 * f); way.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * e]); }
   }
   way.push(pts[pts.length - 1]);
-  // the lake, above the dip in the path
-  const lw = Math.max(22, Math.round(W * 0.11)), lh = Math.max(7, Math.round(lw * 0.3));
-  for (let y = -lh; y <= lh; y++) for (let x = -lw; x <= lw; x++) {
-    const r = (x * x) / (lw * lw) + (y * y) / (lh * lh); if (r > 1) continue;
-    px(c, lakeX + x, lakeY + y, r > 0.86 ? KPAL.A : r > 0.72 ? '#25956a' : (y + lh) < 3 && r < 0.6 ? '#75e3ff' : rnd(x, y, 31) < 0.05 ? '#e4edf9' : '#0099db');
+
+  // the lake: a wobbly pool with a sandy shore, wave glints and lily pads
+  const lw = Math.max(24, Math.round(W * 0.12)), lh = Math.max(8, Math.round(lw * 0.32));
+  const lr = (x: number, y: number) => (x * x) / (lw * lw) + (y * y) / (lh * lh) - 0.06 * Math.sin(x / 3 + y);
+  for (let y = -lh - 3; y <= lh + 3; y++) for (let x = -lw - 3; x <= lw + 3; x++) {
+    const r = lr(x, y); if (r > 1.28) continue;
+    const X = lakeX + x, Y = lakeY + y; mark(X, Y);
+    c.fillStyle = r > 1.16 ? P.d : r > 0.98 ? (rnd(X, Y, 32) < 0.3 ? P.Y : P.C) : r > 0.9 ? P.V
+      : y < -lh * 0.55 ? '#007fc0' : (Math.abs(((x + (y & 3) * 5) % 13)) < 4 && (y & 3) === 1 ? P.V : rnd(X, Y, 31) < 0.015 ? P.K : P.T);
+    c.fillRect(X, Y, 1, 1);
   }
-  for (let i = 0; i < way.length - 1; i++) {
-    const [ax, ay] = way[i], [bx, by] = way[i + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay));
-    for (let k = 0; k <= n; k++) {
-      const x = Math.round(ax + (bx - ax) * k / n), y = Math.round(ay + (by - ay) * k / n);
-      if (y < horizon + 1) continue;
-      c.fillStyle = '#a0603e'; c.fillRect(x - 4, y - 1, 9, 4);
-      c.fillStyle = '#e19a65'; c.fillRect(x - 3, y - 1, 7, 3);
+  for (let i = 0; i < 3; i++) { // lily pads
+    const x = lakeX + Math.round((rnd(i, 5, 33) - 0.5) * lw * 1.2), y = lakeY + Math.round((rnd(i, 6, 33) - 0.2) * lh * 0.8);
+    blob(c, x - 3, y - 2, x + 3, y + 2, (X, Y) => (X - x) ** 2 / 9 + (Y - y) ** 2 / 3 <= 1 && !(X === x + 1 && Y <= y), (X, Y) => Y < y ? P.c : P.d, P.g);
+    if (i === 0) { c.fillStyle = P.O; c.fillRect(x - 1, y - 1, 2, 1); c.fillStyle = P.K; c.fillRect(x - 1, y - 2, 1, 1); }
+  }
+  for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { // reeds at either end
+    const x = lakeX + s * (lw - 2 + k * 2), y = lakeY - 1 + k;
+    c.fillStyle = P.g; c.fillRect(x, y - 6 + k, 1, 7 - k); c.fillStyle = P.F; c.fillRect(x, y - 7 + k, 1, 3);
+  }
+
+  // the path itself: a dirt band with the tile set's grass-edged look
+  const stamp = (rx: number, ry: number, col: string, onField: boolean) => {
+    for (let i = 0; i < way.length - 1; i++) {
+      const [ax, ay] = way[i], [bx, by] = way[i + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay));
+      for (let k = 0; k <= n; k++) {
+        const cx = Math.round(ax + (bx - ax) * k / n), cy = Math.round(ay + (by - ay) * k / n);
+        for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) {
+          if ((x * x) / (rx * rx) + (y * y) / (ry * ry) > 1.05) continue;
+          const Y = cy + y; if (Y <= horizon + 1 || (onField && Y < mouthY + 2 && Math.abs(cx + x - mouthX) < 16)) continue;
+          c.fillStyle = col; c.fillRect(cx + x, Y, 1, 1); mark(cx + x, Y);
+        }
+      }
     }
+  };
+  stamp(6, 4, P.d, true); stamp(5, 3, P.I, true); stamp(4, 2, P.C, true);
+  for (let i = 0; i < way.length; i += 2) { const [x, y] = way[i]; if (y > horizon + 2) { c.fillStyle = i % 4 ? P.Y : P.I; c.fillRect(Math.round(x) + (i % 3) - 1, Math.round(y) + (i % 2), i % 4 ? 2 : 1, 1); } }
+
+  // the forest on the left: rows of Kenney trees, the back rows higher and a touch darker
+  const TREES = [136, 137, 148, 279, 291, 136, 148, 137];
+  blob(c, -2, horizon - 26, forestW + 4, horizon + 4, (x, y) => x >= -2 && y >= horizon - 18 + Math.round(3 * Math.sin(x / 5)) + Math.max(0, x - forestW + 8) && y <= horizon + 4, () => P.g);
+  for (let row = 0; row < 4; row++) for (let x = -8 + (row % 2) * 6; x < forestW - row * 3; x += 10 + Math.floor(rnd(x, row, 21) * 4)) {
+    const ty = horizon - 24 + row * 6 + Math.floor(rnd(x, row, 23) * 3);
+    const t = rnd(x, row, 24) < 0.1 ? 147 : TREES[Math.floor(rnd(x, row, 22) * TREES.length)];
+    tile(c, t, x + Math.floor(rnd(x, row, 26) * 3), ty, [0.72, 0.84, 0.94, 1][row]);
+    for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) mark(x + i, ty + j);
   }
-  for (let i = 0; i < way.length; i += 3) { const [x, y] = way[i]; if (y > horizon + 1) px(c, Math.round(x) + (i % 2 ? 1 : -2), Math.round(y), '#c0784a'); }
-  // the earth below: a grass lip, then soil with stones and roots
-  for (let x = 0; x < W; x++) { const lip = 2 + Math.round(rnd(x, 0, 41) * 2); c.fillStyle = GRASS[3]; c.fillRect(x, ground, 1, lip); }
+  // scattered bits of the tile set on the open grass: bushes, rocks, mushrooms, sprouts, sunflowers
+  const BITS = [303, 303, 353, 161, 149, 303, 365, 137];
+  for (let i = 0; i < Math.round(W / 22); i++) {
+    const x = Math.floor(rnd(i, 1, 71) * (W - 16)), y = horizon + 4 + Math.floor(rnd(i, 2, 71) * (ground - horizon - 18));
+    if (!free(x + 8, y + 12, 5)) continue;
+    tile(c, BITS[Math.floor(rnd(i, 3, 71) * BITS.length)], x, y);
+    for (let j = 4; j < 16; j++) for (let k = 2; k < 14; k++) mark(x + k, y + j);
+  }
+
+  // the earth below: a scalloped grass lip, then soil with pebbles and buried stones
+  for (let x = 0; x < W; x++) {
+    const lip = 3 + (x % 6 < 3 ? 1 : 0) + (x % 6 === 2 ? 1 : 0);
+    c.fillStyle = P.b; c.fillRect(x, ground, 1, lip - 1); c.fillStyle = P.d; c.fillRect(x, ground + lip - 2, 1, 1); c.fillStyle = P.A; c.fillRect(x, ground + lip - 1, 1, 1);
+  }
   for (let y = ground + 3; y < H; y++) for (let x = 0; x < W; x++) {
+    const above = y <= ground + 3 + (x % 6 < 3 ? 1 : 0) + (x % 6 === 2 ? 1 : 0); if (above) continue;
     const r = rnd(x >> 1, y >> 1, 42);
-    px(c, x, y, r < 0.05 ? '#763b36' : r > 0.97 ? '#cf8254' : y - ground < 6 ? '#8f4a36' : '#a85a3c');
+    c.fillStyle = y - ground < 7 ? (r < 0.1 ? P.F : P.u) : r < 0.06 ? P.F : r > 0.95 ? P.I : P.H; c.fillRect(x, y, 1, 1);
   }
-  for (let i = 0; i < W * H / 2600; i++) { // stones
-    const x = Math.floor(rnd(i, 1, 43) * W), y = ground + 8 + Math.floor(rnd(i, 2, 43) * (H - ground - 10));
-    c.fillStyle = KPAL.A; c.fillRect(x - 1, y - 1, 5, 4); c.fillStyle = KPAL.B; c.fillRect(x, y, 3, 2); px(c, x, y, KPAL.D);
+  for (let i = 0; i < W * H / 7000; i++) {
+    const x = Math.floor(rnd(i, 1, 43) * W) - 8, y = ground + 6 + Math.floor(rnd(i, 2, 43) * (H - ground - 10));
+    tile(c, rnd(i, 3, 43) < 0.5 ? 353 : 477, x, y - 8, 0.85);
   }
   return { url: cv.toDataURL(), w: W, h: H, scale, way, ground, sky: horizon };
 }

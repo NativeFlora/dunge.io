@@ -85,7 +85,7 @@ const WPN: Record<string, [number | string, number, number, Map?, boolean?, bool
   sword: [105, 5, 0], dagger: [103, 5, 0], greatsword: [104, 5, 0], katana: [104, 5, 0, { D: '#e4edf9', B: '#c0cbdc' }],
   cutlass: [107, 5, 0], axe: [119, 5, 0, undefined, true], hammer: [117, 5, -2, undefined, false, true], mace: [117, 5, -2, { D: '#8b9bb4' }, false, true],
   staff: [130, 5, 0], wand: [129, 5, 0], totem: [130, 5, 0, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 5, 0],
-  scythe: [261, 5, 0, undefined, true, true], // Tiny Town's scythe, blade facing out
+  scythe: [261, 9, 0, undefined, true], // Tiny Town's scythe, blade facing out
   bow: [250, 8, 1], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
   claws: ['claws', 12, 11], marotte: ['marotte', 12, 5], fist: ['fist', 12, 11], flask: ['flask', 13, 9],
 };
@@ -93,7 +93,7 @@ const WPN: Record<string, [number | string, number, number, Map?, boolean?, bool
 interface KSpec {
   t: number; map?: Map; hat?: string; hatMap?: Map; weapon?: string; back?: 'cape' | 'wings' | 'shield'; backCol?: string;
   /** A second tile drawn first at [dx, dy] (the centaur's cow body); the figure then keeps only its top `cut` rows, moved by [bdx, bdy]. */
-  under?: [number, number, number, Map?]; cut?: number; bdx?: number; bdy?: number;
+  under?: [number | string, number, number, Map?]; cut?: number; bdx?: number; bdy?: number;
   /** Two-colour diamond motley over the clothes (the jester). */
   motley?: [string, string];
 }
@@ -161,9 +161,11 @@ function tone(t: number, color: string, keep = ''): Map {
   }
   return m;
 }
+/** Tiny Farm's cow without its head (the centaur's rider takes its place). */
+const HEADLESS_COW = [...KTILES[385]].map((ch, i) => ((i % 16) >= 7 && (i >> 4) <= 10 ? '.' : ch)).join('');
 /** Monsters: base tile and recolour (they face left). */
 export const K_MON: Record<string, KSpec | { extra: string; map?: Map }> = {
-  rat: { t: 123 }, bat: { t: 120 }, kobold: { t: 108 }, // kobold: the pack's little green ghost
+  rat: { t: 123 }, bat: { t: 120 }, kobold: { t: 108, map: tone(108, '#bd6c4a') }, // kobold: the pack's little ghost, recoloured red-brown
   jackal: { t: 124, map: { B: '#cf8254', D: '#eaa56c', G: '#763b36', a: '#e19a65' } },
   hobgoblin: { t: 474 }, // Tiny Ski's yeti
   'goblin shaman': { t: 111, map: { ...skinOf('#43e1b3'), D: '#9b4ca3', B: '#3a3448' }, weapon: 'totem' },
@@ -172,7 +174,7 @@ export const K_MON: Record<string, KSpec | { extra: string; map?: Map }> = {
   orc: { t: 87, map: { ...look(87, '#52607c'), ...skinOf('#25956a') }, weapon: 'axe' },
   skeleton: { t: 86, map: { ...skinOf('#e4edf9'), H: '#aab7cc', F: '#52607c', D: '#8b9bb4', B: '#52607c', E: '#262b44' }, weapon: 'sword' },
   zombie: { t: 85, map: look(85, '#52607c', 'dark', '#8bb488') },
-  centaur: { t: 112, map: look(112, '#cf8254', 'dark'), weapon: 'spear', under: [385, 0, 0], cut: 10, bdx: 4, bdy: -4 }, // rider's top half on Tiny Farm's cow
+  centaur: { t: 112, map: look(112, '#cf8254', 'dark'), weapon: 'spear', under: [HEADLESS_COW, 0, 0], cut: 11, bdx: 1, bdy: -2 }, // rider's top half on Tiny Farm's cow
   troll: { t: 109, map: skinOf('#43a0a0'), weapon: 'hammer' },
   wraith: { t: 121, map: { D: '#52607c', W: '#8b9bb4', B: '#262b44', a: '#5a6988' } },
   vampire: { t: 111, map: { ...skinOf('#e4edf9'), C: '#e84537', H: '#763b36', D: '#3a3448', B: '#262b44' }, weapon: 'claws' },
@@ -205,7 +207,7 @@ function drawLayers(spec: KSpec | { extra: string; map?: Map }, flip: boolean): 
   const c = canvas(), ctx = c.getContext('2d')!;
   const fx = (x: number, w: number) => (flip ? 24 - x - w : x); // mirror whole placements for monsters
   if ('extra' in spec) { paint(ctx, EXTRA[spec.extra], fx(4, 16), 6, spec.map, flip); return c; }
-  if (spec.under) paint(ctx, KTILES[spec.under[0]], fx(4 + spec.under[1], 16), 6 + spec.under[2], spec.under[3], flip);
+  if (spec.under) paint(ctx, typeof spec.under[0] === 'string' ? spec.under[0] : KTILES[spec.under[0]], fx(4 + spec.under[1], 16), 6 + spec.under[2], spec.under[3], flip);
   const ox = 4 + (spec.bdx ?? 0), oy = 6 + (spec.bdy ?? 0); // the 16x16 body sits at the bottom middle of a 24x24 canvas
   const body = spec.cut ? KTILES[spec.t].slice(0, spec.cut * 16) : KTILES[spec.t];
   if (spec.back && BACKS[spec.back]) {

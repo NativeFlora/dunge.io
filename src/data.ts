@@ -82,6 +82,8 @@ export type Act =
   | { k: 'heal'; src: Src; x: number }
   | { k: 'bar'; src: Src; x: number }
   | { k: 'mp'; n: number }
+  /** Spend all of your MP (it still refills after the room). */
+  | { k: 'spendmp' }
   | { k: 'buff'; stat: 'atk' | 'mag' | 'def' | 'res' | 'spd'; n: number }
   | { k: 'gold'; n: number }
   /** A price paid by the hero: a condition on yourself. */
@@ -162,8 +164,8 @@ CLASSES.push(
     { fx: [on('kill', ca.buff('atk', 4), ca.gold(4))] }),
   cl('witch', 'Witch', 'Hex Brew', 'Knows Toxin. Your spells Mark 1 their target.', '#6a4a7a', { mag: 7, maxMp: 14, maxHp: -22, def: -3 },
     { flags: ['sp:toxin'], fx: [on('cast', ca.st('mark', 1))] }),
-  cl('templar', 'Templar', 'Aegis', 'Battle start: barrier 3x MP. Each block heals you 4.', '#a8a8a0', { def: 5, res: 1, maxHp: 6, spd: -2 },
-    { fx: [on('start', ca.bar('mp', 3)), on('block', ca.heal('flat', 4))] }),
+  cl('templar', 'Templar', 'Aegis', 'Battle start: pour all your MP into a barrier of 3x MP (no MP left for spells). Each block heals you 4.', '#a8a8a0', { def: 5, res: 1, maxHp: 6, spd: -2 },
+    { fx: [on('start', ca.bar('mp', 3), { k: 'spendmp' }), on('block', ca.heal('flat', 4))] }),
   cl('pyro', 'Pyromancer', 'Kindle', 'Knows Ember. Every hit and every spell Burns 2.', '#e0602a', { mag: 4, maxHp: -18, res: -4 },
     { flags: ['sp:ember'], fx: [on('hit', ca.st('burn', 2)), on('cast', ca.st('burn', 2))] }),
   cl('cryo', 'Cryomancer', 'Hoarfrost', 'Knows Frostbolt. Battle start: Chill 2 on all. Every 2nd turn: Chill 1 on all. Hits deal +3 per Chill on the target.', '#7ab0c8', { res: 4, mag: 3, spd: -1 },

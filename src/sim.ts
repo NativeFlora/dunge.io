@@ -509,6 +509,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         case 'heal': heroHeal(Math.round(srcVal(a.src, amt) * a.x), `${who} heals you.`); break;
         case 'bar': { const b = addBarrier(who, srcVal(a.src, amt) * a.x); if (b > 0) ev('shield', `${who}: barrier ${barrier}.`, -1, -1, b, true); break; }
         case 'mp': mp = Math.min(s.maxMp, mp + a.n); break;
+        case 'spendmp': if (mp > 0) { ev('status', `${who}: all ${Math.round(mp)} MP spent.`, -1, -1, 0, true, 'buff'); mp = 0; } break;
         case 'buff': {
           // Battle-start buffs are stronger but only last START_TURNS of your turns.
           const n = curTrig === 'start' ? Math.ceil(a.n * START_BOOST) : a.n;

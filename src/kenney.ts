@@ -72,7 +72,7 @@ const WPN: Record<string, [number | string, number, number, Map?, boolean?, bool
   cutlass: [107, 5, 0], axe: [119, 5, 0, undefined, true], hammer: [117, 5, -2, undefined, false, true], mace: [117, 5, -2, { D: '#8b9bb4' }, false, true],
   staff: [130, 5, 0], wand: [129, 5, 0], totem: [130, 5, 0, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 5, 0],
   scythe: ['scythe', 8, 0],
-  bow: ['bow', 2, 3], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
+  bow: [250, 3, 1], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
   claws: ['claws', 12, 11], fist: ['fist', 12, 11], flask: ['flask', 13, 9],
 };
 
@@ -211,7 +211,7 @@ const NPC_SKIN = ['#f7c282', '#e19a65', '#cf8254', '#bd6c4a', '#f4d6b0'];
 export function kNpc(seed: string, role: string, color: string): string {
   const k = 'n:' + seed + role + color; if (cache.has(k)) return cache.get(k)!;
   let h = 0; for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const pool = NPC_TILE[role] ?? [85, 99, 98, 86], t = pool[h % pool.length];
+  const pool = NPC_TILE[role] ?? [85, 99, 98, 86, 372, 373], t = pool[h % pool.length]; // 372-373: Tiny Farm's farmers
   const used = [...(CLOTH[t] ?? []), ...(HAIR[t] ?? [])], skinOk = !used.some(c => c === 'J' || c === 'N' || c === 'C');
   const map = look(t, color, NPC_HAIR[(h >>> 3) % NPC_HAIR.length], skinOk ? NPC_SKIN[(h >>> 6) % NPC_SKIN.length] : undefined);
   cache.set(k, drawSpec({ t, map }, false).toDataURL());
@@ -224,30 +224,52 @@ export function kMonster(name: string): string | undefined {
 }
 
 // ---------- items: pack tiles where one fits, everything else snapped to the pack palette ----------
-const ITEM_TILE: Record<string, number> = { sword: 105, dagger: 103, rapier: 104, scimitar: 107, axe: 119, mace: 117, staff: 130, wand: 129, rod: 129, trident: 131, buckler: 102, tower: 102 };
+// Tiny Dungeon 0-131, Tiny Town 132-263, Tiny Farm 264-395, Tiny Ski 396-527 (see KSTART).
+const ITEM_TILE: Record<string, number> = {
+  sword: 105, dagger: 103, knives: 103, rapier: 104, scimitar: 107, axe: 119, mace: 117, staff: 130, wand: 129, rod: 129, trident: 131,
+  buckler: 102, tower: 102, shieldRound: 102, shieldSpike: 102,
+  bow: 250, crossbow: 251, bomb: 237, scroll: 238, hook: 352, gem: 225, stone: 353, jar: 387, lunchbox: 239, drumstick: 389,
+  mushroom: 161, herbs: 305, clover: 304, pepper: 308, bee: 226, slime: 108, batpet: 120, ghost: 121,
+};
+/** Skill symbols that a pack tile shows better: drawn on the skill's rune stone. */
+export const SKILL_TILE: Record<string, number> = { shield: 102, blade: 105, dagger: 103, target: 227, coin: 225, barrel: 82, leaf: 304 };
 const POTION_TILE = (c: string) => { const [r, g, b] = rgb(c); return r > g && r > b ? 115 : g > r && g >= b ? 114 : b > r && b > g ? 116 : 113; };
 const mix = (a: string, b: string, f: number) => { const x = rgb(a), y = rgb(b); return hex(x[0] + (y[0] - x[0]) * f, x[1] + (y[1] - x[1]) * f, x[2] + (y[2] - x[2]) * f); };
-const METAL = 'DBGaW';
-/** A pack tile; with a tint (the item's status colour) the metal takes on the effect, with spatters of pure colour (blood on a bleed blade). */
+/** Grey, steel and white pixels: the parts of a tile that take on an effect's colour. */
+const metal = (h: string) => { const [r, g, b] = rgb(h), mx = Math.max(r, g, b), mn = Math.min(r, g, b); return h !== INK && mx > 90 && (mx - mn) / mx < 0.28; };
+/** Tint a tile toward an effect colour: metal takes most of it (with spatters of pure colour, like blood on a bleed
+ *  blade); tiles with no metal (a mushroom, a hive) shift their own colours part of the way instead. */
+function tintTile(ctx: CanvasRenderingContext2D, t: number, tint: string, ox = 0, oy = 0) {
+  const rows = KTILES[t];
+  const chars = new Set(rows.replace(/\./g, ''));
+  const steel = [...chars].filter(ch => metal(KPAL[ch]));
+  const map: Map = {};
+  if (steel.length) for (const k of steel) map[k] = mix(KPAL[k], tint, (rgb(KPAL[k]).reduce((a, b) => a + b) > 600) ? 0.4 : 0.6);
+  else for (const k of chars) if (KPAL[k] !== INK) map[k] = mix(KPAL[k], tint, 0.4);
+  paint(ctx, rows, ox, oy, map);
+  if (!steel.length) return;
+  let n = 0;
+  for (let i = 0; i < 256; i++) {
+    if (!steel.includes(rows[i])) continue;
+    const x = i % 16, y = i >> 4;
+    if ((x * 7 + y * 3 + n) % 5 === 0 && rows[i + 16] !== undefined) { ctx.fillStyle = shade(tint, -0.25); ctx.fillRect(ox + x, oy + y, 1, 1); if (steel.includes(rows[i + 16]) && y % 2) { ctx.fillRect(ox + x, oy + y + 1, 1, 1); n++; } }
+  }
+}
+/** A pack tile for an item shape, tinted by its effect (status or element colour). Potions pick the bottle by colour. */
 export function kItemTile(shape: string, pal: (string | undefined)[], tint?: string): HTMLCanvasElement | null {
   let t = ITEM_TILE[shape];
   const potion = t === undefined && ['potion', 'flask', 'elixir'].includes(shape);
   if (potion) t = POTION_TILE(pal[0] ?? '#888888');
   if (t === undefined) return null;
   const c = canvas(16, 16), ctx = c.getContext('2d')!;
-  const map: Map = {};
-  if (tint && !potion) for (const k of METAL) map[k] = mix(KPAL[k], tint, k === 'D' || k === 'W' ? 0.4 : 0.6);
-  paint(ctx, KTILES[t], 0, 0, map);
-  if (tint && !potion) {
-    const rows = KTILES[t];
-    let n = 0;
-    for (let i = 0; i < 256; i++) {
-      if (!METAL.includes(rows[i])) continue;
-      const x = i % 16, y = i >> 4;
-      if ((x * 7 + y * 3 + n) % 5 === 0 && rows[i + 16] !== undefined) { ctx.fillStyle = shade(tint, -0.25); ctx.fillRect(x, y, 1, 1); if (METAL.includes(rows[i + 16]) && y % 2) { ctx.fillRect(x, y + 1, 1, 1); n++; } }
-    }
-  }
+  if (tint && !potion) tintTile(ctx, t, tint); else paint(ctx, KTILES[t], 0, 0);
   return c;
+}
+/** A pack tile drawn over a skill's rune stone (16x16 canvas, already holding the stone). */
+export function kSkillTile(ctx: CanvasRenderingContext2D, sym: string, tint: string): boolean {
+  const t = SKILL_TILE[sym]; if (t === undefined) return false;
+  tintTile(ctx, t, tint);
+  return true;
 }
 const PAL_RGB = Object.entries(KPAL).filter(([k]) => /^[A-Za]$/.test(k)).map(([, v]) => rgb(v)); // Tiny Dungeon's 27 colours
 /** Snap a sprite to the pack's palette and give it the pack's 1px plum outline. */

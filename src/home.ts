@@ -7,9 +7,9 @@ const rnd = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 6682
 const shade = (hex: string, f: number) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f)).toString(16).padStart(2, '0')).join('');
 
 /** Paint a Kenney tile (skipping `skip` colours), optionally darkened for depth. */
-function tile(c: CanvasRenderingContext2D, t: number, ox: number, oy: number, dim = 1, skip = '') {
+function tile(c: CanvasRenderingContext2D, t: number, ox: number, oy: number, dim = 1, skip = '', k = 1) {
   const s = KTILES[t];
-  for (let i = 0; i < 256; i++) { const ch = s[i]; if (ch === '.' || skip.includes(ch)) continue; c.fillStyle = dim === 1 ? P[ch] : shade(P[ch], dim); c.fillRect(ox + (i % 16), oy + (i >> 4), 1, 1); }
+  for (let i = 0; i < 256; i++) { const ch = s[i]; if (ch === '.' || skip.includes(ch)) continue; c.fillStyle = dim === 1 ? P[ch] : shade(P[ch], dim); c.fillRect(ox + (i % 16) * k, oy + (i >> 4) * k, k, k); }
 }
 /** Fill a shape with a 1px outline, Kenney style. `inside` tests a pixel, `fill` colours it. */
 function blob(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, inside: (x: number, y: number) => boolean, fill: (x: number, y: number) => string, line: string | null = P.A) {
@@ -18,6 +18,51 @@ function blob(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y
     const edge = line && (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1));
     c.fillStyle = edge ? line! : fill(x, y); c.fillRect(x, y, 1, 1);
   }
+}
+
+/** The dungeon's door, as in the site logo: a studded plank door with a barred window in a dressed-stone arch,
+ *  a torch on the wall to its left. (cx, base) is the door's bottom centre. Ported from scripts/logo.py. */
+function door(c: CanvasRenderingContext2D, cx: number, base: number) {
+  const ox = cx - 16, oy = base - 27, FLOOR = 27, L = 9, R = 22, top = 7, r = (R - L + 1) / 2, acy = top + r;
+  const inside = (x: number, y: number, pad = 0) => !(x < L - pad || x > R + pad || y > FLOOR - 1) && (y >= acy || (x + 0.5 - 16) ** 2 + (y + 0.5 - acy) ** 2 <= (r + pad) ** 2);
+  const g: Record<string, string> = {};
+  const set = (x: number, y: number, ch: string) => { g[x + ',' + y] = ch; };
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+    if (inside(x, y, 3) && !inside(x, y, 0)) {
+      let ch = !inside(x, y, 2) ? 'A' : (y < acy && (x + y) % 5 === 0 ? 'W' : 'a');
+      if (inside(x, y, 2)) { const ang = Math.atan2(y + 0.5 - acy, x + 0.5 - 16) * 180 / Math.PI; if (y < acy && Math.abs(((ang + 180) % 30) - 15) < 2) ch = 'B'; if (y >= acy && (y - Math.floor(acy)) % 5 === 0) ch = 'B'; }
+      set(x, y, ch);
+    }
+    if (inside(x, y)) {
+      const p = (x - L) % 4;
+      let ch = p === 3 ? 'F' : p === 0 ? 'J' : (Math.floor((x - L) / 4) % 2 === 0 ? 'I' : 'H');
+      if (!inside(x, y - 1) || !inside(x - 1, y) || !inside(x + 1, y)) ch = 'A';
+      set(x, y, ch);
+    }
+  }
+  for (const hy of [15, 22]) {
+    for (let x = L; x < R - 3; x++) { set(x, hy, 'E'); set(x, hy + 1, 'G'); }
+    set(R - 4, hy, 'G'); set(R - 4, hy + 1, 'E');
+    for (let x = L + 1; x < R - 3; x += 3) set(x, hy, 'R');
+    for (let x = L + 2; x < R - 4; x += 3) set(x, hy, 'a');
+  }
+  for (const [x, y] of [[19, 17], [20, 17], [18, 18], [21, 18], [18, 19], [21, 19], [19, 20], [20, 20]]) set(x, y, 'X');
+  set(19, 18, 'Z'); set(20, 19, 'F');
+  for (let y = 10; y < 13; y++) for (let x = 14; x < 19; x++) set(x, y, 'E');
+  for (let x = 13; x < 20; x++) { set(x, 9, 'A'); set(x, 13, 'A'); }
+  for (let y = 9; y < 14; y++) { set(13, y, 'A'); set(19, y, 'A'); }
+  for (let y = 10; y < 13; y++) set(16, y, 'G');
+  set(14, 10, 'R'); set(18, 10, 'R');
+  Object.entries({ '15,3': 'A', '16,3': 'A', '15,4': 'W', '16,4': 'W', '15,5': 'a', '16,5': 'a', '14,4': 'A', '17,4': 'A', '14,5': 'A', '17,5': 'A' }).forEach(([k, v]) => { g[k] = v; });
+  for (let x = L - 1; x < R + 2; x++) { set(x, FLOOR, 'a'); set(x, FLOOR + 1, 'B'); }
+  set(L - 2, FLOOR, 'A'); set(R + 2, FLOOR, 'A'); set(L - 2, FLOOR + 1, 'A'); set(R + 2, FLOOR + 1, 'A');
+  const tx = 2; // torch, a little further out than the logo's so it clears the frame
+  for (let y = 12; y < 15; y++) { set(tx, y, 'F'); set(tx + 1, y, 'H'); }
+  for (let x = tx - 1; x < tx + 3; x++) { set(x, 15, 'G'); set(x, 16, 'A'); }
+  set(tx - 1, 14, 'G'); set(tx + 2, 14, 'G'); set(tx, 11, 'E'); set(tx + 1, 11, 'E');
+  Object.entries({ '0,10': 'X', '1,10': 'X', '-1,9': 'M', '0,9': 'Z', '1,9': 'Z', '2,9': 'M', '0,8': 'Z', '1,8': 'K', '-1,8': 'X', '2,8': 'X', '0,7': 'X', '1,7': 'Z', '1,6': 'X', '0,6': 'M', '1,5': 'O' })
+    .forEach(([k, v]) => { const [x, y] = k.split(',').map(Number); set(x + tx, y, v); });
+  for (const [k, ch] of Object.entries(g)) { const [x, y] = k.split(',').map(Number); c.fillStyle = P[ch]; c.fillRect(ox + x, oy + y, 1, 1); }
 }
 
 export interface Scene { url: string; w: number; h: number; scale: number; way: [number, number][]; ground: number; sky: number }
@@ -61,9 +106,15 @@ export function homeScene(vw: number, vh: number): Scene {
   };
   range(Math.max(3, Math.round(W / 70)), 1, horizon * 0.42, horizon * 0.62, true);
   range(Math.max(2, Math.round(W / 95)), 2, horizon * 0.28, horizon * 0.46, false);
-  // rolling green hills along the horizon
-  const hillTop = (x: number) => horizon - Math.round(7 + 4 * Math.sin(x / 19) + 3 * Math.sin(x / 7 + 2));
-  blob(c, -1, horizon - 16, W, horizon + 1, (x, y) => y >= hillTop(x) && y <= horizon + 1, (x, y) => y - hillTop(x) < 2 ? P.b : rnd(x >> 1, y >> 1, 67) < 0.12 ? P.g : P.d);
+  // foothills: two layers of smooth rounded hills along the horizon, outlined like the sprites
+  const hills = (k: number, step: number, rMin: number, rMax: number, lift: number) => {
+    const bumps: [number, number][] = [];
+    for (let x = -step; x < W + step; x += step) bumps.push([x + (rnd(x, k, 67) - 0.5) * step * 0.5, rMin + rnd(x, k, 68) * (rMax - rMin)]);
+    return (x: number) => horizon - lift - Math.round(Math.max(0, ...bumps.map(([cx, r]) => r * r > (x - cx) ** 2 ? Math.sqrt(r * r - (x - cx) ** 2) * 0.42 : 0)));
+  };
+  const back = hills(1, 46, 26, 36, 0), front = hills(2, 34, 16, 24, -1);
+  blob(c, -1, horizon - 24, W, horizon + 1, (x, y) => x >= -1 && x <= W && y >= back(x) && y <= horizon + 1, (x, y) => y - back(x) < 2 ? P.d : P.w);
+  blob(c, -1, horizon - 16, W, horizon + 1, (x, y) => x >= -1 && x <= W && y >= front(x) && y <= horizon + 1, (x, y) => y - front(x) < 2 ? P.c : P.d);
   // the field: flat grass with the sheet's tufts and flowers
   c.fillStyle = P.b; c.fillRect(0, horizon, W, ground - horizon);
   c.fillStyle = P.d; c.fillRect(0, horizon, W, 1);
@@ -89,12 +140,7 @@ export function homeScene(vw: number, vh: number): Scene {
       const lx = x - sx, ly = y - sy;
       return lx + ly < -5 ? P.D : lx + ly > 5 ? P.R : P.B;
     });
-  for (let y = -21; y <= 1; y++) for (let x = -15; x <= 15; x++) { // the arch: dressed stone ring round a dark mouth
-    const r = (x * x) / 225 + (y * y) / 441; if (r > 1 && y < 0 || Math.abs(x) > 15) continue;
-    const inner = (x * x) / 110 + (y * y) / 289;
-    c.fillStyle = inner <= 1 ? (y > -3 ? '#120c18' : inner > 0.8 ? P.E : '#1a1426') : r > 0.9 ? P.A : (Math.round(Math.atan2(y, x) * 4) % 2 ? P.D : P.B);
-    c.fillRect(mouthX + x, mouthY + y, 1, 1);
-  }
+  door(c, mouthX, mouthY + 1);
   for (let y = -30; y <= 14; y++) for (let x = hx - 12; x < W; x++) mark(x, horizon + y);
 
   // the path: out of the forest, dipping past the lake, back up into the dungeon's mouth
@@ -146,22 +192,23 @@ export function homeScene(vw: number, vh: number): Scene {
   stamp(6, 4, P.d, true); stamp(5, 3, P.I, true); stamp(4, 2, P.C, true);
   for (let i = 0; i < way.length; i += 2) { const [x, y] = way[i]; if (y > horizon + 2) { c.fillStyle = i % 4 ? P.Y : P.I; c.fillRect(Math.round(x) + (i % 3) - 1, Math.round(y) + (i % 2), i % 4 ? 2 : 1, 1); } }
 
-  // the forest on the left: rows of Kenney trees, the back rows higher and a touch darker
-  const TREES = [136, 137, 148, 279, 291, 136, 148, 137];
-  blob(c, -2, horizon - 26, forestW + 4, horizon + 4, (x, y) => x >= -2 && y >= horizon - 18 + Math.round(3 * Math.sin(x / 5)) + Math.max(0, x - forestW + 8) && y <= horizon + 4, () => P.g);
-  for (let row = 0; row < 4; row++) for (let x = -8 + (row % 2) * 6; x < forestW - row * 3; x += 10 + Math.floor(rnd(x, row, 21) * 4)) {
-    const ty = horizon - 24 + row * 6 + Math.floor(rnd(x, row, 23) * 3);
-    const t = rnd(x, row, 24) < 0.1 ? 147 : TREES[Math.floor(rnd(x, row, 22) * TREES.length)];
-    tile(c, t, x + Math.floor(rnd(x, row, 26) * 3), ty, [0.72, 0.84, 0.94, 1][row]);
-    for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) mark(x + i, ty + j);
+  // the forest on the left: the sheet's trees laid on a staggered grid, like a Kenney tile map, same size as the adventurers
+  const TREES = [136, 148, 279, 137, 148, 136, 291];
+  for (let row = 0; row < 4; row++) {
+    const y = horizon - 24 + row * 8, end = forestW - 4 - row * 5;
+    for (let i = 0, x = -8 + (row % 2) * 7; x < end; i++, x += 14) {
+      const t = rnd(i, row, 24) < 0.1 ? 147 : TREES[Math.floor(rnd(i, row, 22) * TREES.length)];
+      tile(c, t, x, y);
+      for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) mark(x + k, y + j);
+    }
   }
-  // scattered bits of the tile set on the open grass: bushes, rocks, mushrooms, sprouts, sunflowers
-  const BITS = [303, 303, 353, 161, 149, 303, 365, 137];
-  for (let i = 0; i < Math.round(W / 22); i++) {
-    const x = Math.floor(rnd(i, 1, 71) * (W - 16)), y = horizon + 4 + Math.floor(rnd(i, 2, 71) * (ground - horizon - 18));
-    if (!free(x + 8, y + 12, 5)) continue;
-    tile(c, BITS[Math.floor(rnd(i, 3, 71) * BITS.length)], x, y);
-    for (let j = 4; j < 16; j++) for (let k = 2; k < 14; k++) mark(x + k, y + j);
+  // a few props on the open grass, kept clear of the path, lake and dungeon
+  const BITS = [303, 353, 161, 303, 353];
+  for (let i = 0, n = 0; i < 60 && n < Math.max(4, Math.round(W / 45)); i++) {
+    const x = forestW + Math.floor(rnd(i, 1, 71) * (W - forestW - 24)), y = horizon + 4 + Math.floor(rnd(i, 2, 71) * (ground - horizon - 20));
+    if (!free(x + 8, y + 12, 6)) continue;
+    tile(c, BITS[n % BITS.length], x, y); n++;
+    for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) mark(x + k, y + j);
   }
 
   // the earth below: a scalloped grass lip, then soil with pebbles and buried stones
@@ -190,13 +237,13 @@ export function startWalkers(layer: HTMLElement, sc: Scene, sprite: () => string
     for (let i = 0; i < lens.length; i++) { if (d <= lens[i]) { const a = WAY[i], b = WAY[i + 1], f = d / lens[i]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; } d -= lens[i]; }
     return WAY[WAY.length - 1];
   };
-  const SPEED = 18; // art px per second
+  const SPEED = 14; // art px per second
   const gap = () => (total / SPEED / 2.5) * (0.75 + Math.random() * 0.5); // ~2.5 on the path at once
   type Walker = { el: HTMLImageElement; d: number };
   const walkers: Walker[] = [];
   const add = (d: number) => {
     const el = document.createElement('img'); el.className = 'walker'; el.src = sprite(); el.alt = '';
-    el.style.width = el.style.height = `${24 * sc.scale}px`;
+    el.style.width = el.style.height = `${16 * sc.scale}px`; // one tile, the same pixel size as the scene
     layer.appendChild(el); walkers.push({ el, d });
   };
   add(total * 0.15); add(total * 0.55); // start with two already walking

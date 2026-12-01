@@ -7,9 +7,9 @@ const rnd = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 6682
 const shade = (hex: string, f: number) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f)).toString(16).padStart(2, '0')).join('');
 
 /** Paint a Kenney tile (skipping `skip` colours), optionally darkened for depth. */
-function tile(c: CanvasRenderingContext2D, t: number, ox: number, oy: number, dim = 1, skip = '', k = 1) {
+function tile(c: CanvasRenderingContext2D, t: number, ox: number, oy: number, dim = 1, skip = '', k = 1, flat = '') {
   const s = KTILES[t];
-  for (let i = 0; i < 256; i++) { const ch = s[i]; if (ch === '.' || skip.includes(ch)) continue; c.fillStyle = dim === 1 ? P[ch] : shade(P[ch], dim); c.fillRect(ox + (i % 16) * k, oy + (i >> 4) * k, k, k); }
+  for (let i = 0; i < 256; i++) { const ch = s[i]; if (ch === '.' || skip.includes(ch)) continue; c.fillStyle = flat && ch !== 'A' ? flat : dim === 1 ? P[ch] : shade(P[ch], dim); c.fillRect(ox + (i % 16) * k, oy + (i >> 4) * k, k, k); }
 }
 /** Fill a shape with a 1px outline, Kenney style. `inside` tests a pixel, `fill` colours it. */
 function blob(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, inside: (x: number, y: number) => boolean, fill: (x: number, y: number) => string, line: string | null = P.A) {
@@ -106,18 +106,31 @@ export function homeScene(vw: number, vh: number): Scene {
   };
   range(Math.max(3, Math.round(W / 70)), 1, horizon * 0.42, horizon * 0.62, true);
   range(Math.max(2, Math.round(W / 95)), 2, horizon * 0.28, horizon * 0.46, false);
-  // foothills: two layers of smooth rounded hills along the horizon, outlined like the sprites
-  const hills = (k: number, step: number, rMin: number, rMax: number, lift: number) => {
+  // foothills: two layers of rounded hills, lit from the left like the mountains (light west face, shaded east face).
+  // The far layer is darker; the near layer has no outline at its base, so it runs straight into the field.
+  const hills = (k: number, step: number, rMin: number, rMax: number) => {
     const bumps: [number, number][] = [];
     for (let x = -step; x < W + step; x += step) bumps.push([x + (rnd(x, k, 67) - 0.5) * step * 0.5, rMin + rnd(x, k, 68) * (rMax - rMin)]);
-    return (x: number) => horizon - lift - Math.round(Math.max(0, ...bumps.map(([cx, r]) => r * r > (x - cx) ** 2 ? Math.sqrt(r * r - (x - cx) ** 2) * 0.42 : 0)));
+    return (x: number): [number, number] => { // [top y, centre x of the bump that forms it]
+      let best = 0, cx = x;
+      for (const [bx, r] of bumps) { const h = r * r > (x - bx) ** 2 ? Math.sqrt(r * r - (x - bx) ** 2) * 0.42 : 0; if (h > best) { best = h; cx = bx; } }
+      return [horizon - Math.round(best), cx];
+    };
   };
-  const back = hills(1, 46, 26, 36, 0), front = hills(2, 34, 16, 24, -1);
-  blob(c, -1, horizon - 24, W, horizon + 1, (x, y) => x >= -1 && x <= W && y >= back(x) && y <= horizon + 1, (x, y) => y - back(x) < 2 ? P.d : P.w);
-  blob(c, -1, horizon - 16, W, horizon + 1, (x, y) => x >= -1 && x <= W && y >= front(x) && y <= horizon + 1, (x, y) => y - front(x) < 2 ? P.c : P.d);
+  const drawHills = (f: (x: number) => [number, number], light: string, mid: string, dark: string, base: string | null) => {
+    for (let x = 0; x < W; x++) {
+      const [top, cx] = f(x), [tl] = f(x - 1), [tr] = f(x + 1);
+      for (let y = top; y <= horizon; y++) {
+        const edge = y === top || y < tl || y < tr; // outline along the skyline and down the steps between bumps
+        const d = y - top, lit = x < cx - 2 ? light : x > cx + 2 ? dark : mid;
+        c.fillStyle = edge ? P.A : base && horizon - y < 3 ? base : d < 2 && x < cx ? light : lit; c.fillRect(x, y, 1, 1);
+      }
+    }
+  };
+  drawHills(hills(1, 52, 32, 46), P.d, P.w, P.g, null);
+  drawHills(hills(2, 40, 22, 32), P.c, P.b, P.d, P.b);
   // the field: flat grass with the sheet's tufts and flowers
   c.fillStyle = P.b; c.fillRect(0, horizon, W, ground - horizon);
-  c.fillStyle = P.d; c.fillRect(0, horizon, W, 1);
   for (let y = horizon + 1; y < ground - 2; y += 6) for (let x = (y * 7) % 11 - 8; x < W; x += 13) {
     const r = rnd(x, y, 5); if (r < 0.45) tile(c, 133, x + Math.round(rnd(x, y, 6) * 6), y - 6, 1, 'b'); else if (r < 0.53) tile(c, 134, x, y - 6, 1, 'b');
   }
@@ -192,14 +205,23 @@ export function homeScene(vw: number, vh: number): Scene {
   stamp(6, 4, P.d, true); stamp(5, 3, P.I, true); stamp(4, 2, P.C, true);
   for (let i = 0; i < way.length; i += 2) { const [x, y] = way[i]; if (y > horizon + 2) { c.fillStyle = i % 4 ? P.Y : P.I; c.fillRect(Math.round(x) + (i % 3) - 1, Math.round(y) + (i % 2), i % 4 ? 2 : 1, 1); } }
 
-  // the forest on the left: the sheet's trees laid on a staggered grid, like a Kenney tile map, same size as the adventurers
-  const TREES = [136, 148, 279, 137, 148, 136, 291];
-  for (let row = 0; row < 4; row++) {
-    const y = horizon - 24 + row * 8, end = forestW - 4 - row * 5;
-    for (let i = 0, x = -8 + (row % 2) * 7; x < end; i++, x += 14) {
-      const t = rnd(i, row, 24) < 0.1 ? 147 : TREES[Math.floor(rnd(i, row, 22) * TREES.length)];
-      tile(c, t, x, y);
-      for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) mark(x + k, y + j);
+  // the forest on the left, packed like the Kenney sample maps: two-tile trees (crown tile over trunk tile) on a tight
+  // staggered grid, drawn back to front so each row hides the trunks of the row behind. Lit from the left like the mountains.
+  const tallTree = (x: number, y: number, top: number, foot: number) => {
+    for (const [t, dy] of [[top, 0], [foot, 16]]) {
+      const s = KTILES[t];
+      for (let i = 0; i < 256; i++) {
+        let ch = s[i]; if (ch === '.') continue;
+        const tx = i % 16; if (ch === 'b' && tx >= 9) ch = 'd'; else if (ch === 'g' && tx >= 9) ch = 'w'; else if (ch === 'b' && tx <= 5 && dy === 0) ch = 'c';
+        c.fillStyle = P[ch]; c.fillRect(x + tx, y + dy + (i >> 4), 1, 1);
+      }
+    }
+    for (let j = 0; j < 32; j++) for (let k = 2; k < 14; k++) mark(x + k, y + j);
+  };
+  for (let row = 0; row < 5; row++) {
+    const y = horizon - 36 + row * 8, end = forestW - 6 - row * 4;
+    for (let i = 0, x = -10 + (row % 2) * 5; x < end; i++, x += 10) {
+      if (rnd(i, row, 24) < 0.12) tallTree(x, y, 135, 147); else tallTree(x, y, 136, 148);
     }
   }
   // a few props on the open grass, kept clear of the path, lake and dungeon
@@ -223,7 +245,7 @@ export function homeScene(vw: number, vh: number): Scene {
   }
   for (let i = 0; i < W * H / 7000; i++) {
     const x = Math.floor(rnd(i, 1, 43) * W) - 8, y = ground + 6 + Math.floor(rnd(i, 2, 43) * (H - ground - 10));
-    tile(c, rnd(i, 3, 43) < 0.5 ? 353 : 477, x, y - 8, 0.85);
+    tile(c, rnd(i, 3, 43) < 0.5 ? 353 : 477, x, y - 8, 1, '', 1, P.B); // flat stones, outline only
   }
   return { url: cv.toDataURL(), w: W, h: H, scale, way, ground, sky: horizon };
 }

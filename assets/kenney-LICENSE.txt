@@ -20,3 +20,8 @@
 
 	Follow on Twitter for updates:
 	http://twitter.com/KenneyNL
+			------------------------------
+
+	Also included, same author and licence (CC0): Tiny Town, Tiny Farm, Tiny Ski.
+	Their 16x16 tiles are in src/kenneydata.ts after Tiny Dungeon's (KSTART gives each pack's offset).
+	assets/kenney-tiny-sheet.png stacks the four 192x176 tilemaps: Dungeon, Town, Farm, Ski (12 tiles a row, 11 rows each).

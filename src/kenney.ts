@@ -1,4 +1,4 @@
-// Kenney "Tiny Dungeon" skin (CC0). Heroes, monsters, weapons and the arena are built from its 16x16 tiles,
+// Kenney "Tiny Dungeon" skin (CC0); KTILES also holds Tiny Town, Farm and Ski (see KSTART). Heroes, monsters, weapons and the arena are built from its 16x16 tiles,
 // recoloured per class; every other icon is snapped to the same 27-colour palette with its dark plum outline.
 import { KPAL, KTILES } from './kenneydata';
 
@@ -249,7 +249,7 @@ export function kItemTile(shape: string, pal: (string | undefined)[], tint?: str
   }
   return c;
 }
-const PAL_RGB = Object.values(KPAL).map(rgb);
+const PAL_RGB = Object.entries(KPAL).filter(([k]) => /^[A-Za]$/.test(k)).map(([, v]) => rgb(v)); // Tiny Dungeon's 27 colours
 /** Snap a sprite to the pack's palette and give it the pack's 1px plum outline. */
 export function kSnap(src: HTMLCanvasElement): HTMLCanvasElement {
   const w = src.width, h = src.height, d = src.getContext('2d')!.getImageData(0, 0, w, h);

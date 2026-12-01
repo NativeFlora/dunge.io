@@ -1,6 +1,6 @@
-import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse, skipBonus } from './data';
+import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse } from './data';
 import {
-  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost,
+  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, paceOf,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -237,7 +237,7 @@ function inlineTips(root: HTMLElement) {
 const STAT_TIP: Record<string, string> = {
   HP: 'Health. Carries over between rooms.', MP: 'Mana for spells. Refills after each room.',
   ATK: 'Damage per weapon hit.', DEF: 'Blocks physical damage.', MAG: 'Spell power.', RES: 'Blocks magic damage.',
-  SPD: 'How often you act.', CRIT: 'Space between crits.', EVADE: 'Space between evades.', REST: 'HP healed after each room.',
+  SPD: 'Turn order: every full 10 SPD over a foe makes it wait an extra round; every 10 it has over you gives it an extra action.', CRIT: 'Space between crits.', EVADE: 'Space between evades.', REST: 'HP healed after each room.',
 };
 const countTip = (k: 'CRIT' | 'EVADE', rating: number) => {
   const c = counter(rating), verb = k === 'CRIT' ? 'crit' : 'evade', what = k === 'CRIT' ? 'attacks' : 'blows';
@@ -271,6 +271,9 @@ function statPair(r: Run): [StatSet, StatSet] {
   const base = heroStats(r.day, { items: [], skills: [], boons: r.owned.boons ?? [] }).stats;
   const full = heroStats(r.day, r.owned);
   const tot = { ...full.stats };
+  // keystones that read your purse at battle start: show what they will add right now
+  if (full.spec.has('piggy')) tot.atk += Math.floor(r.gold / 6);
+  if (full.spec.has('tome')) tot.mag += Math.floor(r.xp / 3);
   if (full.spec.has('glass')) { tot.atk = Math.round(tot.atk * 1.6); tot.mag = Math.round(tot.mag * 1.6); }
   return [base, tot];
 }
@@ -625,7 +628,8 @@ const CHOICES: Choice[] = ['loot', 'purse', 'heal'];
 const lvTag = (r: Run) => {
   const L = levelOf(r), c = nextLevelCost(r);
   if (r !== run || watching || mode === 'battle') return `<span class="lv">LV ${L}</span>`;
-  const ok = r.xp >= c && !r.dead;
+  if (!canLevel(r)) return `<span class="lv">LV ${L}</span><button class="lvbtn" disabled data-tip="${h('Levels unlock inside the dungeon: room 1 is fought at level 1.')}">LV ${L + 1}: after room 1</button>`;
+  const ok = r.xp >= c;
   return `<span class="lv">LV ${L}</span><button class="lvbtn ${ok ? 'ready' : ''}" data-act="lvl" ${ok ? '' : 'disabled'} data-tip="${h(`Level up: ${levelText(L + 1)}. From the next room.`)}">${ok ? `▲ Level up · ${c} xp` : `LV ${L + 1}: ${c} xp`}</button>`;
 };
 let lvFlash = false;
@@ -659,8 +663,13 @@ function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, m
   <section class="btns center"><button class="primary" data-act="choose:all">Take all three</button></section>
   <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
+/** How a foe's speed compares with yours: '3x you', 'every 2nd round', or '' for one for one. */
+function paceWord(fs: number) {
+  const p = paceOf(fs, heroStats(run.day, run.owned).stats.spd);
+  return p > 1 ? `acts ${p}x per your turn` : p < 1 ? `acts every ${Math.round(1 / p)}${Math.round(1 / p) === 2 ? 'nd' : Math.round(1 / p) === 3 ? 'rd' : 'th'} round` : '';
+}
 function foeList(nf: ReturnType<typeof roomFoes>) {
-  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: tougher, and its hits leave you ${eliteWord(f.elite)}. ${HERO_COND_TIP[f.elite[0]]}` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
+  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD${paceWord(f.spd) ? ` (${paceWord(f.spd)})` : ' (one for one with you)'}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: tougher, and its hits leave you ${eliteWord(f.elite)}. ${HERO_COND_TIP[f.elite[0]]}` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${paceWord(f.spd) ? ` <span class="kw" style="--kc:#43e1b3">${paceWord(f.spd)}</span>` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
 }
 function pick(c: Choice) {
   choose(run, c); sfx(c === 'purse' ? 'gold' : c === 'heal' ? 'heal' : 'buy');
@@ -777,7 +786,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   f.pops?.forEach(popAt);
 }
 
-const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : undefined);
+const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : el === 'debuff' ? '#ff9a5a' : undefined);
 const HERO_BADGE: Record<string, [string, string, string]> = {
   barrier: ['🛡', '#7ad4ff', 'Barrier: soaks damage before HP.'], poison: ['☠', '#8ae05a', 'Poisoned: lose this much HP each turn.'],
   atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
@@ -812,6 +821,8 @@ function kitHtml(r: Run) {
 function badgeHtml(fs: string) {
   return fs.split(' ').filter(Boolean).map(t => {
     if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff" data-tip="Frozen: skips its next turn; your next hit deals +50%.">🧊</b>';
+    const w = /^(atk|def|mag|res|spd)-(\d+)$/.exec(t);
+    if (w) return `<b class="bdg" style="--bc:#ff9a5a" data-tip="${h(`${w[1].toUpperCase()} lowered by ${w[2]} this battle.`)}">▼${w[1].toUpperCase()}${w[2]}</b>`;
     if (t === 'blind') return '<b class="bdg" style="--bc:#c6addf" data-tip="Blinded by steam: its next attack misses.">💨</b>';
     const k = t.replace(/\d+$/, '') as Status, n = t.slice(k.length);
     const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" data-tip="${info.name} ${n}: ${h(info.desc)}">${info.icon}${n}</b>` : '';
@@ -865,7 +876,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         if (ev.add) addUnit(ev.add);
         const idx = ev.target === -2 ? ev.foes.map((_, i) => i).filter(i => !gone.has(i)) : [ev.target];
         sfx('status');
-        const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : '↑';
+        const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : ev.el === 'debuff' ? '▼' : '↑';
         show(ev, { pops: idx.map(i => ({ i, text: `${icon}${ev.amt || ''}`, c: 'st', col: elCol(ev.el) })) }); await sleep(230); break;
       }
       case 'dot':
@@ -1009,7 +1020,7 @@ async function watch(e: Entry) {
     if (r.dead) break;
     const c = e.choices[i];
     const loot = c === 'loot' ? lootFor(r) : null;
-    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward: +${skipBonus(r.room)} score`;
+    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward`;
     skip = false;
     if (!(await visit(my, r, `Room ${r.room} cleared${loot ? ': takes the loot' : ''}`, loot ? [{ name: loot.name, src: spriteOf(loot), take: () => choose(r, c) }] : [], what, () => { if (!loot) choose(r, c); return []; }))) return;
   }
@@ -1048,7 +1059,7 @@ function finish() {
 function htmlEnd() {
   const p = run.pts, f = lastFinal;
   const rows: [string, number][] = [
-    ['Rooms cleared', p.rooms], ['Bosses', p.boss], ['Foes defeated', p.kills], ['Skipped rewards', p.skips], ['Gold left', f.gold], ['Damage taken', p.hurt ?? 0],
+    ['Rooms cleared', p.rooms], ['Bosses', p.boss], ['Foes defeated', p.kills], ['Gold left', f.gold], ['Damage taken', p.hurt ?? 0],
   ];
   const board = boardEntries();
   const top = board[0];
@@ -1139,7 +1150,7 @@ function almanacHtml(page = almPage) {
     ['MP', 'Mana for spells. Refills after each room.'],
     ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
     ['MAG / RES', 'Spell power, and magic damage you shrug off per hit.'],
-    ['SPD', 'How often you act. 10 acts once per round, 20 twice.'],
+    ['SPD', 'Turn order. You act once a round; a foe with 10+ more SPD than you acts twice, 20+ three times. If you are 10+ faster, it only acts every 2nd round (20+: every 3rd). Within 10, you go one for one, faster first.'],
     ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
     ['Evade', 'The same counter for blows aimed at you. Magic can\'t be evaded.'],

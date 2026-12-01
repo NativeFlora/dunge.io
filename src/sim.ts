@@ -1,7 +1,7 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
-  CLASSES, THEMES, MINIONS, purse, skipBonus, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
-  spellMp, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
+  CLASSES, THEMES, MINIONS, purse, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
+  spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
 import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
@@ -167,7 +167,7 @@ export interface Ev {
 
 export type Choice = 'loot' | 'purse' | 'heal' | 'all' | 'skip'; // 'all' after a boss; 'skip' kept for old replays
 
-export interface Points { rooms: number; boss: number; kills: number; skips: number; hurt: number }
+export interface Points { rooms: number; boss: number; kills: number; hurt: number }
 
 export interface Run {
   day: Day;
@@ -194,7 +194,7 @@ export function newRun(date: string, cls?: string, d0 = day(date)): Run {
   return {
     day: d, cls: d.cls.id, offers: [], used: [],
     owned: { items: [], skills: [], boons: [] }, stages: [{ items: [], skills: [] }], choices: [], pending: false,
-    pts: { rooms: 0, boss: 0, kills: 0, skips: 0, hurt: 0 },
+    pts: { rooms: 0, boss: 0, kills: 0, hurt: 0 },
     gold: BUDGET.gold + (d.cls.gold ?? 0), xp: BUDGET.xp + (d.cls.xp ?? 0), lost: 0, mpLost: 0, potionsUsed: 0, revivesUsed: 0,
     room: 0, kills: 0, dead: false, killer: '', attacks: 0,
   };
@@ -234,6 +234,9 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 /** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
+/** Actions a combatant with speed a gets per round of a combatant with speed b: +1 for every full 10 faster, and one
+ *  round longer between actions for every full 10 slower. Within 10, one for one. */
+export const paceOf = (a: number, b: number) => (a >= b ? 1 + Math.floor((a - b) / 10) : 1 / (1 + Math.floor((b - a) / 10)));
 const has = (f: Foe, a: Ability) => f.abil.includes(a);
 
 const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark', 'confuse', 'tracked'];
@@ -268,7 +271,11 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const bars = new Map<string, number>();
   const addBarrier = (src: string, v: number) => { v = Math.round(v); const cur = bars.get(src) ?? 0; if (v <= cur) return 0; bars.set(src, v); barrier += v - cur; return v - cur; };
   const soak = (x: number) => { barrier -= x; for (const [k, v] of bars) { if (x <= 0) break; const t = Math.min(v, x); bars.set(k, v - t); x -= t; } };
-  const badges = () => S.map((r, i) => (foes[i].hp > 0 ? [r.frozen ? 'frozen' : '', r.blind ? 'blind' : '', ...STATUSES.map(k => (r[k] > 0 ? k + r[k] : ''))].filter(Boolean).join(' ') : ''));
+  /** Stats pets and gear have taken off each foe this battle (shown as badges like 'def-3'). */
+  const FSTATS: FoeStat[] = ['atk', 'def', 'mag', 'res', 'spd'];
+  const weak: Record<FoeStat, number>[] = foes.map(() => ({ atk: 0, def: 0, mag: 0, res: 0, spd: 0 }));
+  const orig = foes.map(f => ({ atk: f.atk, def: f.def, mag: f.mag, res: f.res, spd: f.spd }));
+  const badges = () => S.map((r, i) => (foes[i].hp > 0 ? [r.frozen ? 'frozen' : '', r.blind ? 'blind' : '', ...STATUSES.map(k => (r[k] > 0 ? k + r[k] : '')), ...FSTATS.map(k => (weak[i][k] > 0 ? `${k}-${weak[i][k]}` : ''))].filter(Boolean).join(' ') : ''));
   let heroBadges = () => '';
   const ev = record
     ? (kind: EvKind, msg: string, actor = -1, target = -1, amt = 0, magic = false, el?: string) => {
@@ -501,6 +508,33 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         }
         case 'self': hex(a.s, a.n, who); break;
         case 'gold': run.gold += a.n; ev('gold', `${who}: +${a.n} gold.`, -1, -1, a.n, false, 'gold'); break;
+        case 'weaken': {
+          let got = 0, at = -1;
+          for (const i of targets(a.to, ti)) {
+            const f = foes[i], cap0 = Math.floor(orig[i][a.stat] * (f.boss ? 0.25 : 0.4));
+            const d = Math.max(0, Math.min(a.n, cap0 - weak[i][a.stat]));
+            if (!d) continue;
+            weak[i][a.stat] += d; f[a.stat] -= d; got = Math.max(got, d); at = at < 0 ? i : -2;
+          }
+          if (got) ev('status', `${who}: -${got} ${a.stat.toUpperCase()} on ${at === -2 ? 'every foe' : the(foes[at])}.`, -1, at, got, false, 'debuff');
+          break;
+        }
+        case 'delay': {
+          const ts = targets(a.to, ti);
+          ts.forEach(i => { fg[i] = Math.max(-100, fg[i] - a.n); }); // never more than one whole action behind
+          if (ts.length) ev('status', `${who}: ${ts.length > 1 ? 'every foe loses' : `${the(foes[ts[0]])} loses`} ground.`, -1, ts.length > 1 ? -2 : ts[0], 0, false, 'chill');
+          break;
+        }
+        case 'cure': {
+          let left = a.n, any = 0;
+          while (left-- > 0) {
+            const worst = (['bleed', 'burn', 'shock', 'chill', 'mark'] as const).reduce<'bleed' | 'burn' | 'shock' | 'chill' | 'mark' | 'poison'>((b, k) => (H[k] > (b === 'poison' ? poison : H[b]) ? k : b), 'poison');
+            if (worst === 'poison') { if (poison <= 0) break; poison--; } else H[worst]--;
+            any++;
+          }
+          if (any) ev('heal', `${who}: cures ${any} stack${any > 1 ? 's' : ''} of your conditions.`, -1, -1, 0);
+          break;
+        }
       }
     }
     reap();
@@ -702,6 +736,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     summoned++;
     foes.push(m); S.push({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 });
     fg.push(0); turns.push(0); swiftCount.push(0);
+    weak.push({ atk: 0, def: 0, mag: 0, res: 0, spd: 0 }); orig.push({ atk: m.atk, def: m.def, mag: m.mag, res: m.res, spd: m.spd });
     ev('status', `${cap(the(f))} summons ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name}!`, i, foes.length - 1, 0, true, 'buff');
     if (record) events[events.length - 1].add = { ...m };
   };
@@ -770,26 +805,45 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     afterHit();
   };
 
-  let hg = flags.has('firstStrike') ? 100 : 0;
-  let ticks = 0;
-  while (hp > 0 && alive() > 0 && ticks++ < MAX_TICKS) {
-    hg += s.spd * (1 - 0.08 * H.chill);
-    foes.forEach((f, i) => { if (f.hp > 0) fg[i] += f.spd * (1 - 0.1 * S[i].chill); });
-    while (hg >= 100 && hp > 0 && alive() > 0) {
-      hg -= 100;
-      if (poison > 0) {
-        lose(poison); ev('hit', `Poison burns you for ${poison}.`, -1, -1, poison, true); poison--;
-        afterHit(); if (hp <= 0) break;
-      }
-      if (H.burn > 0) { const d = H.burn; lose(d); H.burn = Math.floor(H.burn / 2); ev('hit', `You burn for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) break; }
-      if (H.bleed > 0) { const d = H.bleed; lose(d); if (!H.tracked) H.bleed--; ev('hit', `You bleed for ${d}.`, -1, -1, d, false); afterHit(); if (hp <= 0) break; }
-      if (H.shock > 0 && poison > 0) { H.shock = 0; poison--; ev('react', 'Seizure! Poison and Shock lock you up: you lose your turn.', -1, -1, 0, true, 'react'); continue; }
-      if (H.shock > 0) { const d = 2 * H.shock; lose(d); H.shock--; ev('hit', `The shock jolts you for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) break; }
-      if (H.chill > 0) H.chill--;
-      act();
+  /** Your turn: your own conditions tick, then you act. */
+  const heroTurn = () => {
+    if (poison > 0) {
+      lose(poison); ev('hit', `Poison burns you for ${poison}.`, -1, -1, poison, true); poison--;
+      afterHit(); if (hp <= 0) return;
     }
-    for (let i = 0; i < foes.length && hp > 0; i++) {
-      while (foes[i].hp > 0 && fg[i] >= 100 && hp > 0) { fg[i] -= 100; foeTurn(i); }
+    if (H.burn > 0) { const d = H.burn; lose(d); H.burn = Math.floor(H.burn / 2); ev('hit', `You burn for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) return; }
+    if (H.bleed > 0) { const d = H.bleed; lose(d); if (!H.tracked) H.bleed--; ev('hit', `You bleed for ${d}.`, -1, -1, d, false); afterHit(); if (hp <= 0) return; }
+    if (H.shock > 0 && poison > 0) { H.shock = 0; poison--; ev('react', 'Seizure! Poison and Shock lock you up: you lose your turn.', -1, -1, 0, true, 'react'); return; }
+    if (H.shock > 0) { const d = 2 * H.shock; lose(d); H.shock--; ev('hit', `The shock jolts you for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) return; }
+    if (H.chill > 0) H.chill--;
+    act();
+  };
+
+  // Rounds. You act once a round. Each foe is compared with you alone: for every full 10 SPD it has over you it acts once
+  // more per round (8 vs 28: three times), and for every full 10 you have over it, it waits a round longer (28 vs 8: every
+  // third round). Within 10 of each other you go one for one. Chill slows both sides; Frost Nova and pets can push a foe's
+  // next action back. Inside a round, everyone's actions are spread evenly and the faster side moves first.
+  const first = flags.has('firstStrike');
+  let hg = first ? 100 : 0; // Always act first: a free opening action
+  let rounds = 0;
+  while (hp > 0 && alive() > 0 && rounds++ < MAX_TICKS) {
+    const me = s.spd * (1 - 0.08 * H.chill);
+    hg += 100;
+    const q: { who: number; t: number; spd: number }[] = [];
+    const nh = Math.floor(hg / 100);
+    for (let j = 0; j < nh; j++) q.push({ who: -1, t: j / nh, spd: first ? Infinity : me });
+    foes.forEach((f, i) => {
+      if (f.hp <= 0) return;
+      const fs = f.spd * (1 - 0.1 * S[i].chill);
+      fg[i] += 100 * paceOf(fs, me);
+      const nf = Math.floor(fg[i] / 100 + 1e-6); // slow foes gain 1/2, 1/3... of an action a round
+      for (let j = 0; j < nf; j++) q.push({ who: i, t: j / nf, spd: fs });
+    });
+    q.sort((a, b) => a.t - b.t || b.spd - a.spd || a.who - b.who);
+    for (const x of q) {
+      if (hp <= 0 || !alive()) break;
+      if (x.who < 0) { if (hg < 100) continue; hg -= 100; heroTurn(); }
+      else if (foes[x.who].hp > 0 && fg[x.who] >= 100 - 1e-6) { fg[x.who] -= 100; foeTurn(x.who); }
     }
   }
 
@@ -842,7 +896,7 @@ export function choose(run: Run, c: Choice) {
   } else if (c === 'purse') {
     const p = purse(n); run.gold += p.gold; run.xp += p.xp;
   } else if (c === 'heal') { run.lost = 0; run.restBar = restBarOf(run); }
-  else run.pts.skips += skipBonus(n);
+  // 'skip' (old replays only) takes nothing and no longer scores
   run.choices.push(c);
   run.pending = false;
   run.stages.push({ items: [], skills: [], npc: [], lv: run.lvPending || undefined });
@@ -853,10 +907,12 @@ export function choose(run: Run, c: Choice) {
 
 export const levelOf = (run: Run) => 1 + (run.owned.boons ?? []).filter(b => b.startsWith('lv')).length;
 export const nextLevelCost = (run: Run) => levelCost(levelOf(run) + 1);
-/** Buy a level with xp, any time outside battle. Its stats count from the next fight on. */
+/** Levels unlock once you are in the dungeon: room 1 is always fought at level 1. */
+export const canLevel = (run: Run) => run.room > 0 && !run.dead;
+/** Buy a level with xp, any time outside battle after room 1. Its stats count from the next fight on. */
 export function levelUp(run: Run, record = true): boolean {
   const c = nextLevelCost(run);
-  if (run.dead || run.xp < c) return false;
+  if (!canLevel(run) || run.xp < c) return false;
   run.xp -= c;
   (run.owned.boons ??= []).push(`lv${levelOf(run) + 1}`);
   if (record) { if (run.pending) run.lvPending = (run.lvPending ?? 0) + 1; else { const st = run.stages[run.room]; st.lv = (st.lv ?? 0) + 1; } }
@@ -909,7 +965,7 @@ export function cloneRun(r: Run): Run {
 
 export function liveScore(run: Run) {
   const p = run.pts;
-  return p.rooms + p.boss + p.kills + p.skips + (p.hurt ?? 0);
+  return p.rooms + p.boss + p.kills + (p.hurt ?? 0);
 }
 
 export function finalScore(run: Run) {
@@ -942,7 +998,7 @@ export function randomShopper(run: Run, r: Rng) {
   const mods = [...run.day.shop.items, ...run.day.shop.skills];
   for (;;) {
     const ok = mods.filter(m => !run.owned.items.includes(m.id) && !run.owned.skills.includes(m.id) && (ITEMS.includes(m) ? run.gold : run.xp) >= run.day.price[m.id]);
-    const lv = run.xp >= nextLevelCost(run) ? 1 : 0; // a level is one more thing to buy
+    const lv = canLevel(run) && run.xp >= nextLevelCost(run) ? 1 : 0; // a level is one more thing to buy (not before room 1)
     if (!ok.length && !lv) return;
     const k = Math.floor(r() * (ok.length + lv));
     if (k === ok.length) levelUp(run); else buy(run, ok[k].id);

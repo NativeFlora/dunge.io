@@ -85,7 +85,14 @@ export type Act =
   | { k: 'buff'; stat: 'atk' | 'mag' | 'def' | 'res' | 'spd'; n: number }
   | { k: 'gold'; n: number }
   /** A price paid by the hero: a condition on yourself. */
-  | { k: 'self'; s: HeroCond; n: number };
+  | { k: 'self'; s: HeroCond; n: number }
+  /** Lower a foe's stat for this battle (at most 40% of its starting value, 25% on bosses). */
+  | { k: 'weaken'; stat: FoeStat; n: number; to?: Who }
+  /** Push a foe's next action back (100 = one whole action). */
+  | { k: 'delay'; n: number; to?: Who }
+  /** Cure n stacks of your own conditions (worst first). */
+  | { k: 'cure'; n: number };
+export type FoeStat = 'atk' | 'def' | 'mag' | 'res' | 'spd';
 /** start: battle begins; turn: each hero turn; hit/crit: weapon hits; cast: after a spell; kill: a foe falls;
  *  hurt: you take damage; block: a blow is fully absorbed; evade: you dodge; react: any reaction fires;
  *  low: first time each battle you drop under 50% HP; clear: room cleared; loop: spell rotation restarts. */
@@ -200,7 +207,6 @@ export const SHOP_SIZE = { items: 10, skills: 10 };
 
 // After each cleared room the player picks one of these
 export const purse = (n: number) => ({ gold: 10 + 5 * n, xp: 3 + n });
-export const skipBonus = (n: number) => purse(n).gold * SCORE.gold;
 
 // Score: how far you got. Each kill and each cleared room counts, unspent gold adds, HP lost subtracts.
 // 100 gold = 1,000 points (one kill); 100 damage taken = -1,000 points. XP and damage dealt give nothing.
@@ -227,15 +233,15 @@ export const ITEMS: Mod[] = [
   m('potion', 'Healing Potion', '!', 24, '1 potion: heal 50% below 30%', { potions: 1 }),
   m('charm', 'Lucky Charm', '*', 27, 'Crit +2', { crit: 2 }),
   m('mace', 'Mace', ')', 27, '+8 ATK, +8 HP', { atk: 8, maxHp: 8 }),
-  m('ring', 'Ring of Vigor', '=', 30, '+50 HP', { maxHp: 50 }),
+  m('ring', 'Ring of Vigor', '=', 48, '+50 HP', { maxHp: 50 }),
   m('robe', 'Mage Robe', ']', 30, '+7 RES, +25 MP, +2 DEF', { res: 7, maxMp: 25, def: 2 }),
   m('knives', 'Throwing Knives', ')', 33, 'Battle start: 15 dmg + Bleed 2 to all', { opener: 15 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'bleed', n: 2, to: 'all' }] }]),
-  m('sword', 'Long Sword', ')', 36, '+13 ATK', { atk: 13 }),
+  m('sword', 'Long Sword', ')', 60, '+13 ATK', { atk: 13 }),
   m('gauntlet', 'Spiked Gauntlets', '[', 36, '+5 ATK, reflect 35%', { atk: 5, thorns: 0.35 }),
   m('bandolier', 'Potion Bandolier', '!', 42, '2 potions', { potions: 2 }),
   m('chain', 'Chain Mail', ']', 42, '+10 DEF, +25 HP', { def: 10, maxHp: 25 }),
   m('boots', 'Boots of Haste', '[', 45, '+8 SPD', { spd: 8 }),
-  m('elixir', 'Elixir of Life', '!', 45, '+5 HP per turn, +25 HP', { regen: 5, maxHp: 25 }),
+  m('elixir', 'Elixir of Life', '!', 60, '+5 HP per turn, +25 HP', { regen: 5, maxHp: 25 }),
   m('cloak', 'Elven Cloak', '[', 48, 'Evade +2', { evade: 2 }),
   m('rapier', 'Rapier', ')', 48, '+8 ATK, +4 SPD, crit +1', { atk: 8, spd: 4, crit: 1 }),
   m('crossbow', 'Crossbow', '}', 51, 'Battle start: 35 dmg + Mark 1 to all', { opener: 35 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'mark', n: 1, to: 'all' }] }]),
@@ -244,7 +250,7 @@ export const ITEMS: Mod[] = [
   m('pendant', 'Ruby Pendant', '"', 57, '+150% crit damage, crit +1', { critMult: 1.5, crit: 1 }),
   m('fang', 'Vampire Fang', '/', 60, '45% lifesteal. Hits Bleed 1', { lifesteal: 0.45 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'bleed', n: 1 }] }]),
   m('tower', 'Tower Shield', ']', 60, '+15 DEF, +25 HP, -2 SPD', { def: 15, maxHp: 25, spd: -2 }),
-  m('axe', 'Battle Axe', ')', 66, '+25 ATK, -3 SPD', { atk: 25, spd: -3 }),
+  m('axe', 'Battle Axe', ')', 66, '+25 ATK, -6 SPD, -5 DEF', { atk: 25, spd: -6, def: -5 }),
   m('brand', 'Flame Brand', ')', 66, '+8 ATK, 70% splash. Hits Burn 2', { atk: 8, splash: 0.7 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'burn', n: 2 }] }]),
   m('wand', 'Wand of Lightning', '/', 69, 'Battle start: 55 dmg + Shock 2 to all', { opener: 55 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'shock', n: 2, to: 'all' }] }]),
   m('helm', 'Berserker Helm', ']', 72, '+5 ATK, +100% ATK below 50% HP', { atk: 5, rage: 1 }),
@@ -252,10 +258,10 @@ export const ITEMS: Mod[] = [
   m('plate', 'Plate Armor', ']', 75, '+20 DEF, -2 SPD', { def: 20, spd: -2 }),
   m('crown', 'Crown of Spikes', '^', 78, 'Reflect 150%, +35 HP', { thorns: 1.5, maxHp: 35 }),
   m('power', 'Gauntlets of Power', '[', 78, '+18 ATK, crit +1', { atk: 18, crit: 1 }),
-  m('mithril', 'Mithril Coat', ']', 81, '+15 DEF, +8 RES, +25 HP', { def: 15, res: 8, maxHp: 25 }),
-  m('staff', 'Archmage Staff', '/', 84, '+18 MAG, +35 MP', { mag: 18, maxMp: 35 }),
-  m('dragon', 'Dragonscale Shield', ']', 87, '+18 DEF, reflect 50%, +25 HP', { def: 18, thorns: 0.5, maxHp: 25 }),
-  m('vorpal', 'Vorpal Blade', ')', 90, '+15 ATK, execute foes below 30%', { atk: 15, execute: 0.3 }),
+  m('mithril', 'Mithril Coat', ']', 81, '+15 DEF, +8 RES, +25 HP, -3 SPD', { def: 15, res: 8, maxHp: 25, spd: -3 }),
+  m('staff', 'Archmage Staff', '/', 125, '+18 MAG, +35 MP', { mag: 18, maxMp: 35 }),
+  m('dragon', 'Dragonscale Shield', ']', 87, '+18 DEF, reflect 50%, +25 HP, -3 SPD', { def: 18, thorns: 0.5, maxHp: 25, spd: -3 }),
+  m('vorpal', 'Vorpal Blade', ')', 130, '+15 ATK, execute foes below 30%', { atk: 15, execute: 0.3 }),
   m('amulet', 'Amulet of Yendor', '"', 90, 'Revive once at 50% HP, +20 HP', { revives: 1, maxHp: 20 }),
 ];
 
@@ -269,14 +275,14 @@ export const SKILLS: Mod[] = [
   m('brawler', 'Brawler', '+', 9, '+5 ATK', { atk: 5 }),
   m('quick', 'Quickness', '+', 12, '+5 SPD', { spd: 5 }),
   m('meditate', 'Meditation', '+', 12, '+15 Rest', { rest: 15 }),
-  m('hide', 'Thick Hide', '+', 12, '+45 HP', { maxHp: 45 }),
-  m('training', 'Weapon Training', '+', 12, '+8 ATK', { atk: 8 }),
+  m('hide', 'Thick Hide', '+', 20, '+45 HP', { maxHp: 45 }),
+  m('training', 'Weapon Training', '+', 18, '+8 ATK', { atk: 8 }),
   m('ironskin', 'Iron Skin', '+', 15, '+8 DEF', { def: 8 }),
   m('keen', 'Keen Eye', '+', 15, 'Crit +2', { crit: 2 }),
-  m('arcane', 'Arcane Mind', '+', 15, '+8 MAG, +20 MP', { mag: 8, maxMp: 20 }),
+  m('arcane', 'Arcane Mind', '+', 26, '+8 MAG, +20 MP', { mag: 8, maxMp: 20 }),
   m('retaliate', 'Spiked Hide', '+', 15, 'Reflect 60%', { thorns: 0.6 }),
   m('pstrike', 'Power Strike', '+', 18, 'Every 3rd attack x3', {}, ['powerStrike']),
-  m('endure', 'Endurance', '+', 18, '+75 HP', { maxHp: 75 }),
+  m('endure', 'Endurance', '+', 36, '+75 HP', { maxHp: 75 }),
   m('wall', 'Shield Wall', '+', 18, '+10 DEF, +12 HP, -2 SPD', { def: 10, maxHp: 12, spd: -2 }),
   m('spellward', 'Spell Ward', '+', 18, '+12 RES', { res: 12 }),
   m('deadly', 'Deadly Aim', '+', 18, '+150% crit damage', { critMult: 1.5 }),
@@ -296,7 +302,7 @@ export const SKILLS: Mod[] = [
   m('laststand', 'Last Stand', '+', 30, 'Each battle: survive a lethal hit at 1 HP', {}, ['lastStand']),
   m('vamp', 'Vampirism', '+', 30, '45% lifesteal', { lifesteal: 0.45 }),
   m('shield', 'Arcane Shield', '+', 30, 'Spell (6 MP): battle start, barrier 4x MAG', {}, ['sp:shield']),
-  m('giant', "Giant's Strength", '+', 33, '+20 ATK', { atk: 20 }),
+  m('giant', "Giant's Strength", '+', 50, '+20 ATK', { atk: 20 }),
   m('fireball', 'Fireball', '+', 36, 'Spell (12 MP): 1.6x MAG + Burn 3 to all', {}, ['sp:fireball']),
   m('trance', 'Battle Trance', '+', 36, '+10 SPD, crit +2', { spd: 10, crit: 2 }),
   m('ward', 'Holy Ward', '+', 36, 'Each battle: block first 3 hits, +8 DEF', { def: 8 }, ['ward']),
@@ -349,25 +355,25 @@ export interface MonsterType {
 }
 
 export const MONSTERS: MonsterType[] = [
-  { ch: 'r', name: 'rat', hp: 8, atk: 3, def: 0, mag: 0, res: 0, spd: 12, abil: ['swift'], minRoom: 1, art: ['', ' (\\_/)', '~( r )>'] },
+  { ch: 'r', name: 'rat', hp: 8, atk: 3, def: 0, mag: 0, res: 0, spd: 18, abil: ['swift'], minRoom: 1, art: ['', ' (\\_/)', '~( r )>'] },
   { ch: 'k', name: 'kobold', hp: 12, atk: 4, def: 0, mag: 0, res: 1, spd: 10, abil: [], minRoom: 1, art: [' k ', '/|\\-', '/ \\'] },
-  { ch: 'b', name: 'bat', hp: 9, atk: 3, def: 0, mag: 0, res: 0, spd: 16, abil: ['swift'], minRoom: 1, art: ['/\\ /\\', '  b  ', ''] },
-  { ch: 'j', name: 'jackal', hp: 11, atk: 5, def: 0, mag: 0, res: 0, spd: 13, abil: [], minRoom: 2, art: ['    _j', '~(___)', ' // \\\\'] },
-  { ch: 'h', name: 'hobgoblin', hp: 18, atk: 6, def: 1, mag: 0, res: 1, spd: 9, abil: [], minRoom: 3, art: [' (h)', '-/|\\', ' / \\'] },
+  { ch: 'b', name: 'bat', hp: 9, atk: 3, def: 0, mag: 0, res: 0, spd: 22, abil: ['swift'], minRoom: 1, art: ['/\\ /\\', '  b  ', ''] },
+  { ch: 'j', name: 'jackal', hp: 11, atk: 5, def: 0, mag: 0, res: 0, spd: 18, abil: [], minRoom: 2, art: ['    _j', '~(___)', ' // \\\\'] },
+  { ch: 'h', name: 'hobgoblin', hp: 18, atk: 6, def: 1, mag: 0, res: 1, spd: 8, abil: [], minRoom: 3, art: [' (h)', '-/|\\', ' / \\'] },
   { ch: 'g', name: 'goblin shaman', hp: 12, atk: 3, def: 0, mag: 7, res: 3, spd: 10, abil: ['bolt', 'heal'], minRoom: 3, art: [' (g)~', '-/|\\', ' / \\'] },
-  { ch: 'S', name: 'snake', hp: 14, atk: 7, def: 1, mag: 0, res: 1, spd: 14, abil: ['poison'], minRoom: 4, art: ['   _S', '  ( )', '~~~~/'] },
-  { ch: 'o', name: 'orc', hp: 24, atk: 8, def: 2, mag: 0, res: 1, spd: 9, abil: ['enrage'], minRoom: 5, art: [' [o]', '-/#\\-', ' / \\'] },
-  { ch: 'Z', name: 'zombie', hp: 34, atk: 7, def: 2, mag: 0, res: 4, spd: 6, abil: ['poison'], minRoom: 7, art: [' (Z)', '--|--', ' / \\'] },
-  { ch: 'C', name: 'centaur', hp: 28, atk: 10, def: 2, mag: 4, res: 2, spd: 13, abil: ['swift'], minRoom: 10, art: ['    C/', '   /|', '~(___)', ' /| |\\'] },
-  { ch: 'T', name: 'troll', hp: 45, atk: 12, def: 3, mag: 0, res: 2, spd: 8, abil: ['regen'], minRoom: 13, art: [' (TT)', '/|##|\\', ' |  |', ' /  \\'] },
+  { ch: 'S', name: 'snake', hp: 14, atk: 7, def: 1, mag: 0, res: 1, spd: 20, abil: ['poison'], minRoom: 4, art: ['   _S', '  ( )', '~~~~/'] },
+  { ch: 'o', name: 'orc', hp: 24, atk: 8, def: 2, mag: 0, res: 1, spd: 8, abil: ['enrage'], minRoom: 5, art: [' [o]', '-/#\\-', ' / \\'] },
+  { ch: 'Z', name: 'zombie', hp: 34, atk: 7, def: 2, mag: 0, res: 4, spd: 5, abil: ['poison'], minRoom: 7, art: [' (Z)', '--|--', ' / \\'] },
+  { ch: 'C', name: 'centaur', hp: 28, atk: 10, def: 2, mag: 4, res: 2, spd: 22, abil: ['swift'], minRoom: 10, art: ['    C/', '   /|', '~(___)', ' /| |\\'] },
+  { ch: 'T', name: 'troll', hp: 45, atk: 12, def: 3, mag: 0, res: 2, spd: 6, abil: ['regen'], minRoom: 13, art: [' (TT)', '/|##|\\', ' |  |', ' /  \\'] },
   { ch: 'W', name: 'wraith', hp: 30, atk: 13, def: 4, mag: 12, res: 8, spd: 12, abil: ['ethereal', 'drain'], minRoom: 16, art: [' .W.', '(   )', ' \\~~/', '  ~~'] },
   { ch: 'V', name: 'vampire', hp: 50, atk: 15, def: 4, mag: 10, res: 5, spd: 11, abil: ['drain'], minRoom: 20, art: [' /V\\', '/(V)\\', ' / \\'] },
 ];
 // Minions that only appear in themed dungeons (see THEMES).
 export const MINIONS: MonsterType[] = [
   { ch: 's', name: 'skeleton', hp: 10, atk: 5, def: 1, mag: 0, res: 0, spd: 11, abil: [], minRoom: 1, art: [] },
-  { ch: 'n', name: 'goblin', hp: 9, atk: 4, def: 0, mag: 0, res: 0, spd: 12, abil: [], minRoom: 1, art: [] },
-  { ch: 'd', name: 'drake', hp: 30, atk: 10, def: 3, mag: 6, res: 3, spd: 11, abil: ['breath'], minRoom: 1, art: [] },
+  { ch: 'n', name: 'goblin', hp: 9, atk: 4, def: 0, mag: 0, res: 0, spd: 14, abil: [], minRoom: 1, art: [] },
+  { ch: 'd', name: 'drake', hp: 30, atk: 10, def: 3, mag: 6, res: 3, spd: 12, abil: ['breath'], minRoom: 1, art: [] },
 ];
 /** Each boss sets the dungeon's roster: who you meet (weak -> strong), how many, and how hard each hits. */
 export const THEMES: Record<string, { foes: string[]; count: number; str: number; note: string }> = {
@@ -381,12 +387,12 @@ export const THEMES: Record<string, { foes: string[]; count: number; str: number
 
 
 export const BOSSES: MonsterType[] = [
-  { ch: 'G', name: 'goblin king', hp: 60, atk: 9, def: 2, mag: 8, res: 3, spd: 10, abil: ['heal', 'summon', 'rally'], minRoom: 5, art: [' vVv', ' (G)', '/|#|\\', ' | |', ' / \\'] },
-  { ch: 'O', name: 'ogre', hp: 90, atk: 13, def: 3, mag: 0, res: 1, spd: 10, abil: ['enrage', 'zap'], minRoom: 5, art: ['  ___', ' ( O )', '/|###|\\', ' |###|', ' /   \\'] },
-  { ch: 'X', name: 'xorn', hp: 110, atk: 16, def: 9, mag: 0, res: 6, spd: 9, abil: ['armored', 'harden', 'spikes'], minRoom: 5, art: [' /X X\\', '| XXX |', ' \\___/', ' /| |\\'] },
-  { ch: 'M', name: 'minotaur', hp: 100, atk: 15, def: 4, mag: 0, res: 2, spd: 9, abil: ['frenzy'], minRoom: 5, art: ['  \\_M_/', '  ( oo )', ' /|####|\\', '  |#  #|', '  /    \\'] },
-  { ch: 'L', name: 'lich', hp: 75, atk: 17, def: 3, mag: 20, res: 10, spd: 11, abil: ['bolt', 'drain', 'summon', 'cleanse'], minRoom: 5, art: ['  _L_', ' (x x)', '/|~~~|\\', ' |~~~|', ' /___\\'] },
-  { ch: 'D', name: 'dragon', hp: 140, atk: 19, def: 6, mag: 16, res: 6, spd: 10, abil: ['breath', 'scorch'], minRoom: 5, art: ['      __/D\\', ' /\\  /  __/', '/  \\/  (', '\\_/\\  __)', '   /_/ \\_'] },
+  { ch: 'G', name: 'goblin king', hp: 60, atk: 9, def: 2, mag: 8, res: 3, spd: 14, abil: ['heal', 'summon', 'rally'], minRoom: 5, art: [' vVv', ' (G)', '/|#|\\', ' | |', ' / \\'] },
+  { ch: 'O', name: 'ogre', hp: 90, atk: 13, def: 3, mag: 0, res: 1, spd: 7, abil: ['enrage', 'zap'], minRoom: 5, art: ['  ___', ' ( O )', '/|###|\\', ' |###|', ' /   \\'] },
+  { ch: 'X', name: 'xorn', hp: 110, atk: 16, def: 9, mag: 0, res: 6, spd: 5, abil: ['armored', 'harden', 'spikes'], minRoom: 5, art: [' /X X\\', '| XXX |', ' \\___/', ' /| |\\'] },
+  { ch: 'M', name: 'minotaur', hp: 100, atk: 15, def: 4, mag: 0, res: 2, spd: 16, abil: ['frenzy'], minRoom: 5, art: ['  \\_M_/', '  ( oo )', ' /|####|\\', '  |#  #|', '  /    \\'] },
+  { ch: 'L', name: 'lich', hp: 75, atk: 17, def: 3, mag: 20, res: 10, spd: 12, abil: ['bolt', 'drain', 'summon', 'cleanse'], minRoom: 5, art: ['  _L_', ' (x x)', '/|~~~|\\', ' |~~~|', ' /___\\'] },
+  { ch: 'D', name: 'dragon', hp: 140, atk: 19, def: 6, mag: 16, res: 6, spd: 20, abil: ['breath', 'scorch'], minRoom: 5, art: ['      __/D\\', ' /\\  /  __/', '/  \\/  (', '\\_/\\  __)', '   /_/ \\_'] },
 ];
 
 export const HERO_ART = ['\\ @', ' \\|\\', '  / \\'];

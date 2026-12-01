@@ -4,6 +4,8 @@ import {
   spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
+/** One knob on top of the calibrated curves: every room monster and boss is this much tougher and harder-hitting. */
+export const DIFF_SCALE = 1.02;
 import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
@@ -54,7 +56,7 @@ export function day(date: string, diff?: number[]): Day {
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
   base.rest = rint(r, 2, 6);
   const classes = shuffle(r, CLASSES).slice(0, 3);
-  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: [...(diff ?? DIFF[boss.name] ?? DIFF_BASE)] };
+  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: (diff ?? DIFF[boss.name] ?? DIFF_BASE).map(v => v * DIFF_SCALE) };
 }
 /** The day as played by one class: the class's stat lean is added to the base spread. */
 export function withClass(d: Day, id?: string): Day {
@@ -260,6 +262,8 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 /** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
+/** Momentum: from round `after`, every `every` rounds another foe joins (up to `max` standing, `total` per fight). Bosses summon minions instead. */
+export const MOMENTUM = { after: 2, every: 2, max: 6, total: 3 };
 /** Actions a combatant with speed a gets per round of a combatant with speed b: +1 for every full 10 faster, and one
  *  round longer between actions for every full 10 slower. Within 10, one for one. */
 export const paceOf = (a: number, b: number) => (a >= b ? 1 + Math.floor((a - b) / 10) : 1 / (1 + Math.floor((b - a) / 10)));
@@ -276,6 +280,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
   const start = record ? foes.map(f => ({ ...f })) : foes;
+  const backup = foes.filter(f => !f.boss).map(f => ({ ...f, abil: [...f.abil] })); // reinforcements: fresh copies of the room's foes
   const S: FoeSt[] = foes.map(() => ({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 }));
   let hp = s.maxHp - run.lost, mp = Math.max(0, s.maxMp - run.mpLost), barrier = 0, poison = 0;
   /** HP lost to foes and conditions (not overkill, not your own blood magic): costs score. */
@@ -778,6 +783,23 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   }
 
   let summoned = 0;
+  const join = (m: Foe) => {
+    foes.push(m); S.push({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 });
+    fg.push(0); turns.push(0); swiftCount.push(0);
+    weak.push({ atk: 0, def: 0, mag: 0, res: 0, spd: 0 }); orig.push({ atk: m.atk, def: m.def, mag: m.mag, res: m.res, spd: m.spd });
+  };
+  /** Momentum: a fight that drags on draws more of the dungeon in. */
+  let joined = 0;
+  const reinforce = () => {
+    const boss = foes.find(f => f.boss && f.hp > 0);
+    if (boss) { summon(boss, foes.indexOf(boss)); return; }
+    if (!backup.length) return;
+    const m = { ...backup[joined++ % backup.length] };
+    m.abil = [...m.abil];
+    join(m);
+    ev('status', `More foes arrive: ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name} joins the fight!`, -1, foes.length - 1, 0, true, 'buff');
+    if (record) events[events.length - 1].add = { ...m };
+  };
   /** A boss calls a minion from its lair: a fresh foe joins the fight. */
   const summon = (f: Foe, i: number) => {
     const th = THEME_OF[f.kind], names = th ? th.foes.slice(-2) : [];
@@ -786,9 +808,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const hp = Math.max(8, Math.round(f.maxHp * 0.12));
     const m: Foe = { ch: t.ch, name: t.name, kind: t.name, hp, maxHp: hp, atk: Math.round(f.atk * 0.35), def: t.def, mag: Math.round(f.mag * 0.35), res: t.res, spd: t.spd, abil: t.abil.filter(a => a !== 'heal'), boss: false, art: t.art };
     summoned++;
-    foes.push(m); S.push({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 });
-    fg.push(0); turns.push(0); swiftCount.push(0);
-    weak.push({ atk: 0, def: 0, mag: 0, res: 0, spd: 0 }); orig.push({ atk: m.atk, def: m.def, mag: m.mag, res: m.res, spd: m.spd });
+    join(m);
     ev('status', `${cap(the(f))} summons ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name}!`, i, foes.length - 1, 0, true, 'buff');
     if (record) events[events.length - 1].add = { ...m };
   };
@@ -838,16 +858,17 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       ev('status', `${cap(the(f))} cleanses itself of every condition.`, i, i, 0, true, 'buff');
     }
     if (has(f, 'summon') && t % 5 === 0 && summoned < 3) { summon(f, i); return; }
-    if (has(f, 'breath') && t % 4 === 0) { if (hurt(f, i, f.mag * 2.2, true, 'breathes fire on')) foeHex(f); afterHit(); return; }
-    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d) foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
+    if (has(f, 'breath') && t % 4 === 0) { hurt(f, i, f.mag * 2.2, true, 'breathes fire on'); foeHex(f); afterHit(); return; } // conditions get through barrier
+    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
     const ethereal = has(f, 'ethereal');
     if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
-    if (d > 0 && has(f, 'poison')) poison = Math.min(10, poison + 2);
-    if (d > 0) foeHex(f);
+    // Poison, Bleed and other conditions slip past barrier: only an evade or a ward stops them
+    if (has(f, 'poison')) poison = Math.min(10, poison + 2);
+    foeHex(f);
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
       const th = harm(i, refl(i, d * s.thorns), 'true');
@@ -897,6 +918,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (x.who < 0) { if (hg < 100) continue; hg -= 100; heroTurn(); }
       else if (foes[x.who].hp > 0 && fg[x.who] >= 100 - 1e-6) { fg[x.who] -= 100; foeTurn(x.who); }
     }
+    if (hp > 0 && alive() > 0 && rounds >= MOMENTUM.after && (rounds - MOMENTUM.after) % MOMENTUM.every === 0 && alive() < MOMENTUM.max && joined + summoned < MOMENTUM.total) reinforce();
   }
 
   run.pts.hurt -= taken * SCORE.hurt;

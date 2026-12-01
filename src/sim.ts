@@ -4,6 +4,7 @@ import {
   spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
+import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
 
@@ -282,7 +283,9 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const lose = (d: number) => { taken += Math.max(0, Math.min(d, hp)); hp -= d; };
   /** Conditions foes put on you (poison is tracked above for history). */
   const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0 };
+  let haloN = 0;
   const hex = (k: HeroCond, n: number, f: Foe | string) => {
+    if (k === 'burn' && spec.has('fallen')) { const b = addBarrier(`halo${haloN++}`, n * s.mag); ev('shield', `Your broken halo turns Burn ${n} into ${b} barrier.`, -1, -1, b, true); return; }
     if (k === 'poison') poison = Math.min(12, poison + n); else H[k] = Math.min(k === 'tracked' ? 1 : 12, H[k] + n);
     const by = typeof f === 'string' ? f : cap(the(f));
     ev('status', `${by} leaves you ${k === 'tracked' ? 'Tracked' : `${HERO_COND[k]} ${n}`}.`, -1, -1, n, false, k);
@@ -329,6 +332,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   // ---------- damage to foes ----------
   let siphon = 0;
+  let casting = 0; // > 0 while a spell resolves (Overcharge, Wild Magic)
   const dmgMul = sp('glass') ? 1.6 : 1;
   const dealt = (f: Foe, d: number) => {
     f.hp -= d;
@@ -351,10 +355,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         R.shock = 0;
       }
       if (R.frozen) { mult *= sp('frostbite') ? 2.5 : 1.5; R.frozen = 0; }
+      if (sp('exploit')) mult *= 1 + 0.08 * STATUSES.filter(k => R[k] > 0).length; // Exploit Weakness: +8% per different status
+      if (casting) { if (sp('overcharge')) mult *= 2; if (sp('wild')) mult *= 2; }
     }
     const d = Math.max(1, Math.round(base * mult));
     dealt(f, d);
-    if (s.execute > 0 && f.hp > 0 && f.hp < f.maxHp * s.execute) f.hp = 0;
+    const ex = Math.max(s.execute, sp('headsman') ? 0.3 : 0);
+    if (ex > 0 && f.hp > 0 && f.hp < f.maxHp * ex) f.hp = 0;
     if (sp('domino') && f.hp < 0 && depth < 4) { const over = -f.hp, j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
     return d;
   };
@@ -603,6 +610,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const cast = (x: Spell) => batched(() => castNow(x));
   const castNow = (x: Spell) => {
     const def = SPELLS[x];
+    casting++;
     let ti = lowest();
     if (def.acts) {
       const first = def.acts.find(a => a.k === 'dmg' || a.k === 'st') as { to?: Who } | undefined;
@@ -629,6 +637,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         case 'missile': { const d = magicHit(ti, 1.3); ev('cast', `Magic Missile hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
       }
     }
+    casting--;
     reap();
     casts++;
     if (sp('prism') && alive()) { const k = (['burn', 'chill', 'shock'] as Status[])[(n - 1) % 3]; /* one element per room, so Prism alone never reacts */ const j = ti >= 0 && foes[ti].hp > 0 ? ti : lowest(); if (j >= 0) { apply(j, k, 2); ev('status', `Prism: ${STATUS_LABEL[k]} 2 on ${the(foes[j])}.`, -1, j, 2, false, k); } }
@@ -638,37 +647,48 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const castSpell = (): boolean => {
     if (!rotation.length) return false;
     const x = rotation[spellIx % rotation.length];
-    const c = spellIx < rotation.length ? Math.ceil(cost(x) / 2) : cost(x); // first cycle through the spellbook: half MP
+    const c = (spellIx < rotation.length ? Math.ceil(cost(x) / 2) : cost(x)) * (sp('overcharge') ? 2 : 1); // first cycle through the spellbook: half MP
     if (mp >= c) mp -= c;
     else if (sp('bloodmagic') && hp > c * 2 + 1) { hp -= c * 2; ev('hit', `You pay ${c * 2} HP in blood.`, -1, -1, c * 2, true, 'bleed'); }
     else return false; // not enough mana for the next spell: plain attack
     spellIx++;
     cast(x);
+    if (sp('twin') && casts === 1 && alive()) { ev('cast', 'Spellweave: your first spell echoes!', -1, -1, 0, true, 'cast'); cast(x); }
     if (sp('echo') && casts % 3 === 0 && alive()) { ev('cast', 'Spellweave: the spell echoes!', -1, -1, 0, true, 'cast'); cast(x); }
     if (spellIx % rotation.length === 0) { if (sp('ouro')) { mp = Math.min(s.maxMp, mp + Math.round(s.maxMp / 2)); ev('status', 'Ouroboros: the rotation loops, MP flows back.', -1, -1, 0, true, 'buff'); } trig('loop'); }
     return true;
   };
 
+  let comboT = -1, comboN = 0;
   const strike = () => {
-    const ti = lowest();
+    const ti = sp('deadeye') ? highest() : lowest();
     if (ti < 0) return;
     const f = foes[ti];
     run.attacks++;
     if (has(f, 'swift') && !S[ti].tracked && ++swiftCount[ti] % 6 === 0) { ev('miss', `${cap(the(f))} evades your blow.`, -1, ti); return; }
     hits++;
+    if (sp('wild')) { // Wild Magic: weapon blows mend the foe instead
+      const h = Math.min(f.maxHp - f.hp, Math.max(1, Math.round(s.atk + frenzy - f.def)));
+      f.hp += h; ev('fheal', `Wild magic: your blow heals ${the(f)} (+${h}).`, -1, ti, h, true);
+      trig('hit', ti, 0); reap(); return;
+    }
     let dmg = s.atk + frenzy;
     if (s.rage > 0 && hp < s.maxHp * 0.5) dmg *= 1 + s.rage;
     const crit = procs(s.crit, hits);
     if (crit) dmg *= s.critMult;
-    const power = flags.has('powerStrike') && run.attacks % 3 === 0;
+    const power = (flags.has('powerStrike') && run.attacks % 3 === 0) || (sp('opener') && hits === 1);
     if (power) dmg *= 3;
-    const backstab = stab; stab = false;
+    const backstab = stab || (cls === 'rogue' && S[ti].tracked > 0); stab = false; // Backstab: also every hit on a Tracked foe
     if (backstab) dmg *= 4;
     if (sp('snowball')) dmg += 3 * S[ti].chill;
     if (cls === 'berserker') frenzy += 1;
+    if (sp('deadeye')) dmg *= 1.3;
+    if (sp('combo')) { if (ti === comboT) comboN++; else { comboT = ti; comboN = 0; } dmg *= 1 + 0.25 * comboN; }
+    if (sp('headsman') && f.hp > f.maxHp * 0.5) dmg *= 0.7;
     const shatter = S[ti].frozen > 0;
     dmg = harm(ti, dmg, 'phys');
     ev(crit || power || backstab || shatter ? 'crit' : 'hit', `${shatter ? 'Shatter! ' : ''}${backstab ? 'Backstab! ' : ''}${power ? 'Power strike! ' : ''}You ${crit ? 'critically ' : ''}hit ${the(f)} for ${dmg}.`, -1, ti, dmg);
+    if (sp('exsang') && f.hp > 0 && S[ti].bleed > 0) { const b = S[ti].bleed; S[ti].bleed = 0; const d = harm(ti, b * 3, 'true'); ev('dot', `Exsanguinate! ${cap(the(f))} loses ${b} Bleed at once: ${d}.`, -1, ti, d, false, 'bleed'); }
     if (shatter) trig('react', ti);
     if (has(f, 'spikes') && dmg > 0) { const d = Math.max(1, Math.round(dmg * 0.2)); lose(d); ev('hit', `${cap(the(f))}'s spikes cut you for ${d}.`, ti, -1, d); afterHit(); }
     if (s.splash > 0) {
@@ -721,12 +741,14 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (has(f, 'rally')) { foes.forEach(o => { if (o !== f) { o.atk = Math.round(o.atk * 1.25); o.mag = Math.round(o.mag * 1.25); } }); ev('status', `${cap(the(f))} rallies its allies: +25% damage.`, i, -2, 0, false, 'buff'); }
   });
   if (cls === 'ranger') volley();
+  if (cls === 'druid') { const p = 1 + [...run.owned.items, ...run.owned.skills].filter(id => PETS.has(id)).length; s.mag += p; ev('status', `Wild Pack: +${p} MAG from your ${p} pet${p > 1 ? 's' : ''}.`, -1, -1, p, false, 'buff'); }
+  if (sp('fallen') && alive()) { const b = Math.round(s.mag); batched(() => foes.forEach((f, i) => apply(i, 'burn', b))); ev('status', `Broken Halo: Burn ${b} on every foe.`, -1, -2, b, false, 'burn'); hex('burn', b, 'Broken Halo'); }
   trig('start', highest());
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
     let dmg = Math.max(1, Math.round((raw - (magic ? s.res : s.def)) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
-    if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.def++; }
+    if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); soak(ab); dmg -= ab;
@@ -738,6 +760,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (saved) { stand = false; hp = 1; }
     ev('hit', `${cap(the(f))} ${verb} you for ${dmg}.${saved ? ' You refuse to fall!' : ''}`, i, -1, dmg, magic);
     if (hp > 0) trig('hurt', i, dmg);
+    if (sp('backwash') && hp > 0 && f.hp > 0 && (poison > 0 || H.bleed + H.burn + H.chill + H.shock + H.mark > 0)) { // Backwash: your conditions jump to the attacker
+      batched(() => { for (const k of ['bleed', 'burn', 'chill', 'shock', 'mark'] as const) if (H[k] > 0) { apply(i, k, H[k], true); H[k] = 0; } if (poison > 0) { apply(i, 'poison', poison, true); poison = 0; } });
+      ev('status', `Backwash: your afflictions wash onto ${the(f)}.`, -1, i, 0, false, 'wet');
+    }
     return dmg;
   };
 
@@ -793,7 +819,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (R.bleed > 0) {
       const d = harm(i, R.bleed, 'dot'); ev('dot', `${cap(the(f))} bleeds for ${d}.`, i, i, d, false, 'bleed');
       if (sp('leech')) heroHeal(d, 'The leeches feed you.');
-      if (!R.tracked) R.bleed--; reap(); if (f.hp <= 0) return;
+      if (!R.tracked && !sp('bloodmoon')) R.bleed--; reap(); if (f.hp <= 0) return;
     }
     if (R.blind) { R.blind = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} swings blindly through the steam.`, i, -1, 0, false, 'wet'); return; }
     if (R.confuse > 0) {

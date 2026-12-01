@@ -1,0 +1,12 @@
+// dunge.io art, drawn with pxl (github.com/NativeFlora/pxl). Build: npm run art
+include("lib.px.js")
+include("figure.px.js")
+include("heroes.px.js")
+include("monsters.px.js")
+include("bosses.px.js")
+include("npcs.px.js")
+include("gamedata.gen.js")
+include("shapes.px.js")
+include("glyphs.px.js")
+include("icons.px.js")
+include("world.px.js")

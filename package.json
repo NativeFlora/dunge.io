@@ -4,6 +4,8 @@
   "description": "",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "artdata": "esbuild scripts/artdata.ts --bundle --platform=node --outfile=/tmp/artdata.js --log-level=warning && node /tmp/artdata.js",
+    "art": "node scripts/art.mjs",
     "typecheck": "tsc -p .",
     "balance": "esbuild scripts/balance.ts --bundle --platform=node --outfile=/tmp/bal.js --log-level=warning && node /tmp/bal.js",
     "calibrate": "esbuild scripts/calibrate.ts --bundle --platform=node --outfile=/tmp/cal.js --log-level=warning && node /tmp/cal.js",

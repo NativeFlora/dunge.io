@@ -10,8 +10,7 @@ import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, 
 import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
-import { kArena, kWall } from './kenney';
-import { homeScene, startWalkers } from './home';
+import { homeScene, startWalkers, kArena, kWall } from './home';
 import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
 const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
@@ -383,7 +382,7 @@ const walkerSprite = () => { const c = CLASSES[Math.floor(Math.random() * CLASSE
 function drawHome() {
   const sc = homeScene(window.innerWidth, window.innerHeight);
   const me = myDaily(), top = boardEntries()[0];
-  homeEl.innerHTML = `<div class="hs-layer"><img class="hs-bg" src="${sc.url}" alt="" style="width:${sc.w * sc.scale}px;height:${sc.h * sc.scale}px"></div>
+  homeEl.innerHTML = `<div class="hs-layer"><div class="hs-bg" style="width:${sc.w * sc.scale}px;height:${sc.h * sc.scale}px;background:${sc.bg}"></div></div>
     <div class="home-sky" style="height:${Math.round(sc.sky * sc.scale * 0.8)}px">
       <h1 class="home-title">dunge<b>.</b>io</h1>
       <p class="home-sub">A new dungeon every day · ${DAILY_ROOMS} rooms · one boss · one ranked run</p>

@@ -1,11 +1,17 @@
 # Art style
 
-**Current skin: Kenney "Tiny Dungeon" (CC0, www.kenney.nl).** The pack's 132 16x16 tiles are embedded in `src/kenneydata.ts` (source sheet and licence in `assets/`). `src/kenney.ts` builds everything from them:
+**Current skin: drawn with [pxl](https://github.com/NativeFlora/pxl)** (pixel art as code). Every sprite lives in `art/*.px.js`; `npm run art` builds them and packs the PNGs into `src/art.gen.ts` as data URLs, which `src/sprites.ts` and `src/home.ts` look up by name. After adding items, skills or spells, run `npm run artdata` (dumps shapes and colours to `art/gamedata.gen.js`) then `npm run art`. pxl is found at `../pxl/bin/pxl.js` or `$PXL`.
 
-- **Heroes:** each class is a pack character, recoloured (outfit, hair, skin), with a hat overlay drawn in the pack style where needed, holding a pack weapon tile. Heroes face right; monsters are mirrored to face left.
-- **Monsters and bosses:** pack creatures and characters recoloured per kind. The snake is drawn in the pack style, because the pack has none.
-- **Items:** swords, daggers, axes, hammers, staffs, wands, spears, shields and potions use the pack tiles. Every other icon is snapped to the pack's 27-colour palette and given its 1px plum outline (`#3f2631`).
-- **Backdrops:** the arena is a pack wall band (windows and banners) over a sand floor. Pages and panels use the pack stone wall, darkened. UI colours come from the pack palette.
+- **Mood:** the world is dark: browns and greys of stone, earth and iron, lit by torches. Only the hero is bright.
+- **Heroes** (`art/heroes.px.js`, 24x24): chibi archetypes from film and fantasy (Arthurian knight, grey-bearded wizard, Robin Hood, Viking, Dracula, plague doctor, mad scientist...), built from a kit in `art/figure.px.js`: a head, a face, hair or a hat, a torso grid, a weapon at the grip and a back piece, each a small grid in material letters. Saturated, hue-shifted ramps (`R()` in `art/lib.px.js`).
+- **Outline:** one dark outline around the whole figure (`outline: "z"`), never inner black lines. Light from the top left.
+- **Monsters** (`art/monsters.px.js`, 24x24) and **bosses** (`art/bosses.px.js`, 32x32): muted ramps, colour only in glinting eyes. Drawn facing right, mirrored to face the hero.
+- **Townsfolk** (`art/npcs.px.js`): the hero kit through `mute()`, one dim signature colour each.
+- **Items** (`art/shapes.px.js`, 16x16): iron, wood, leather, brass and bone, with the item's colour (gem, liquid, enchantment) as the accent; an effect colour tints the metal when there is no gem.
+- **Skills:** a rune glyph lit in the skill's colour on a dark stone tablet. **Spells:** the glowing effect on a dark orb.
+- **World** (`art/world.px.js`): the arena wall and floor, the page's brick tile, and the home scene's tiling strips (mountains, hills, grass, earth) and the cliff door.
+
+## Earlier styles
 
 The notes below describe the earlier hand-drawn style. They are kept for reference, and the fallback drawers in `folk.ts` still follow them.
 

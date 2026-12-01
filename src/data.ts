@@ -399,13 +399,13 @@ export const MINIONS: MonsterType[] = [
   { ch: 'd', name: 'drake', hp: 30, atk: 10, def: 3, mag: 6, res: 3, spd: 12, abil: ['breath'], minRoom: 1, art: [] },
   { ch: 'x', name: 'spider', hp: 7, atk: 4, def: 0, mag: 0, res: 0, spd: 20, abil: ['poison'], minRoom: 1, art: [] },
   { ch: 'y', name: 'snowman', hp: 22, atk: 6, def: 3, mag: 4, res: 5, spd: 6, abil: ['harden'], minRoom: 1, art: [] },
-  { ch: 'f', name: 'sporeling', hp: 9, atk: 3, def: 0, mag: 3, res: 1, spd: 8, abil: ['poison'], minRoom: 1, art: [] },
+  { ch: 'f', name: 'sporeling', hp: 9, atk: 3, def: 0, mag: 3, res: 1, spd: 8, abil: ['poison', 'ethereal'], minRoom: 1, art: [] },
   { ch: 'w', name: 'yeti', hp: 40, atk: 11, def: 2, mag: 0, res: 3, spd: 9, abil: ['enrage'], minRoom: 1, art: [] },
 ];
 /** Each boss sets the dungeon's roster: who you meet (weak -> strong), how many, and how hard each hits. */
 export const THEMES: Record<string, { foes: string[]; count: number; str: number; note: string }> = {
   'goblin king': { foes: ['goblin', 'kobold', 'hobgoblin', 'goblin shaman', 'orc'], count: 0, str: 1, note: 'goblins and orcs' },
-  ogre: { foes: ['rat', 'hobgoblin', 'orc', 'troll'], count: 0, str: 1.1, note: 'brutes' },
+  ogre: { foes: ['goblin shaman', 'hobgoblin', 'orc', 'troll'], count: 0, str: 1.1, note: 'brutes' },
   xorn: { foes: ['bat', 'rat', 'snake', 'troll'], count: 0, str: 1, note: 'cave crawlers' },
   minotaur: { foes: ['jackal', 'orc', 'centaur', 'troll'], count: 0, str: 1, note: 'labyrinth beasts' },
   lich: { foes: ['bat', 'skeleton', 'zombie', 'wraith'], count: 2, str: 0.55, note: 'hordes of weak undead' },

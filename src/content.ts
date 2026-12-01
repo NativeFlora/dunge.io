@@ -174,7 +174,7 @@ export const NEW_ITEMS: Mod[] = [
   I('buckler', 'Buckler', 21, 'Battle start: 12 barrier', 'guard', ['buckler', pal('steel')], { fx: [on('start', bar('flat', 12))] }),
   I('overflowcup', 'Overflow Cup', 39, 'Healing past full HP becomes barrier', 'guard', ['chalice', pal('gold')], { spec: ['overflow'] }),
   I('spikebuckler', 'Spiked Buckler', 45, 'Barrier hits back: deals what it absorbs to the attacker. Battle start: 10 barrier', 'guard', ['buckler', pal('blood')], { spec: ['bash'], fx: [on('start', bar('flat', 10))] }),
-  I('windcloak', 'Wind Cloak', 48, 'Evade +2. Evades cut the attacker for 8', 'guard', ['cloak', pal('glass')], { stats: { evade: 2 }, fx: [on('evade', dmg('flat', 8))] }),
+  I('windcloak', 'Wind Cloak', 48, 'Evade +3. Evades cut the attacker for 8', 'guard', ['cloak', pal('glass')], { stats: { evade: 3 }, fx: [on('evade', dmg('flat', 8))] }),
   I('shell', 'Turtle Shell', 51, '+10 DEF, -2 SPD. Each turn: 3 barrier', 'guard', ['turtle', pal('green')], { stats: { def: 10, spd: -2 }, fx: [on('turn', bar('flat', 3))] }),
   I('mirror', 'Mirror Shield', 66, 'Reflect all spell damage you take', 'guard', ['mirror', pal('glass')], { spec: ['mirror'] }),
   I('aegis', 'Aegis', 84, '+12 DEF. Battle start: 30 barrier. Blocks heal 5', 'guard', ['tower', pal('gold')], { stats: { def: 12 }, fx: [on('start', bar('flat', 30)), on('block', heal('flat', 5))] }),

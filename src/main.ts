@@ -1223,8 +1223,8 @@ function almanacHtml(page = almPage) {
   const terms: [string, string][] = [
     ['HP', 'Health. It does not refill between rooms: only Rest, healing and the Heal reward bring it back.'],
     ['MP', 'Mana for spells. Refills after each room.'],
-    ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
-    ['MAG / RES', 'Spell power, and magic damage you shrug off per hit.'],
+    ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit (at most 60% of it).'],
+    ['MAG / RES', 'Spell power, and magic damage you shrug off per hit (at most 60% of it).'],
     ['SPD', 'Turn order. You act once a round; a foe with 10+ more SPD than you acts twice, 20+ three times. If you are 10+ faster, it only acts every 2nd round (20+: every 3rd). Within 10, you go one for one, faster first.'],
     ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],

@@ -338,14 +338,14 @@ for (const m of [...ITEMS, ...SKILLS]) {
 for (const m of ITEMS) if (ITEM_PRICE[m.id] !== undefined) m.cost = ITEM_PRICE[m.id];
 for (const m of SKILLS) if (SKILL_PRICE[m.id] !== undefined) m.cost = SKILL_PRICE[m.id];
 /** Stretch each price category's scale around its median: cheap things stay cheap, strong things cost more. 1 = as set. */
-export const PRICE_STRETCH = { items: 1.3, skills: 1.3 };
+export const PRICE_STRETCH = { items: 1, skills: 1 };
 const stretch = (ms: Mod[], k: number, floor: number) => {
   if (k === 1) return;
   const cs = ms.map(m => m.cost).sort((a, b) => a - b), med = cs[cs.length >> 1];
   for (const m of ms) m.cost = Math.max(floor, Math.round(med * (m.cost / med) ** k));
 };
 /** Multiply a whole category (a longer scale with the same ratios). 1 = as set. */
-export const PRICE_SCALE = { items: 1.3, skills: 2 };
+export const PRICE_SCALE = { items: 1, skills: 1 };
 for (const [ms, k] of [[ITEMS, PRICE_SCALE.items], [SKILLS.filter(m => SKILL_PRICE[m.id] !== undefined), PRICE_SCALE.skills]] as const) if (k !== 1) for (const m of ms) m.cost = Math.max(2, Math.round(m.cost * k));
 stretch(ITEMS, PRICE_STRETCH.items, 2); stretch(SKILLS, PRICE_STRETCH.skills, 3);
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);

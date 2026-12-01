@@ -78,7 +78,7 @@ function warnOverride() {
   const el = document.createElement('div'); el.id = 'warn'; el.className = 'warn-wrap';
   el.innerHTML = `<div class="warn card" role="dialog" aria-modal="true" aria-labelledby="warn-h"><h2 id="warn-h">Submit your daily run?</h2>
     <p>You have a run in progress (room ${sv.choices.length + 1}). Starting a new run ends it and submits it as today's ranked score. Every run after that is practice.</p>
-    <div class="btns"><button class="primary" data-act="warnno">Keep my run</button><button data-act="warnyes">Submit and start new</button></div></div>`;
+    <div class="btns"><button class="primary" data-act="warnno">Keep delving</button><button data-act="warnyes">Submit and start new</button></div></div>`;
   ui.appendChild(el); (el.querySelector('[data-act="warnno"]') as HTMLButtonElement).focus();
 }
 /** A new daily run while a save exists: the saved run is scored and submitted as it stands. */
@@ -677,6 +677,7 @@ function htmlNpc() {
       <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
       ${foeList(roomFoes(run.day, next))}
       <button class="primary" data-act="fight">${boss ? `Fight ${h(next === DAILY_ROOMS ? run.day.bossName : roomFoes(run.day, next)[0].name)}` : `Fight room ${next}`}</button>
+      ${infinite && !watching ? `<button class="retire" data-act="fin" data-tip="${h(`Leave the dungeon now and bank your score: ${run.room} rooms cleared.`)}">Retire</button>` : ''}
     </div>
   </section>
   ${next === DAILY_ROOMS - 1 || next === DAILY_ROOMS ? `<section class="card boss intel"><h2>Scouting report: ${h(run.day.bossName)}</h2>

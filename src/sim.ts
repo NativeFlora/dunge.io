@@ -93,12 +93,17 @@ export interface Foe {
 }
 
 const BOSS_THREAT = 1250;
+/** Infinite-mode foe growth per room past room 5: the measured hero power growth per room plus 10 points (scripts/infinite.ts). */
+export const INF_GROWTH = 1.24;
+/** Test hook: scales every foe's HP and damage (balance scripts measure hero power with it). Always 1 in the game. */
+let probe = 1;
+export const setProbe = (k: number) => { probe = k; };
 
 export function roomFoes(d: Day, n: number): Foe[] {
   const r = mulberry32(seedOf(`${d.date}:room:${n}`));
-  // rooms 1-5 use the calibrated multipliers; infinite rooms keep climbing from rooms 4 and 5
-  const grow = (1 + 0.3 * Math.max(0, n - DAILY_ROOMS)) * Math.pow(1.18, Math.max(0, n - HARD_FROM + 1)); // exponential from room 20
-  const mult = n <= DAILY_ROOMS ? d.diff[n - 1] : (n % DAILY_ROOMS === 0 ? d.diff[4] : d.diff[3] * 1.15) * grow;
+  // rooms 1-5 use the calibrated multipliers. Infinite rooms start from rooms 4 and 5 and then compound (see INF_GROWTH below)
+  const past = Math.max(0, n - DAILY_ROOMS);
+  const mult = n <= DAILY_ROOMS ? d.diff[n - 1] : n % DAILY_ROOMS === 0 ? d.diff[4] : d.diff[3] * 1.15;
   const mk = (t: MonsterType, boss: boolean, m: number, name = t.name, dm = m): Foe => {
     const norm = boss ? Math.sqrt(BOSS_THREAT / (t.hp * t.atk)) : 1;
     const hp = Math.round(t.hp * m * norm);
@@ -114,7 +119,7 @@ export function roomFoes(d: Day, n: number): Foe[] {
   const foes: Foe[] = [];
   if (n % DAILY_ROOMS === 0) {
     const boss = n === DAILY_ROOMS ? d.boss : BOSSES[rint(r, 0, BOSSES.length - 1)];
-    const dmult = (d.diff[5] ?? d.diff[4]) * (n <= DAILY_ROOMS ? 1 : grow);
+    const dmult = d.diff[5] ?? d.diff[4];
     foes.push(mk(boss, true, mult * 0.62, n === DAILY_ROOMS ? d.bossName : `${boss.name} lord`, dmult * 0.62));
     if (n > DAILY_ROOMS) foes.push(mk(top[rint(r, 0, top.length - 1)], false, mult * 0.5));
   } else {
@@ -134,7 +139,7 @@ export function roomFoes(d: Day, n: number): Foe[] {
     foes.forEach(f => { f.hp = f.maxHp = Math.max(1, Math.round(f.hp * hs)); f.atk = Math.round(f.atk * ds); f.mag = Math.round(f.mag * ds); });
   }
   // elites: from room 2, some foes are tougher and their hits leave a condition on you
-  const eliteP = n < 2 ? 0 : n <= DAILY_ROOMS ? 0.2 : 0.3;
+  const eliteP = n < 2 ? 0 : n <= DAILY_ROOMS ? 0.2 : Math.min(0.75, 0.3 + 0.03 * (n - DAILY_ROOMS));
   foes.forEach(f => {
     if (f.boss || r() >= eliteP) return;
     const caster = f.mag > f.atk, pick = r() < 0.5;
@@ -144,8 +149,18 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const k = n >= 4 ? 2 : 1, pool = ELITE_TRAITS.filter(a => !f.abil.includes(a));
     for (let j = 0; j < k; j++) f.abil = [...f.abil, pool.splice(rint(r, 0, pool.length - 1), 1)[0]];
   });
-  // from room 20, some foes hunt you: their hits leave you Tracked
-  if (n >= HARD_FROM) foes.forEach(f => { if (r() < 0.35) f.abil = [...f.abil, 'track']; });
+  // infinite mode: past room 5 the dungeon outgrows any build. Foe HP and damage compound by INF_GROWTH a room
+  // (measured hero growth + 10 points), armour and speed creep up, and more foes are elite, with more traits, and hunt you.
+  if (past > 0) {
+    const g = Math.pow(INF_GROWTH, past), gd = Math.sqrt(g), sp = Math.floor(past / 3);
+    foes.forEach(f => {
+      f.hp = f.maxHp = Math.round(f.hp * g); f.atk = Math.round(f.atk * g); f.mag = Math.round(f.mag * g);
+      f.def = Math.round(f.def * gd); f.res = Math.round(f.res * gd); f.spd += sp;
+      if (f.elite) { const pool = ELITE_TRAITS.filter(a => !f.abil.includes(a)); for (let j = 0; j < Math.floor(past / 8) && pool.length; j++) f.abil = [...f.abil, pool.splice(rint(r, 0, pool.length - 1), 1)[0]]; }
+      if (n >= HARD_FROM && r() < Math.min(0.8, 0.25 + 0.03 * (n - HARD_FROM))) f.abil = [...f.abil, 'track'];
+    });
+  }
+  if (probe !== 1) foes.forEach(f => { f.hp = f.maxHp = Math.max(1, Math.round(f.hp * probe)); f.atk = Math.round(f.atk * probe); f.mag = Math.round(f.mag * probe); });
   return foes;
 }
 

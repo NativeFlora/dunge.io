@@ -186,6 +186,7 @@ export interface Run {
   offers: Offer[];       // what the NPC after the last cleared room sells (fixed on arrival)
   used: string[];        // offers already taken at this stop
   lvPending?: number;    // levels bought on the reward screen, recorded with the next stage
+  freeId?: string;       // the class's free starting-shop pick (Merchant: an item, Scholar: a skill)
   restBar?: number;      // barrier from the Heal reward, spent at the start of the next fight
 }
 
@@ -202,12 +203,19 @@ export function newRun(date: string, cls?: string, d0 = day(date)): Run {
 
 const kindOf = (id: string): 'items' | 'skills' => (ITEMS.some(m => m.id === id) ? 'items' : 'skills');
 
+/** What buying this costs right now: the class's free pick makes the first item (Merchant) or skill (Scholar) free. */
+export function costOf(run: Run, id: string): number | undefined {
+  const k = kindOf(id), p = run.day.price[id];
+  if (p === undefined) return p;
+  return run.day.cls.free === k && !run.freeId && !run.owned[k].includes(id) ? 0 : p;
+}
 /** Starting shop only: it can't be revisited once you enter the dungeon. */
 export function buy(run: Run, id: string): boolean {
-  const k = kindOf(id), cost = run.day.price[id];
+  const k = kindOf(id), cost = costOf(run, id);
   const wallet = k === 'items' ? 'gold' : 'xp';
   if (run.room > 0 || cost === undefined || run.owned[k].includes(id) || run[wallet] < cost || run.dead || run.pending) return false;
   run[wallet] -= cost;
+  if (cost === 0 && run.day.price[id] > 0) run.freeId = id;
   run.owned[k].push(id);
   run.stages[run.room][k].push(id);
   return true;
@@ -221,7 +229,8 @@ export function sell(run: Run, id: string): boolean {
   if ((m.stats?.potions ?? 0) > stats.potions - run.potionsUsed || (m.stats?.revives ?? 0) > stats.revives - run.revivesUsed) return false;
   stage.splice(stage.indexOf(id), 1);
   run.owned[k].splice(run.owned[k].indexOf(id), 1);
-  run[k === 'items' ? 'gold' : 'xp'] += run.day.price[id];
+  if (run.freeId === id) run.freeId = undefined; // a free pick refunds nothing, and frees the slot again
+  else run[k === 'items' ? 'gold' : 'xp'] += run.day.price[id];
   const s = heroStats(run.day, run.owned).stats;
   run.lost = Math.min(run.lost, s.maxHp - 1);
   run.mpLost = Math.min(run.mpLost, s.maxMp);
@@ -504,10 +513,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
           // Battle-start buffs are stronger but only last START_TURNS of your turns.
           const n = curTrig === 'start' ? Math.ceil(a.n * START_BOOST) : a.n;
           s[a.stat] += n; if (curTrig === 'start') timed.push({ stat: a.stat, n, left: START_TURNS });
-          ev('status', `${who}: +${n} ${a.stat.toUpperCase()}${curTrig === 'start' ? ` for ${START_TURNS} turns` : ''}.`, -1, -1, n, false, 'buff'); break;
+          ev('status', `${who}: ${n >= 0 ? '+' : ''}${n} ${a.stat.toUpperCase()}${curTrig === 'start' ? ` for ${START_TURNS} turns` : ''}.`, -1, -1, n, false, 'buff'); break;
         }
         case 'self': hex(a.s, a.n, who); break;
-        case 'gold': run.gold += a.n; ev('gold', `${who}: +${a.n} gold.`, -1, -1, a.n, false, 'gold'); break;
+        case 'gold': run.gold = Math.max(0, run.gold + a.n); ev('gold', `${who}: ${a.n >= 0 ? '+' : ''}${a.n} gold.`, -1, -1, a.n, false, 'gold'); break;
         case 'weaken': {
           let got = 0, at = -1;
           for (const i of targets(a.to, ti)) {
@@ -997,7 +1006,7 @@ export function randomRun(date: string, r: Rng, d = day(date)): Run {
 export function randomShopper(run: Run, r: Rng) {
   const mods = [...run.day.shop.items, ...run.day.shop.skills];
   for (;;) {
-    const ok = mods.filter(m => !run.owned.items.includes(m.id) && !run.owned.skills.includes(m.id) && (ITEMS.includes(m) ? run.gold : run.xp) >= run.day.price[m.id]);
+    const ok = mods.filter(m => !run.owned.items.includes(m.id) && !run.owned.skills.includes(m.id) && (ITEMS.includes(m) ? run.gold : run.xp) >= costOf(run, m.id)!);
     const lv = canLevel(run) && run.xp >= nextLevelCost(run) ? 1 : 0; // a level is one more thing to buy (not before room 1)
     if (!ok.length && !lv) return;
     const k = Math.floor(r() * (ok.length + lv));

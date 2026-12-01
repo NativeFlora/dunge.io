@@ -1,6 +1,6 @@
 import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse } from './data';
 import {
-  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, paceOf,
+  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, paceOf, costOf,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -466,7 +466,7 @@ function startRun() {
 // ---------- shop ----------
 function owned(m: Mod) { return (isItem(m) ? run.owned.items : run.owned.skills).includes(m.id); }
 function boughtNow(m: Mod) { const st = run.stages[run.room]; return (isItem(m) ? st.items : st.skills).includes(m.id); }
-const price = (m: Mod) => run.day.price[m.id];
+const price = (m: Mod) => costOf(run, m.id) ?? run.day.price[m.id];
 function afford(m: Mod) { return (isItem(m) ? run.gold : run.xp) >= price(m); }
 const oneOf = (a: string[]) => a[Math.floor(Math.random() * a.length)];
 let say = '';
@@ -516,7 +516,7 @@ function tile(m: Mod, i: number) {
   const k = kindOf(m);
   const ec = ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m);
   return `<button class="${cls}${k === 'spell' ? ' spellslot' : ''}"${ec ? ` style="--ec:${ec}"` : ''} data-act="buy:${m.id}" data-hover="${m.id}" data-i="${i}" data-tip="${h(modTip(m))}">${syn ? '<i class="spark">✦</i>' : ''}${k === 'item' ? '' : `<span class="kind ${k}">${k}</span>`}${img(spriteOf(m))}
-    <span class="tname">${h(m.name)}</span><span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓ owned' : price(m) + (isItem(m) ? 'g' : 'xp')}</span></button>`;
+    <span class="tname">${h(m.name)}</span><span class="price ${isItem(m) ? 'g' : 'x'}">${own ? '✓ owned' : price(m) === 0 ? 'FREE' : price(m) + (isItem(m) ? 'g' : 'xp')}</span></button>`;
 }
 const kindOf = (m: Mod) => (isItem(m) ? 'item' : spellOf(m.id) ? 'spell' : 'skill');
 /** Everything about one item/skill/spell, plainly, for its tooltip. */
@@ -568,7 +568,7 @@ function htmlShop() {
 /** Light up the carried things that combo with the hovered item/skill. */
 function markCombos(id: string) {
   const m = id ? modById(id) : null;
-  ui.querySelectorAll<HTMLElement>('.kit-i').forEach(k => k.classList.toggle('combo', !!m && k.dataset.id !== id && !!synergy(m, modById(k.dataset.id!))));
+  ui.querySelectorAll<HTMLElement>('.kit-i[data-id]').forEach(k => k.classList.toggle('combo', !!m && k.dataset.id !== id && !!synergy(m, modById(k.dataset.id!))));
 }
 function showDetail(id: string) {
   const el = document.getElementById('detail'); if (!el) return;
@@ -823,8 +823,12 @@ function heroBadgeHtml(hs: string) {
 function kitHtml(r: Run) {
   const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-id="${id}" data-tip="${h(modTip(m, { kit: true }))}">${img(spriteOf(m), 'px')}</span>`; }).join('');
   const skills = r.owned.skills.filter(id => !spellOf(id)), spells = r.owned.skills.filter(id => spellOf(id));
+  // the class ability first, then every NPC boon (levels show in the LV badge instead)
+  const c = r.day.cls;
+  const ability = `<span class="kit-i cl" data-tip="${h(`${c.ability} (${c.name} ability)\n${c.desc}`)}">${img(classSprite(c.id, c.color), 'px')}</span>`;
+  const boons = (r.owned.boons ?? []).filter(id => !/^lv\d+$/.test(id)).map(id => { const m = modById(id); return `<span class="kit-i bn" data-tip="${h(`${m.name} (from a stranger)\n${m.desc}`)}">${img(shapeSprite(boonIcon(m), id), 'px')}</span>`; }).join('');
   const any = r.owned.items.length + r.owned.skills.length;
-  return `<div class="kit">${any ? list(r.owned.items, 'it') + list(skills, 'sk') + list(spells, 'sp') : '<span class="mute small">empty-handed</span>'}</div>`;
+  return `<div class="kit">${ability}${boons}${any ? list(r.owned.items, 'it') + list(skills, 'sk') + list(spells, 'sp') : boons ? '' : '<span class="mute small">empty-handed</span>'}</div>`;
 }
 function badgeHtml(fs: string) {
   return fs.split(' ').filter(Boolean).map(t => {

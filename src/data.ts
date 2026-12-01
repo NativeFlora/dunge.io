@@ -1,4 +1,4 @@
-import { NEW_ITEMS, NEW_SKILLS, NEW_SPELLS, MORE_ITEMS, MORE_SKILLS, MORE_SPELLS } from './content';
+import { NEW_ITEMS, NEW_SKILLS, NEW_SPELLS, MORE_ITEMS, MORE_SKILLS, MORE_SPELLS, WEIRD_ITEMS, WEIRD_SKILLS } from './content';
 export interface Stats {
   maxHp: number; maxMp: number;
   atk: number; def: number;   // physical
@@ -119,6 +119,8 @@ export type ClassId = string;
 export interface HeroClass {
   id: ClassId; name: string; ability: string; desc: string; color: string; stats: Partial<Stats>;
   fx?: Fx[]; spec?: Spec[]; flags?: Flag[]; gold?: number; xp?: number; skin?: string;
+  /** One free pick of this kind from the starting shop. */
+  free?: 'items' | 'skills';
 }
 export const CLASSES: HeroClass[] = [
   { id: 'knight', name: 'Knight', ability: 'Bulwark', desc: 'Take 25% less damage. When hurt: +1 DEF this battle.', color: '#8a9aa8', stats: { maxHp: 20, def: 3, spd: -2, mag: -2 } },
@@ -160,8 +162,8 @@ CLASSES.push(
     { fx: [on('kill', ca.buff('atk', 4), ca.gold(4))] }),
   cl('witch', 'Witch', 'Hex Brew', 'Knows Toxin. Your spells Mark 1 their target.', '#6a4a7a', { mag: 7, maxMp: 14, maxHp: -22, def: -3 },
     { flags: ['sp:toxin'], fx: [on('cast', ca.st('mark', 1))] }),
-  cl('templar', 'Templar', 'Aegis', 'Battle start: barrier 3x DEF. Each block heals you 4.', '#a8a8a0', { def: 5, res: 1, maxHp: 6, spd: -2 },
-    { fx: [on('start', ca.bar('def', 3)), on('block', ca.heal('flat', 4))] }),
+  cl('templar', 'Templar', 'Aegis', 'Battle start: barrier 3x MP. Each block heals you 4.', '#a8a8a0', { def: 5, res: 1, maxHp: 6, spd: -2 },
+    { fx: [on('start', ca.bar('mp', 3)), on('block', ca.heal('flat', 4))] }),
   cl('pyro', 'Pyromancer', 'Kindle', 'Knows Ember. Every hit and every spell Burns 2.', '#e0602a', { mag: 4, maxHp: -18, res: -4 },
     { flags: ['sp:ember'], fx: [on('hit', ca.st('burn', 2)), on('cast', ca.st('burn', 2))] }),
   cl('cryo', 'Cryomancer', 'Hoarfrost', 'Knows Frostbolt. Battle start: Chill 2 on all. Every 2nd turn: Chill 1 on all. Hits deal +3 per Chill on the target.', '#7ab0c8', { res: 4, mag: 3, spd: -1 },
@@ -182,8 +184,8 @@ CLASSES.push(
     { fx: [on('hit', ca.st('bleed', 1))], skin: '#e8dcd8' }),
   cl('ghost', 'Ghost', 'Incorporeal', 'Evade +4, RES +4.', '#b8c8c8', { evade: 5, res: 8, maxHp: -6, atk: -1 }, { skin: '#d8e8e8' }),
   cl('lich', 'Lich', 'Phylactery', 'Revive once per run at full HP. Your spells heal you for 35% of their damage.', '#6a8a7a', { maxHp: -10, mag: 8, revives: 1, def: -1, maxMp: 18 }, { skin: '#d8d0b8' }),
-  cl('merchant', 'Merchant', 'Deep Pockets', 'Start with +60 gold. When a foe falls: +2 gold.', '#b08a3a', { rest: 4, atk: -2 }, { gold: 60, fx: [on('kill', ca.gold(2))] }),
-  cl('scholar', 'Scholar', 'Studious', 'Start with +15 xp.', '#7a6a9a', { mag: 2, maxMp: 5, maxHp: -4, atk: -1 }, { xp: 15 }),
+  cl('merchant', 'Merchant', 'Deep Pockets', 'Your first item from the starting shop is free. When a foe falls: +2 gold.', '#b08a3a', { rest: 4, atk: -2 }, { free: 'items', fx: [on('kill', ca.gold(2))] }),
+  cl('scholar', 'Scholar', 'Studious', 'Your first skill or spell from the starting shop is free.', '#7a6a9a', { mag: 2, maxMp: 5, maxHp: -4, atk: -1 }, { free: 'skills' }),
   cl('dragonborn', 'Dragonborn', 'Fire Breath', 'Every 2nd turn: breathe fire for 1x ATK + Burn 3 on all.', '#a84a2a', { maxHp: 8, atk: 4, def: 2, spd: -2 },
     { fx: [nth('turn', 2, ca.dmg('atk', 1, 'all'), ca.st('burn', 3, 'all'))], skin: '#c8784a' }),
   cl('jester', 'Jester', 'Mayhem', 'Crit +2. Every hit plays a trick: Wet 2, Oil 2 or Shock 2, changing each room.', '#c84a7a', { spd: 4, atk: 2, maxHp: -6, crit: 2 }),
@@ -309,8 +311,8 @@ export const SKILLS: Mod[] = [
   m('phoenix', 'Phoenix Soul', '+', 36, 'Revive once at 50% HP', { revives: 1 }),
 ];
 
-ITEMS.push(...NEW_ITEMS, ...MORE_ITEMS);
-SKILLS.push(...NEW_SKILLS, ...MORE_SKILLS);
+ITEMS.push(...NEW_ITEMS, ...MORE_ITEMS, ...WEIRD_ITEMS);
+SKILLS.push(...NEW_SKILLS, ...MORE_SKILLS, ...WEIRD_SKILLS);
 /** Spell MP cost multiplier (spells were too expensive for caster builds to keep up). */
 export const SPELL_COST = 0.65;
 /** Damage multiplier for the classic damage spells (missile, bolt, drain, frost, fireball). */

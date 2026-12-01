@@ -72,7 +72,7 @@ const WPN: Record<string, [number | string, number, number, Map?, boolean?, bool
   cutlass: [107, 5, 0], axe: [119, 5, 0, undefined, true], hammer: [117, 5, -2, undefined, false, true], mace: [117, 5, -2, { D: '#8b9bb4' }, false, true],
   staff: [130, 5, 0], wand: [129, 5, 0], totem: [130, 5, 0, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 5, 0],
   scythe: ['scythe', 8, 0],
-  bow: [250, 3, 1], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
+  bow: [250, 3, 1, undefined, false, true], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
   claws: ['claws', 12, 11], fist: ['fist', 12, 11], flask: ['flask', 13, 9],
 };
 

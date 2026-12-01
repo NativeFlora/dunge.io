@@ -3,13 +3,13 @@
 **Current skin: drawn with [pxl](https://github.com/NativeFlora/pxl)** (pixel art as code). Every sprite lives in `art/*.px.js`; `npm run art` builds them and packs the PNGs into `src/art.gen.ts` as data URLs, which `src/sprites.ts` and `src/home.ts` look up by name. After adding items, skills or spells, run `npm run artdata` (dumps shapes and colours to `art/gamedata.gen.js`) then `npm run art`. pxl is found at `../pxl/bin/pxl.js` or `$PXL`.
 
 - **Mood:** the world is dark: browns and greys of stone, earth and iron, lit by torches. Only the hero is bright.
-- **Heroes** (`art/heroes.px.js`, 24x24): chibi archetypes from film and fantasy (Arthurian knight, grey-bearded wizard, Robin Hood, Viking, Dracula, plague doctor, mad scientist...), built from a kit in `art/figure.px.js`: a head, a face, hair or a hat, a torso grid, a weapon at the grip and a back piece, each a small grid in material letters. Saturated, hue-shifted ramps (`R()` in `art/lib.px.js`).
-- **Outline:** one dark outline around the whole figure (`outline: "z"`), never inner black lines. Light from the top left.
-- **Monsters** (`art/monsters.px.js`, 24x24) and **bosses** (`art/bosses.px.js`, 32x32): muted ramps, colour only in glinting eyes. Drawn facing right, mirrored to face the hero.
-- **Townsfolk** (`art/npcs.px.js`): the hero kit through `mute()`, one dim signature colour each.
+- **Units** (heroes, foes, townsfolk) are drawn in the manner of small tactics-game units: chunky figures with big helmets, hoods and hats, tiny 1px eyes, and gear that says their role. Each is one 22x22 grid of material letters (`art/kit.px.js`): `s` skin, `h` hair, `m` steel, `a`/`b` cloth, `c` gold, `w` wood, `l` leather, `e` extra, `g` glow, `f` fur; `k` ink, `o` white. A shading pass lights every material from the top left (lit top and left rim, shaded bottom and right, a cast shadow under whatever overlaps it); an uppercase letter forces that material's shadow, its digit its light. One merged outline (`#211419`) around the figure.
+- **Heroes** (`art/heroes.px.js`): bright, saturated, each drawn from its class: the Knight's plume and heater shield, the Pirate's peg leg, the Witch's cat.
+- **Monsters** (`art/monsters.px.js`) and **bosses** (`art/bosses.px.js`, 30x30): muted browns and greys, colour only in eyes, embers and glows. Small things stay small in the grid. Drawn facing right, mirrored to face the hero.
+- **Townsfolk** (`art/npcs.px.js`): muted, each reads as its trade (the cook's toque and ladle, the jeweler's loupe and gem).
 - **Items** (`art/shapes.px.js`, 16x16): iron, wood, leather, brass and bone, with the item's colour (gem, liquid, enchantment) as the accent; an effect colour tints the metal when there is no gem.
 - **Skills:** a rune glyph lit in the skill's colour on a dark stone tablet. **Spells:** the glowing effect on a dark orb.
-- **World** (`art/world.px.js`): the arena wall and floor, the page's brick tile, and the home scene's tiling strips (mountains, hills, grass, earth) and the cliff door.
+- **World** (`art/world.px.js`): the arena wall and floor, the page's brick tile, the home scene's tiling strips (mountains, hills, grass, earth) and the cliff door, and `ui_frame`, the iron-bound stone nine-slice every panel is framed with.
 
 ## Earlier styles
 

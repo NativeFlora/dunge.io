@@ -579,6 +579,11 @@ button.primary { background: #e0a040 !important; color: #2a1c14 !important; box-
 .alm-card { box-shadow: 0 0 0 3px #6a5040, 6px 6px 0 #141012 !important; }
 .nav button.on { background: #7a5e48 !important; color: #f8ecd8 !important; }
 .ctl button.on { border-color: #c8a060 !important; color: #f0d8a0 !important; }
+/* pxl frames: iron-bound stone nine-slice (art/world.px.js ui_frame) around a slate fill */
+.card, .hud, .bar-top { border: 16px solid transparent !important; border-image: var(--k-frame) 8 fill / 16px / 0 stretch !important; background: none !important;
+  box-shadow: 6px 6px 0 rgba(0,0,0,.45) !important; padding: 10px 12px !important; image-rendering: pixelated; }
+.stage { border: 16px solid transparent !important; border-image: var(--k-frame) 8 / 16px / 0 stretch !important; box-shadow: inset 0 0 60px rgba(0,0,0,.55), 6px 6px 0 rgba(0,0,0,.45) !important; }
+.stat, .tile, .offer, .choice, .board li, .place div, .kit, .alm-card { background-color: #1e1a1c !important; box-shadow: inset 2px 2px 0 #3a3236, inset -2px -2px 0 #120e10 !important; }
 .unit .nm span { background: rgba(30,24,22,.88); color: #ece4d6; padding: 1px 5px; box-shadow: 0 0 0 2px #141012; }
 
 /* mobile arena: the room keeps its size; fitArena() shrinks the sprites until every unit fits */

@@ -142,3 +142,22 @@ sprite("home_door", { w: 112, h: 104 }, (c) => {
   for (let x = 44; x < 86; x++) { c.px(x, 102, AR[2]); c.px(x, 103, AR[1]) }
   torch(c, 40, 66, 22); torch(c, 88, 66, 22)
 })
+// UI panel: a nine-slice frame (slice 8) of dark iron-bound stone around a slate fill, corner plates with a rivet.
+sprite("ui_frame", { w: 24, h: 24 }, (c) => {
+  const S = R("#4a4044", { k: .7, shift: 8 }), FILL = "#262022", INNER = "#1a1517"
+  for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+    const d = Math.min(x, y, 23 - x, 23 - y)
+    let col = FILL
+    if (d === 0) col = "#141012"
+    else if (d === 1) col = x === d || y === d ? S[3] : S[0]
+    else if (d < 6) col = hash(x, y, 21) < .12 ? S[1] : S[2]
+    else if (d === 6) col = x === d || y === d ? S[0] : S[3]
+    else if (d === 7) col = INNER
+    c.px(x, y, col)
+  }
+  const IR = R("#6a6266", { k: .7 })
+  for (const [ox, oy] of [[1, 1], [16, 1], [1, 16], [16, 16]]) {
+    for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) c.px(ox + i, oy + j, i === 0 || j === 0 ? IR[3] : i === 6 || j === 6 ? IR[0] : IR[2])
+    c.px(ox + 3, oy + 3, "#a8a0a0"); c.px(ox + 4, oy + 4, IR[0]); c.px(ox + 2, oy + 2, IR[3])
+  }
+})

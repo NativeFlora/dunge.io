@@ -1,6 +1,6 @@
 import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse } from './data';
 import {
-  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, paceOf, costOf, resume, Save,
+  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, MAX_LEVEL, paceOf, costOf, resume, Save,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -691,6 +691,7 @@ const CHOICES: Choice[] = ['loot', 'purse', 'heal'];
 const lvTag = (r: Run) => {
   const L = levelOf(r), c = nextLevelCost(r);
   if (r !== run || watching || mode === 'battle') return `<span class="lv">LV ${L}</span>`;
+  if (L >= MAX_LEVEL) return `<span class="lv">LV ${L} · max</span>`;
   if (!canLevel(r)) return `<span class="lv">LV ${L}</span><button class="lvbtn" disabled data-tip="${h('Levels unlock inside the dungeon: room 1 is fought at level 1.')}">LV ${L + 1}: after room 1</button>`;
   const ok = r.xp >= c;
   return `<span class="lv">LV ${L}</span><button class="lvbtn ${ok ? 'ready' : ''}" data-act="lvl" ${ok ? '' : 'disabled'} data-tip="${h(`Level up: ${levelText(L + 1)}. From the next room.`)}">${ok ? `▲ Level up · ${c} xp` : `LV ${L + 1}: ${c} xp`}</button>`;

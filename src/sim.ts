@@ -933,7 +933,8 @@ export function choose(run: Run, c: Choice) {
 export const levelOf = (run: Run) => 1 + (run.owned.boons ?? []).filter(b => b.startsWith('lv')).length;
 export const nextLevelCost = (run: Run) => levelCost(levelOf(run) + 1);
 /** Levels unlock once you are in the dungeon: room 1 is always fought at level 1. */
-export const canLevel = (run: Run) => run.room > 0 && !run.dead;
+export const MAX_LEVEL = 41; // boons exist for levels 2-41
+export const canLevel = (run: Run) => run.room > 0 && !run.dead && levelOf(run) < MAX_LEVEL;
 /** Buy a level with xp, any time outside battle after room 1. Its stats count from the next fight on. */
 export function levelUp(run: Run, record = true): boolean {
   const c = nextLevelCost(run);

@@ -378,8 +378,8 @@ function drawHome() {
     <div class="home-cta">
       <h1 class="home-title">dunge<b>.</b>io</h1>
       <p class="home-sub">A new dungeon every day · ${DAILY_ROOMS} rooms · one boss · one ranked run</p>
-      <div class="home-btns"><button class="primary delve" data-home="delve">▼ Delve ▼</button>${me ? '<button class="lbtn" data-home="board">Leaderboard</button>' : ''}</div>
-      <p class="home-note">${readSave() ? `<b>Run in progress</b> (room ${(readSave()!.choices.length + 1)}). Delve to carry on. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
+      <div class="home-btns">${readSave() ? `<button class="primary delve" data-home="delve">▼ Continue delve ▼</button><button class="lbtn" data-home="new" data-tip="Start over. Your saved run is submitted as today's score.">New delve</button>` : '<button class="primary delve" data-home="delve">▼ Delve ▼</button>'}${me ? '<button class="lbtn" data-home="board">Leaderboard</button>' : ''}</div>
+      <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${(readSave()!.choices.length + 1)}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
     </div>`;
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);
 }
@@ -397,9 +397,9 @@ function pan(y: number, ms = 1000) {
 }
 let panning = false;
 /** Leave the field: show the game below, pan down to it, then drop the field from the page. */
-async function leaveHome(to: 'delve' | 'board') {
+async function leaveHome(to: 'delve' | 'board' | 'new') {
   if (panning || homeEl.hidden) return; panning = true;
-  if (to === 'board') { mode = 'board'; render(); } else if (!resumeSave()) preview(DATE);
+  if (to === 'board') { mode = 'board'; render(); } else if (to === 'new' || !resumeSave()) preview(DATE);
   document.body.classList.remove('at-home'); // the game below only exists once you Delve
   sfx('room');
   await pan(homeEl.offsetHeight, 1100);
@@ -419,7 +419,7 @@ async function goHome() {
   await pan(0, 1000); panning = false;
   document.body.classList.add('at-home');
 }
-homeEl.addEventListener('click', e => { const t = (e.target as HTMLElement).closest('[data-home]') as HTMLElement | null; if (t) leaveHome(t.dataset.home as 'delve' | 'board'); });
+homeEl.addEventListener('click', e => { const t = (e.target as HTMLElement).closest('[data-home]') as HTMLElement | null; if (t) leaveHome(t.dataset.home as 'delve' | 'board' | 'new'); });
 let homeResize = 0;
 window.addEventListener('resize', () => { if (homeEl.hidden || panning) return; clearTimeout(homeResize); homeResize = window.setTimeout(drawHome, 200); });
 
@@ -458,8 +458,8 @@ function htmlTitle() {
   </section>
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
-    ${!isRandom() && readSave() ? `<div class="mute small">You have a run in progress (room ${readSave()!.choices.length + 1}). Starting a new one submits it as your score for today.</div>` : ''}
-    <div class="btns" style="margin-top:0">${!isRandom() && readSave() ? '<button class="primary" data-act="resume">Continue saved run</button>' : ''}<button class="${!isRandom() && readSave() ? '' : 'primary'}" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
+    ${readSave() ? `<div class="mute small">You have a run in progress (room ${readSave()!.choices.length + 1}). Starting a new one submits it as your score for today.</div>` : ''}
+    <div class="btns" style="margin-top:0">${readSave() ? '<button class="primary" data-act="resume">Continue delve</button>' : ''}<button class="${readSave() ? '' : 'primary'}" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
     <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
@@ -503,7 +503,7 @@ function keepName() {
 function preview(date: string, cls?: string) { keepName(); runDate = date; run = newRun(runDate, cls); view = { run, name }; mode = 'title'; render(); }
 function startRun() {
   keepName(); speed = 1;
-  if (!isRandom()) submitSave(); // no quitting out of a bad run to retry it
+  submitSave(); // a new run (daily or random) overrides the saved one: it is scored as it stands, no retries
   run = newRun(runDate, run.cls); view = { run, name }; infinite = false; cursor = 0; hover = '';
   mode = 'shop'; say = ''; render();
 }
@@ -762,8 +762,8 @@ function setupArena(foes: Foe[], ev: Ev) {
   </div>
   <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span>${lvTag(view.run)}</div>
     <div id="a-hp" class="m"></div><div id="a-mp" class="m"></div><div class="badges hb" id="a-hs" aria-label="Conditions on you"></div><div class="hstats" id="a-st"></div>${kitHtml(view.run)}</div>
-  <div class="log" id="a-log"></div>
-  ${controls()}`;
+  ${watching ? '' : '<div class="log" id="a-log"></div>'}
+  ${controls()}`; // replays: no mini log (the replay log beside the arena has every line), controls right under the stats
   refreshCtl();
   fitArena();
 }
@@ -835,7 +835,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   byId('a-k')!.textContent = String(shownKills);
   const ban = byId('a-ban')!;
   ban.textContent = f.banner?.[0] ?? ''; ban.className = 'banner ' + (f.banner ? 'on ' + f.banner[1] : '');
-  byId('a-log')!.innerHTML = log.slice(-3).map((l, i, a) => `<div class="${i === a.length - 1 ? '' : 'old'}">${h(l)}</div>`).join('');
+  const lg = byId('a-log'); if (lg) lg.innerHTML = log.slice(-3).map((l, i, a) => `<div class="${i === a.length - 1 ? '' : 'old'}">${h(l)}</div>`).join('');
   f.pops?.forEach(popAt);
 }
 

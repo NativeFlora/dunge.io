@@ -176,7 +176,7 @@ CLASSES.push(
     { fx: [on('start', ca.st('bleed', 5, 'all')), on('hit', ca.gold(1))] }),
   cl('valkyrie', 'Valkyrie', 'Chooser of the Slain', 'Once per battle, survive a killing blow at 1 HP. +50% ATK below 50% HP.', '#d0d8e0', { maxHp: 18, atk: 2, def: 1, rage: 0.5 },
     { flags: ['lastStand'] }),
-  cl('fallen', 'Fallen Angel', 'Broken Halo', 'Battle start: Burn equal to your MAG on every foe, and on you. Burn on you becomes barrier instead (Burn x MAG).', '#5a5a6a', { mag: 5, res: 3, maxHp: -2, def: -1 },
+  cl('fallen', 'Fallen Angel', 'Broken Halo', 'Battle start: Burn equal to your MAG on every foe, and on you. Burn on you becomes barrier instead.', '#5a5a6a', { mag: 5, res: 3, maxHp: -2, def: -1 },
     { spec: ['fallen'] }),
   cl('goblin', 'Goblin Deserter', 'Cut and Run', 'Evade +3. Each evade stabs the attacker (0.8x ATK) and pockets 2 gold.', '#7a9a3a', { evade: 4, spd: 3, maxHp: -20, atk: -4 },
     { fx: [on('evade', ca.dmg('atk', 0.8), ca.gold(2))], skin: '#8ab04a' }),
@@ -337,6 +337,17 @@ for (const m of [...ITEMS, ...SKILLS]) {
 }
 for (const m of ITEMS) if (ITEM_PRICE[m.id] !== undefined) m.cost = ITEM_PRICE[m.id];
 for (const m of SKILLS) if (SKILL_PRICE[m.id] !== undefined) m.cost = SKILL_PRICE[m.id];
+/** Stretch each price category's scale around its median: cheap things stay cheap, strong things cost more. 1 = as set. */
+export const PRICE_STRETCH = { items: 1.3, skills: 1.3 };
+const stretch = (ms: Mod[], k: number, floor: number) => {
+  if (k === 1) return;
+  const cs = ms.map(m => m.cost).sort((a, b) => a - b), med = cs[cs.length >> 1];
+  for (const m of ms) m.cost = Math.max(floor, Math.round(med * (m.cost / med) ** k));
+};
+/** Multiply a whole category (a longer scale with the same ratios). 1 = as set. */
+export const PRICE_SCALE = { items: 1.3, skills: 2 };
+for (const [ms, k] of [[ITEMS, PRICE_SCALE.items], [SKILLS.filter(m => SKILL_PRICE[m.id] !== undefined), PRICE_SCALE.skills]] as const) if (k !== 1) for (const m of ms) m.cost = Math.max(2, Math.round(m.cost * k));
+stretch(ITEMS, PRICE_STRETCH.items, 2); stretch(SKILLS, PRICE_STRETCH.skills, 3);
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored' | 'track'

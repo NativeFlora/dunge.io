@@ -285,7 +285,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0 };
   let haloN = 0;
   const hex = (k: HeroCond, n: number, f: Foe | string) => {
-    if (k === 'burn' && spec.has('fallen')) { const b = addBarrier(`halo${haloN++}`, n * s.mag); ev('shield', `Your broken halo turns Burn ${n} into ${b} barrier.`, -1, -1, b, true); return; }
+    if (k === 'burn' && spec.has('fallen')) { const b = addBarrier(`halo${haloN++}`, n); ev('shield', `Your broken halo turns Burn ${n} into ${b} barrier.`, -1, -1, b, true); return; }
     if (k === 'poison') poison = Math.min(12, poison + n); else H[k] = Math.min(k === 'tracked' ? 1 : 12, H[k] + n);
     const by = typeof f === 'string' ? f : cap(the(f));
     ev('status', `${by} leaves you ${k === 'tracked' ? 'Tracked' : `${HERO_COND[k]} ${n}`}.`, -1, -1, n, false, k);

@@ -4,7 +4,7 @@ import {
   spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
-import { BOONS, levelCost, Offer, offersAt, npcAt } from './npc';
+import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
 
 export interface Build { items: string[]; skills: string[]; boons?: string[]; npc?: string[]; lv?: number }
@@ -74,7 +74,8 @@ export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag
   d.cls.fx?.forEach(f => fx.push({ fx: f, src: d.cls.ability, pet: !!f.say, count: 0 }));
   d.cls.spec?.forEach(x => spec.add(x));
   for (const m of [...owned.items, ...owned.skills, ...(owned.boons ?? [])].map(modById)) {
-    for (const [k, v] of Object.entries(m.stats ?? {})) (stats as any)[k] += v as number;
+    const lv = /^lv\d+$/.test(m.id) ? levelGain(+m.id.slice(2), d.cls) : m.stats; // levels grow by class
+    for (const [k, v] of Object.entries(lv ?? {})) (stats as any)[k] += v as number;
     m.flags?.forEach(f => flags.add(f));
     m.fx?.forEach(f => fx.push({ fx: f, src: m.name, pet: !!f.say, count: 0 }));
     m.spec?.forEach(x => spec.add(x));
@@ -150,9 +151,9 @@ export function roomFoes(d: Day, n: number): Foe[] {
     for (let j = 0; j < k; j++) f.abil = [...f.abil, pool.splice(rint(r, 0, pool.length - 1), 1)[0]];
   });
   // infinite mode: past room 5 the dungeon outgrows any build. Foe HP and damage compound by INF_GROWTH a room
-  // (measured hero growth + 10 points), armour and speed creep up, and more foes are elite, with more traits, and hunt you.
+  // (measured hero growth + 10 points), armour climbs, speed climbs quadratically, and more foes are elite, with more traits, and hunt you.
   if (past > 0) {
-    const g = Math.pow(INF_GROWTH, past), gd = Math.sqrt(g), sp = Math.floor(past / 3);
+    const g = Math.pow(INF_GROWTH, past), gd = Math.sqrt(g), sp = Math.round(0.3 * past * past + past / 3); // speed tracks the fastest builds (about 0.3 x rooms past 5, squared)
     foes.forEach(f => {
       f.hp = f.maxHp = Math.round(f.hp * g); f.atk = Math.round(f.atk * g); f.mag = Math.round(f.mag * g);
       f.def = Math.round(f.def * gd); f.res = Math.round(f.res * gd); f.spd += sp;

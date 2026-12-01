@@ -7,14 +7,19 @@ import { Rng, mulberry32, seedOf, shuffle } from './rng';
 const B = (id: string, name: string, desc: string, icon: string, stats?: Partial<Stats>, fx?: Fx[], flags?: Flag[]): Mod =>
   ({ id, name, glyph: '*', cost: 0, desc, stats, fx, flags, icon } as Mod & { icon: string });
 const st = (s: Status, n: number, to: 'target' | 'all' | 'highest' = 'target') => ({ k: 'st' as const, s, n, to });
-/** Levels: reaching level L costs 10*L xp (2 -> 20, 3 -> 30...). Gains grow 25% per level so a level stays a great buy. */
+/** Levels: reaching level L costs 10*L xp (2 -> 20, 3 -> 30...). Gains grow 25% per level so a level stays a great buy.
+ * Each class levels its own way: stats its class bonus raises grow 35% faster, stats its class lowers grow 35% slower. */
 export const levelCost = (to: number) => 10 * to;
-export const levelGain = (to: number) => {
-  const k = 1 + 0.25 * (to - 2), r = (x: number) => Math.round(x * k);
-  return { maxHp: r(25), maxMp: r(8), atk: r(5), def: r(4), mag: r(5), res: r(4), spd: r(2) };
+const LV_BASE = { maxHp: 20, maxMp: 6.4, atk: 4, def: 3.2, mag: 4, res: 3.2, spd: 1.6 }; // 80% of the old gains
+export const levelGain = (to: number, cls?: { stats: Partial<Stats> }) => {
+  const k = 1 + 0.25 * (to - 2);
+  const tilt = (s: keyof typeof LV_BASE) => { const v = cls?.stats[s] ?? 0; return v > 0 ? 1.35 : v < 0 ? 0.65 : 1; };
+  const g = {} as Record<keyof typeof LV_BASE, number>;
+  for (const s of Object.keys(LV_BASE) as (keyof typeof LV_BASE)[]) g[s] = Math.round(LV_BASE[s] * k * tilt(s));
+  return g;
 };
 const gainText = (g: ReturnType<typeof levelGain>) => `+${g.maxHp} HP, +${g.maxMp} MP, +${g.atk} ATK, +${g.def} DEF, +${g.mag} MAG, +${g.res} RES, +${g.spd} SPD`;
-export const levelText = (to: number) => gainText(levelGain(to));
+export const levelText = (to: number, cls?: { stats: Partial<Stats> }) => gainText(levelGain(to, cls));
 export const BOONS: Mod[] = [
   ...Array.from({ length: 40 }, (_, i) => B(`lv${i + 2}`, `Level ${i + 2}`, levelText(i + 2), 'crown', levelGain(i + 2))),
   B('b_atk3', 'Honed Edge', '+3 ATK', 'sword', { atk: 3 }), B('b_atk6', 'Tempered Edge', '+6 ATK', 'sword', { atk: 6 }), B('b_atk10', 'Masterwork Edge', '+10 ATK', 'axe', { atk: 10 }),

@@ -68,7 +68,7 @@ function resumeSave(): boolean {
   const sv = readSave(); if (!sv) return false;
   const r = resume(sv);
   if (typeof r === 'string') { clearSave(); return false; }
-  runDate = DATE; run = r; name = sv.name; infinite = !!sv.infinite; view = { run, name }; cursor = 0; hover = ''; say = '';
+  speed = 1; runDate = DATE; run = r; name = sv.name; infinite = !!sv.infinite; view = { run, name }; cursor = 0; hover = ''; say = '';
   mode = run.pending ? 'choice' : run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc';
   render(); return true;
 }
@@ -694,7 +694,7 @@ const lvTag = (r: Run) => {
   if (L >= MAX_LEVEL) return `<span class="lv">LV ${L} · max</span>`;
   if (!canLevel(r)) return `<span class="lv">LV ${L}</span><button class="lvbtn" disabled data-tip="${h('Levels unlock inside the dungeon: room 1 is fought at level 1.')}">LV ${L + 1}: after room 1</button>`;
   const ok = r.xp >= c;
-  return `<span class="lv">LV ${L}</span><button class="lvbtn ${ok ? 'ready' : ''}" data-act="lvl" ${ok ? '' : 'disabled'} data-tip="${h(`Level up: ${levelText(L + 1)}. From the next room.`)}">${ok ? `▲ Level up · ${c} xp` : `LV ${L + 1}: ${c} xp`}</button>`;
+  return `<span class="lv">LV ${L}</span><button class="lvbtn ${ok ? 'ready' : ''}" data-act="lvl" ${ok ? '' : 'disabled'} data-tip="${h(`Level up: ${levelText(L + 1, r.day.cls)}. From the next room.`)}">${ok ? `▲ Level up · ${c} xp` : `LV ${L + 1}: ${c} xp`}</button>`;
 };
 let lvFlash = false;
 function htmlChoice() {
@@ -1060,7 +1060,7 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
 async function watch(e: Entry) {
   const my = ++token;
   backTo = mode === 'board' ? 'board' : 'end'; paused = false;
-  watching = e; mode = 'battle'; rlOpen(true); render(); window.scrollTo(0, 0);
+  speed = 1; watching = e; mode = 'battle'; rlOpen(true); render(); window.scrollTo(0, 0);
   rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
   const r = newRun(DATE, e.cls);
   view = { run: r, name: e.name };
@@ -1099,7 +1099,8 @@ async function watch(e: Entry) {
   await sleep(2000);
   if (my === token) stopWatching();
 }
-function stopWatching() { rlOpen(false); token++; watching = null; paused = false; view = { run, name }; mode = backTo; render(); }
+function stopWatching() {
+  speed = 1; rlOpen(false); token++; watching = null; paused = false; view = { run, name }; mode = backTo; render(); }
 
 // ---------- victory / end ----------
 function htmlVictory() {

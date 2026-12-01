@@ -737,6 +737,8 @@ button, [data-act], [data-bact], [data-nav], [data-alm] { touch-action: manipula
 /* ---- touch devices: a mute button only; the device's own buttons set the volume ---- */
 @media (hover: none) and (pointer: coarse) { #snd-vol { display: none !important; } }
 .kit-i.cl { border-color: #e8c25a; } .kit-i.bn { border-color: #6ee87a; }
+.warn-wrap { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(10,8,6,.72); }
+.warn { max-width: 460px; width: 100%; } .warn p { margin: 8px 0 14px; } .warn .btns { justify-content: center; }
 </style>
 </head>
 <body>

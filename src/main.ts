@@ -72,6 +72,15 @@ function resumeSave(): boolean {
   mode = run.pending ? 'choice' : run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc';
   render(); return true;
 }
+/** Before a new run overrides today's ranked save: say what happens and let them back out. */
+function warnOverride() {
+  const sv = readSave()!; document.getElementById('warn')?.remove();
+  const el = document.createElement('div'); el.id = 'warn'; el.className = 'warn-wrap';
+  el.innerHTML = `<div class="warn card" role="dialog" aria-modal="true" aria-labelledby="warn-h"><h2 id="warn-h">Submit your daily run?</h2>
+    <p>You have a run in progress (room ${sv.choices.length + 1}). Starting a new run ends it and submits it as today's ranked score. Every run after that is practice.</p>
+    <div class="btns"><button class="primary" data-act="warnno">Keep my run</button><button data-act="warnyes">Submit and start new</button></div></div>`;
+  ui.appendChild(el); (el.querySelector('[data-act="warnno"]') as HTMLButtonElement).focus();
+}
 /** A new daily run while a save exists: the saved run is scored and submitted as it stands. */
 function submitSave() {
   const sv = readSave(); if (!sv) return;
@@ -1157,7 +1166,9 @@ function copyShare() {
 // ---------- input ----------
 function act(a: string) {
   const [k, v] = a.split(':');
-  if (k === 'start') startRun();
+  if (k === 'start') { if (readSave() && !store.board().some(e => e.ranked)) warnOverride(); else startRun(); }
+  else if (k === 'warnno') document.getElementById('warn')?.remove();
+  else if (k === 'warnyes') { document.getElementById('warn')?.remove(); startRun(); }
   else if (k === 'cls') preview(runDate, v);
   else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); if (ok) writeSave(); sfx(ok ? 'buy' : 'click'); say = ok ? (npcOf(run).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
   else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }

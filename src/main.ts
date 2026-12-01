@@ -708,8 +708,8 @@ function htmlChoice() {
   ${heroBar()}
   <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
-    ${lootOwned(run) ? card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), `You already own one. Take its value instead: +${loot.cost} gold.`, `+${loot.cost} gold`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} gold.`)
-      : card('loot', 0, img(itemSprite(loot.id), 'px big'), h(loot.name), paintText(loot.desc), `free · usually ${loot.cost} gold`, modTip(loot))}
+    ${lootOwned(run) ? card('loot', 0, img(skillSprite(loot.id), 'px big'), h(loot.name), `You already own one. Take its value instead: +${loot.cost} xp.`, `+${loot.cost} xp`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} xp.`)
+      : card('loot', 0, img(skillSprite(loot.id), 'px big'), h(loot.name), paintText(loot.desc), `free · usually ${loot.cost} xp`, modTip(loot))}
     ${card('purse', 1, img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it with the folk between rooms, or keep it.', `${(p.gold * SCORE.gold).toLocaleString()} pts if unspent`)}
     ${card('heal', 2, img(itemSprite('potion'), 'px big'), 'Heal to full + barrier', `${hpOf(run) >= maxHp ? 'Already at full HP, but' : `Recover all ${maxHp - hpOf(run)} missing HP, and`} start the next fight with ${Math.round(maxHp / 2)} barrier.`, `HP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp} · barrier ${Math.round(maxHp / 2)}`)}
   </section>
@@ -722,7 +722,7 @@ function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, m
   ${heroBar()}
   <section class="hero-band win"><h1>Boss slain</h1><p class="lede">The boss drops everything: take all three rewards.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
-    ${lootOwned(run) ? tile(img(itemSprite(loot.id), 'px big'), h(loot.name), `Already owned: +${loot.cost} gold.`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} gold.`) : tile(img(itemSprite(loot.id), 'px big'), h(loot.name), paintText(loot.desc), modTip(loot))}
+    ${lootOwned(run) ? tile(img(skillSprite(loot.id), 'px big'), h(loot.name), `Already owned: +${loot.cost} xp.`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} xp.`) : tile(img(skillSprite(loot.id), 'px big'), h(loot.name), paintText(loot.desc), modTip(loot))}
     ${tile(img(coinSprite(), 'px big'), `+${p.gold} gold, +${p.xp} xp`, 'Spend it, or keep it for points.', `+${p.gold} gold, +${p.xp} xp\nWorth ${(p.gold * SCORE.gold).toLocaleString()} points if unspent.`)}
     ${tile(img(itemSprite('potion'), 'px big'), 'Heal to full + barrier', `HP ${hpOf(run)} → ${maxHp}, barrier ${Math.round(maxHp / 2)} next fight`, `Heal to full\nHP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}, and ${Math.round(maxHp / 2)} barrier at the start of the next fight.`)}
   </section>
@@ -1159,7 +1159,7 @@ function htmlEnd() {
 }
 function shareText() {
   const path = Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
-    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : run.choices[i] === 'loot' ? '🗡️' : run.choices[i] === 'purse' ? '🪙' : run.choices[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
+    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : run.choices[i] === 'loot' ? '📜' : run.choices[i] === 'purse' ? '🪙' : run.choices[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
   return `dunge.io ${isRandom() ? 'random delve' : DATE}\n${lastFinal.total.toLocaleString()} pts · ${run.room} rooms\n${path}`;
 }
 function copyShare() {

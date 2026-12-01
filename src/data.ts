@@ -348,6 +348,9 @@ const stretch = (ms: Mod[], k: number, floor: number) => {
 export const PRICE_SCALE = { items: 1, skills: 1 };
 for (const [ms, k] of [[ITEMS, PRICE_SCALE.items], [SKILLS.filter(m => SKILL_PRICE[m.id] !== undefined), PRICE_SCALE.skills]] as const) if (k !== 1) for (const m of ms) m.cost = Math.max(2, Math.round(m.cost * k));
 stretch(ITEMS, PRICE_STRETCH.items, 2); stretch(SKILLS, PRICE_STRETCH.skills, 3);
+/** Pull every price this fraction of the way toward the dearest in its category: compresses the cheap end up. */
+export const PRICE_PULL = { items: 0, skills: 0.5 };
+for (const [ms, k] of [[ITEMS, PRICE_PULL.items], [SKILLS, PRICE_PULL.skills]] as const) if (k) { const top = Math.max(...ms.map(m => m.cost)); for (const m of ms) m.cost = Math.round(m.cost + k * (top - m.cost)); }
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored' | 'track'

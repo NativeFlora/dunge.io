@@ -923,15 +923,17 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 const HERO_COND: Record<HeroCond, string> = { bleed: 'Bleeding', mark: 'Marked', burn: 'Burning', chill: 'Chilled', poison: 'Poisoned', tracked: 'Tracked', shock: 'Shocked' };
 const STATUS_LABEL: Record<Status, string> = { burn: 'Burn', chill: 'Chill', shock: 'Shock', poison: 'Poison', bleed: 'Bleed', wet: 'Wet', oil: 'Oil', mark: 'Mark', confuse: 'Confusion', tracked: 'Tracked' };
 
-/** The free item after clearing room n. Fixed for the day, whatever the hero owns or plays as. */
+/** The free skill or spell after clearing room n. Fixed for the day, whatever the hero owns or plays as.
+ *  The pool opens up room by room at the same pace as the old item loot (cheapest skills first). */
 export function lootFor(run: Run, n = run.room): Mod {
   const r = mulberry32(seedOf(`${run.day.date}:loot:${n}`));
-  const pool = ITEMS.filter(m => m.cost <= 30 + 12 * n);
-  return pool[Math.floor(r() * pool.length)] ?? ITEMS[0];
+  const share = ITEMS.filter(m => m.cost <= 30 + 12 * n).length / ITEMS.length;
+  const pool = [...SKILLS].sort((a, b) => a.cost - b.cost || (a.id < b.id ? -1 : 1)).slice(0, Math.max(1, Math.round(share * SKILLS.length)));
+  return pool[Math.floor(r() * pool.length)];
 }
-/** Loot the hero already owns is paid out as its shop value in gold instead. */
-export const lootOwned = (run: Run, n = run.room) => run.owned.items.includes(lootFor(run, n).id);
-const takeLoot = (run: Run, n: number) => { const m = lootFor(run, n); if (run.owned.items.includes(m.id)) run.gold += m.cost; else run.owned.items.push(m.id); };
+/** Loot the hero already owns is paid out as its value in xp instead. */
+export const lootOwned = (run: Run, n = run.room) => run.owned.skills.includes(lootFor(run, n).id);
+const takeLoot = (run: Run, n: number) => { const m = lootFor(run, n); if (run.owned.skills.includes(m.id)) run.xp += m.cost; else run.owned.skills.push(m.id); };
 
 /** The Heal reward also grants barrier equal to half max HP for the next fight. */
 export const restBarOf = (run: Run) => Math.round(heroStats(run.day, run.owned).stats.maxHp / 2);

@@ -12,7 +12,7 @@ import { boardDb, boardUid } from './board';
 
 import { kArena, kWall } from './kenney';
 import { homeScene, startWalkers } from './home';
-import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid } from './audio';
+import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
 const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
@@ -182,7 +182,7 @@ const KW_COL: Record<string, string> = {};
   for (const [k, v] of Object.entries(STATUS_INFO)) { KW_COL[v.name] = v.color; if (adj[k]) KW_COL[adj[k]] = v.color; }
   KW_COL.Frozen = KW_COL.frozen = '#8ae0ff';
   for (const r of REACTIONS) KW_COL[r[0]] = REACT_COLOR[r[0]] ?? '#feae34';
-  Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#8b9bb4', MAG: '#d176d0', RES: '#5ab8e8', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#4a8aff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#e84537', Rest: '#43c08a', Revive: '#ff706d', Spell: '#9b6cff' });
+  Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#a8b6cc', MAG: '#d176d0', RES: '#5ab8e8', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#6a9cff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#ff6a55', Rest: '#43c08a', Revive: '#ff706d', Spell: '#b08cff' });
 }
 const KW_RE = new RegExp(`\\b(${Object.keys(KW_COL).sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
 /** Escape, then colour every keyword. */
@@ -480,15 +480,23 @@ function toggleMod(m: Mod) {
   else if (buy(run, m.id)) { say = oneOf(SHOP_BUY); sfx('buy'); } else { say = oneOf(SHOP_POOR); sfx('click'); }
   render();
 }
-/** Jump King-style speech bubble; the text types itself out once. */
-const talk = (text: string, tail: 'left' | 'down' = 'left') => `<div class="talk ${tail}" data-say="${h(text)}"><span></span></div>`;
+/** Jump King-style speech bubble; the text types itself out once, mumbled aloud in the speaker's own voice. */
+const talk = (text: string, tail: 'left' | 'down' = 'left', voice = 'mumble') => `<div class="talk ${tail}" data-say="${h(text)}" data-voice="${h(voice)}"><span></span></div>`;
+/** A speaker's base pitch: fixed per name, from a low grumble to a squeak. */
+const voicePitch = (who: string) => { let x = 7; for (const c of who) x = (x * 31 + c.charCodeAt(0)) >>> 0; return 120 + (x % 260); };
 let typed = '';
 function typeTalk() {
   document.querySelectorAll<HTMLElement>('.talk').forEach(el => {
     const text = el.dataset.say ?? '', out = el.querySelector('span')!;
     if (text === typed) { out.textContent = text; return; }
     typed = text; let k = 0;
-    const tick = () => { if (!el.isConnected) return; out.textContent = text.slice(0, ++k); if (k < text.length) setTimeout(tick, 22); };
+    const pitch = voicePitch(el.dataset.voice ?? ''), quiet = mode === 'battle';
+    const tick = () => {
+      if (!el.isConnected) return;
+      const ch = text[k]; out.textContent = text.slice(0, ++k);
+      if (!quiet && /[a-z0-9]/i.test(ch) && (k === 1 || !/[a-z0-9]/i.test(text[k - 2]) || k % 3 === 0)) mumble(pitch, ch); // a syllable every few letters
+      if (k < text.length) setTimeout(tick, /[.!?]/.test(ch) ? 220 : /[,;:]/.test(ch) ? 120 : 38);
+    };
     tick();
   });
 }
@@ -604,7 +612,7 @@ function htmlNpc() {
   ${heroBar()}
   <section class="card npc">
     <div class="npc-head">${img(kNpc(npc.id, npc.look[0], npc.look[1]), 'px big char npc-spr')}
-      <div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line)}</div>
+      <div>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}<h2 class="npc-role">${h(npc.role)}</h2><div class="npc-name">${h(npc.name)}</div>${talk(say || npc.line, 'left', npc.name)}</div>
       <div class="purse col">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold<span class="sep"></span>${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div></div>
     <div class="offers">${offers || '<p class="mute">Nothing for you here today. Maybe next time.</p>'}</div>
     <p class="mute small">Each offer once. Unspent gold breaks score ties; unspent xp scores nothing.</p>

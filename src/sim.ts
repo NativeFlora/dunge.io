@@ -1,11 +1,11 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
   CLASSES, THEMES, MINIONS, purse, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
-  spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER, BAL,
+  spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
 /** One knob on top of the calibrated curves: every room monster and boss is this much tougher and harder-hitting. */
-export const DIFF_SCALE = 1.3;
+export const DIFF_SCALE = 1.18;
 import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
@@ -364,13 +364,12 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     dealt(f, d);
     const ex = Math.max(s.execute, sp('headsman') ? 0.3 : 0);
     if (ex > 0 && f.hp > 0 && f.hp < f.maxHp * ex) f.hp = 0;
-    const carry = sp('domino') ? 1 : mode === 'phys' || mode === 'magic' ? BAL.carry : 0;
-    if (carry > 0 && f.hp < 0 && depth < 4) { const over = Math.round(-f.hp * carry), j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
+    if (sp('domino') && f.hp < 0 && depth < 4) { const over = -f.hp, j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
     return d;
   };
 
   /** Reflected damage (thorns, mirror, spikes, martyr) is capped at 6% of the foe's max HP per blow, so huge foes can't kill themselves. */
-  const refl = (i: number, x: number) => Math.max(1, Math.min(Math.round(x), Math.round(foes[i].maxHp * BAL.reflCap)));
+  const refl = (i: number, x: number) => Math.max(1, Math.min(Math.round(x), Math.round(foes[i].maxHp * 0.06)));
   const reap = () => foes.forEach((f, i) => {
     if (f.hp <= 0 && !dead.has(i)) {
       dead.add(i); run.kills++; run.pts.kills += SCORE.kill * (f.boss ? 4 : 1);
@@ -524,7 +523,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         }
         case 'dmg': {
           const ts = targets(a.to, ti);
-          const raw = Math.round(srcVal(a.src, amt) * a.x * (isPet ? BAL.pet : 1) * (a.src === 'flat' ? 1 + BAL.flatGrow * (n - 1) : 1));
+          const raw = Math.round(srcVal(a.src, amt) * a.x);
           if (raw <= 0 || !ts.length) break;
           const mode = a.magic ? 'magic' : a.src === 'atk' ? 'phys' : 'true';
           const got = ts.map(i => harm(i, a.src === 'amt' ? refl(i, raw) : raw, mode));
@@ -532,7 +531,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
           else ev('cast', isPet ? `${who} ${the(foes[ts[0]])} for ${got[0]}.` : `${who} hits ${the(foes[ts[0]])} for ${got[0]}.`, -1, ts[0], got[0], !!a.magic);
           break;
         }
-        case 'heal': heroHeal(Math.round(srcVal(a.src, amt) * a.x * (isPet ? BAL.pet : 1)), `${who} heals you.`); break;
+        case 'heal': heroHeal(Math.round(srcVal(a.src, amt) * a.x), `${who} heals you.`); break;
         case 'bar': { const b = addBarrier(who, srcVal(a.src, amt) * a.x); if (b > 0) ev('shield', `${who}: barrier ${barrier}.`, -1, -1, b, true); break; }
         case 'mp': mp = Math.min(s.maxMp, mp + a.n); break;
         case 'spendmp': if (mp > 0) { ev('status', `${who}: all ${Math.round(mp)} MP spent.`, -1, -1, 0, true, 'buff'); mp = 0; } break;
@@ -750,7 +749,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    let dmg = Math.max(1, Math.round(Math.max(raw * BAL.floor, raw - (magic ? s.res : s.def)) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
+    let dmg = Math.max(1, Math.round((raw - (magic ? s.res : s.def)) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
     if (barrier > 0) {
@@ -799,11 +798,11 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const f = foes[i], R = S[i];
     const t = ++turns[i];
     if (R.burn > 0) {
-      const d = harm(i, R.burn * BAL.burn, 'dot'); ev('dot', `${cap(the(f))} burns for ${d}.`, i, i, d, true, 'burn');
-      if (!sp('pyro')) R.burn = Math.floor(R.burn * BAL.burnKeep);
+      const d = harm(i, R.burn, 'dot'); ev('dot', `${cap(the(f))} burns for ${d}.`, i, i, d, true, 'burn');
+      if (!sp('pyro')) R.burn = Math.floor(R.burn / 2);
     }
     if (R.poison > 0 && f.hp > 0) {
-      const d = harm(i, R.poison * BAL.poison * (sp('venomblood') ? 2 : 1), 'dot'); ev('dot', `Poison eats at ${the(f)} for ${d}.`, i, i, d, true, 'poison');
+      const d = harm(i, R.poison * (sp('venomblood') ? 2 : 1), 'dot'); ev('dot', `Poison eats at ${the(f)} for ${d}.`, i, i, d, true, 'poison');
       if (sp('hydra')) heroHeal(Math.floor(d / 2), 'The hydra fang drinks.');
     }
     reap();

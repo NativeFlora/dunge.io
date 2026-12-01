@@ -25,8 +25,7 @@ export interface Stats {
 export const every = (rating: number) => (rating > 0 ? Math.max(2, 7 - rating) : 0);
 /** Turn counter for a +rating: counts down from 7. 2+ = every Nth; past that it flips negative:
  *  -N = N in a row, then one miss (6 -> -2, 7 -> -3...). 0 = never. */
-export const counter = (rating: number) => (rating <= 0 ? 0 : rating <= PROC_TOP ? PROC_TOP + 2 - rating : PROC_TOP - 1 - rating);
-export const PROC_TOP = 4;
+export const counter = (rating: number) => (rating <= 0 ? 0 : rating <= 5 ? 7 - rating : 4 - rating);
 /** Does the k-th event (1-based) proc for this rating? */
 export const procs = (rating: number, k: number) => {
   const c = counter(rating);
@@ -44,10 +43,10 @@ export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 
 /** Statuses on foes. They react with each other (see REACTIONS) and with keystone specs. */
 export type Status = 'burn' | 'chill' | 'shock' | 'poison' | 'bleed' | 'wet' | 'oil' | 'mark' | 'confuse' | 'tracked';
 export const STATUS_INFO: Record<Status, { name: string; icon: string; color: string; desc: string }> = {
-  burn: { name: 'Burn', icon: '🔥', color: '#ff8a3c', desc: 'Takes 3.5x its stacks as damage each turn, then a third of the stacks fade.' },
+  burn: { name: 'Burn', icon: '🔥', color: '#ff8a3c', desc: 'Takes 2.2x its stacks as damage each turn, then the stacks halve.' },
   chill: { name: 'Chill', icon: '❄', color: '#8ae0ff', desc: '-10% speed per stack. 5 stacks: Frozen (skips a turn, takes +50% from hits).' },
   shock: { name: 'Shock', icon: '⚡', color: '#ffe14a', desc: 'The next hit it takes deals +15% per stack.' },
-  poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Takes 1.65x its stacks as damage each turn. Never fades.' },
+  poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Takes 2.2x its stacks as damage each turn. Never fades.' },
   bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'Takes 2.2x its stacks as damage whenever it attacks, then loses one stack.' },
   wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Soaked. Reacts with Burn, Chill and Shock. Note: Oil and Wet repel, so whichever came first washes the other away.' },
   oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slicked. Reacts with Burn. Note: Oil and Wet repel, so whichever came first washes the other away.' },
@@ -249,13 +248,13 @@ export const ITEMS: Mod[] = [
   m('chain', 'Chain Mail', ']', 42, '+10 DEF, +25 HP', { def: 10, maxHp: 25 }),
   m('boots', 'Boots of Haste', '[', 45, '+8 SPD', { spd: 8 }),
   m('elixir', 'Elixir of Life', '!', 60, '+5 HP per turn, +25 HP', { regen: 5, maxHp: 25 }),
-  m('cloak', 'Elven Cloak', '[', 48, 'Evade +3', { evade: 3 }),
+  m('cloak', 'Elven Cloak', '[', 48, 'Evade +2', { evade: 2 }),
   m('rapier', 'Rapier', ')', 48, '+8 ATK, +4 SPD, crit +1', { atk: 8, spd: 4, crit: 1 }),
   m('crossbow', 'Crossbow', '}', 51, 'Battle start: 35 dmg + Mark 1 to all', { opener: 35 }, undefined, [{ on: 'start', do: [{ k: 'st', s: 'mark', n: 1, to: 'all' }] }]),
   m('thorn', 'Spiked Shield', ']', 54, '+5 DEF, reflect 100%', { def: 5, thorns: 1 }),
   m('sorcery', 'Ring of Sorcery', '=', 54, '+10 MAG, +2 MP per turn', { mag: 10, mpRegen: 2 }),
   m('pendant', 'Ruby Pendant', '"', 57, '+150% crit damage, crit +1', { critMult: 1.5, crit: 1 }),
-  m('fang', 'Vampire Fang', '/', 60, '25% lifesteal. Hits Bleed 1', { lifesteal: 0.25 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'bleed', n: 1 }] }]),
+  m('fang', 'Vampire Fang', '/', 60, '45% lifesteal. Hits Bleed 1', { lifesteal: 0.45 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'bleed', n: 1 }] }]),
   m('tower', 'Tower Shield', ']', 60, '+15 DEF, +25 HP, -2 SPD', { def: 15, maxHp: 25, spd: -2 }),
   m('axe', 'Battle Axe', ')', 66, '+25 ATK, -6 SPD, -5 DEF', { atk: 25, spd: -6, def: -5 }),
   m('brand', 'Flame Brand', ')', 66, '+8 ATK, 70% splash. Hits Burn 2', { atk: 8, splash: 0.7 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'burn', n: 2 }] }]),
@@ -298,7 +297,7 @@ export const SKILLS: Mod[] = [
   m('heal', 'Heal', '+', 21, 'Spell (8 MP): heal 3x MAG + 10 below 45%', {}, ['sp:heal']),
   m('cleave', 'Cleave', '+', 21, '80% splash', { splash: 0.8 }),
   m('wind', 'Second Wind', '+', 24, 'Each battle: heal 50% once below 25%', {}, ['secondWind']),
-  m('evade', 'Evasion', '+', 24, 'Evade +3', { evade: 3 }),
+  m('evade', 'Evasion', '+', 24, 'Evade +2', { evade: 2 }),
   m('frost', 'Frost Nova', '+', 24, 'Spell (9 MP): 1x MAG + Chill 2 to all, slows them', {}, ['sp:frost']),
   m('drain', 'Drain Life', '+', 24, 'Spell (7 MP): 1.6x MAG, heals you', {}, ['sp:drain']),
   m('ambush', 'Ambush', '+', 27, 'Always act first, +3 SPD', { spd: 3 }, ['firstStrike']),
@@ -307,7 +306,7 @@ export const SKILLS: Mod[] = [
   m('bolt', 'Lightning Bolt', '+', 27, 'Spell (8 MP): 2.6x MAG + Shock 3 to one foe', {}, ['sp:bolt']),
   m('berserk', 'Berserk', '+', 30, '+150% ATK below 50% HP', { rage: 1.5 }),
   m('laststand', 'Last Stand', '+', 30, 'Each battle: survive a lethal hit at 1 HP', {}, ['lastStand']),
-  m('vamp', 'Vampirism', '+', 30, '25% lifesteal', { lifesteal: 0.25 }),
+  m('vamp', 'Vampirism', '+', 30, '45% lifesteal', { lifesteal: 0.45 }),
   m('shield', 'Arcane Shield', '+', 30, 'Spell (6 MP): battle start, barrier 4x MAG', {}, ['sp:shield']),
   m('giant', "Giant's Strength", '+', 50, '+20 ATK', { atk: 20 }),
   m('fireball', 'Fireball', '+', 36, 'Spell (12 MP): 1.6x MAG + Burn 3 to all', {}, ['sp:fireball']),
@@ -324,11 +323,6 @@ export const SPELL_COST = 0.65;
 export const SPELL_POWER = 1.5;
 /** Multiplier on burn/poison/bleed ticks against foes, so status-stacking builds keep up with weapon builds. */
 export const DOT_POWER = 2.2;
-/** Build-variety knobs. floor: share of a foe's raw damage that DEF/RES can never remove. carry: share of a killing weapon
- *  hit's overkill that carries on to the next foe (Overkill makes it all). burnKeep: share of Burn left after it ticks. */
-export const BAL = { floor: 0.4, carry: 0.5, burnKeep: 0.67, reflCap: 0.2, pet: 2, flatGrow: 0.15, burn: 1.6, poison: 0.75 };
-// reflCap: most a reflected or retaliated hit can deal, as a share of the foe's max HP. pet: pets' damage and healing
-// multiplier. flatGrow: fixed-number damage from gear and skills grows this much per room after the first.
 export const spellMp = (base: number, _mage = false) => Math.ceil(base * SPELL_COST);
 for (const m of [...ITEMS, ...SKILLS]) {
   m.desc = m.desc.replace(/Spell \((\d+) MP\)/, (_, n) => `Spell (${spellMp(+n)} MP)`);

@@ -343,6 +343,7 @@ export const ELITE_TRAITS: Ability[] = ['venom', 'scorch', 'zap', 'rally', 'fren
 export const BOSS_HEX: Record<string, [HeroCond, number][]> = {
   'goblin king': [['bleed', 2]], ogre: [['mark', 1]], xorn: [['mark', 1], ['bleed', 1]], minotaur: [['bleed', 3]],
   lich: [['chill', 2], ['poison', 2]], dragon: [['burn', 3]],
+  deathknight: [['bleed', 2], ['chill', 1]], 'spider broodmother': [['poison', 3]], 'ice king': [['chill', 3]], 'fungus hive': [['poison', 2], ['mark', 1]],
 };
 export type HeroCond = 'bleed' | 'mark' | 'burn' | 'chill' | 'poison' | 'tracked' | 'shock';
 /** Infinite mode: foes grow exponentially from this room, and some of them track you. */
@@ -378,6 +379,10 @@ export const MINIONS: MonsterType[] = [
   { ch: 's', name: 'skeleton', hp: 10, atk: 5, def: 1, mag: 0, res: 0, spd: 11, abil: [], minRoom: 1, art: [] },
   { ch: 'n', name: 'goblin', hp: 9, atk: 4, def: 0, mag: 0, res: 0, spd: 14, abil: [], minRoom: 1, art: [] },
   { ch: 'd', name: 'drake', hp: 30, atk: 10, def: 3, mag: 6, res: 3, spd: 12, abil: ['breath'], minRoom: 1, art: [] },
+  { ch: 'x', name: 'spider', hp: 7, atk: 4, def: 0, mag: 0, res: 0, spd: 20, abil: ['poison'], minRoom: 1, art: [] },
+  { ch: 'y', name: 'snowman', hp: 22, atk: 6, def: 3, mag: 4, res: 5, spd: 6, abil: ['harden'], minRoom: 1, art: [] },
+  { ch: 'f', name: 'sporeling', hp: 9, atk: 3, def: 0, mag: 3, res: 1, spd: 8, abil: ['poison'], minRoom: 1, art: [] },
+  { ch: 'w', name: 'yeti', hp: 40, atk: 11, def: 2, mag: 0, res: 3, spd: 9, abil: ['enrage'], minRoom: 1, art: [] },
 ];
 /** Each boss sets the dungeon's roster: who you meet (weak -> strong), how many, and how hard each hits. */
 export const THEMES: Record<string, { foes: string[]; count: number; str: number; note: string }> = {
@@ -387,6 +392,10 @@ export const THEMES: Record<string, { foes: string[]; count: number; str: number
   minotaur: { foes: ['jackal', 'orc', 'centaur', 'troll'], count: 0, str: 1, note: 'labyrinth beasts' },
   lich: { foes: ['bat', 'skeleton', 'zombie', 'wraith'], count: 2, str: 0.55, note: 'hordes of weak undead' },
   dragon: { foes: ['snake', 'drake', 'centaur', 'troll'], count: -1, str: 1.6, note: 'few, fierce drakes' },
+  deathknight: { foes: ['skeleton', 'zombie', 'skeleton', 'wraith'], count: 0, str: 0.9, note: 'the risen dead' },
+  'spider broodmother': { foes: ['spider', 'bat', 'snake', 'spider'], count: 2, str: 0.55, note: 'swarms of spiders' },
+  'ice king': { foes: ['bat', 'snowman', 'wraith', 'yeti'], count: 0, str: 1, note: 'frozen courtiers' },
+  'fungus hive': { foes: ['sporeling', 'rat', 'zombie', 'sporeling'], count: 1, str: 0.8, note: 'spore-ridden things' },
 };
 
 
@@ -397,6 +406,10 @@ export const BOSSES: MonsterType[] = [
   { ch: 'M', name: 'minotaur', hp: 100, atk: 15, def: 4, mag: 0, res: 2, spd: 16, abil: ['frenzy'], minRoom: 5, art: ['  \\_M_/', '  ( oo )', ' /|####|\\', '  |#  #|', '  /    \\'] },
   { ch: 'L', name: 'lich', hp: 75, atk: 17, def: 3, mag: 20, res: 10, spd: 12, abil: ['bolt', 'drain', 'summon', 'cleanse'], minRoom: 5, art: ['  _L_', ' (x x)', '/|~~~|\\', ' |~~~|', ' /___\\'] },
   { ch: 'D', name: 'dragon', hp: 140, atk: 19, def: 6, mag: 16, res: 6, spd: 20, abil: ['breath', 'scorch'], minRoom: 5, art: ['      __/D\\', ' /\\  /  __/', '/  \\/  (', '\\_/\\  __)', '   /_/ \\_'] },
+  { ch: 'K', name: 'deathknight', hp: 120, atk: 18, def: 8, mag: 6, res: 6, spd: 10, abil: ['armored', 'drain', 'summon'], minRoom: 5, art: [] },
+  { ch: 'B', name: 'spider broodmother', hp: 85, atk: 11, def: 3, mag: 0, res: 3, spd: 18, abil: ['summon', 'venom', 'poison'], minRoom: 5, art: [] },
+  { ch: 'I', name: 'ice king', hp: 95, atk: 9, def: 5, mag: 18, res: 9, spd: 12, abil: ['bolt', 'harden', 'cleanse'], minRoom: 5, art: [] },
+  { ch: 'F', name: 'fungus hive', hp: 150, atk: 8, def: 2, mag: 10, res: 4, spd: 4, abil: ['regen', 'summon', 'poison', 'spikes'], minRoom: 5, art: [] },
 ];
 
 export const HERO_ART = ['\\ @', ' \\|\\', '  / \\'];

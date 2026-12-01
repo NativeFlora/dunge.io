@@ -58,6 +58,7 @@ const EXTRA: Record<string, string[]> = {
   claws: ['A.A.A', 'WAWAW', 'WAWAW', '.AAA.'],
   fist: ['.AAA.', 'AJJJA', 'AJNJA', '.AAA.'],
   flask: ['.AA.', '.AB.', 'ALLA', 'AUUA', '.AA.'],
+  marotte: ['.AAA.', 'AMAZA', 'AJJJA', '.AHA.', '.AHA.', '.AHA.', '.AHA.', '..A..'],
 };
 /** Hats and headgear drawn over a base character (rows start at y, relative to the 16x16 tile). */
 const HAT: Record<string, Grid> = {
@@ -67,7 +68,7 @@ const HAT: Record<string, Grid> = {
   valk: { y: 0, rows: ['....AAAAAAAA....', 'AA.ADDDDDDDDA.AA', 'AWAADBBBBBBDAAWA', '.AWADBBBBBBDAWA.', '..AAAAAAAAAAAA..'] },
   horns: { y: -2, rows: ['..AA........AA..', '.ACA........ACA.', '.ACCA......ACCA.', '..ACA......ACA..'] },
   ears: { y: 5, rows: ['AA............AA', 'APA..........APA', '.AA..........AA.'] },
-  jester: { y: -3, rows: ['..AA........AA..', '.AMMA......AZZA.', '.AMMMAAAAAAZZZA.', '..AMMMMMZZZZZA..', '...AAAAAAAAAA...'] },
+  jester: { y: -2, rows: ['.AWA........AWA.', '..AMA......AZA..', '...AMMAAAAZZA...', '...AMMMMZZZZA...', '..AAAAAAAAAAAA..'] },
   tricorn: { y: 0, rows: ['....AAAAAAAA....', '..AAEEEEEEEEAA..', '.AEEEEEEEEEEEEA.', 'AEEEEZEEEEZEEEEA', '.AAAAAAAAAAAAAA.'] },
   turban: { y: -1, rows: ['.....AAAAAA.....', '...AAWWWWWWAA...', '..AWWMWWWWWWWA..', '..AWWWWWWWWWWA..', '...AAAAAAAAAA...'] },
   goggles: { y: 6, rows: ['..AAAAAAAAAA....', '..AVVAAAVVAA....'] },
@@ -84,12 +85,18 @@ const WPN: Record<string, [number | string, number, number, Map?, boolean?, bool
   sword: [105, 5, 0], dagger: [103, 5, 0], greatsword: [104, 5, 0], katana: [104, 5, 0, { D: '#e4edf9', B: '#c0cbdc' }],
   cutlass: [107, 5, 0], axe: [119, 5, 0, undefined, true], hammer: [117, 5, -2, undefined, false, true], mace: [117, 5, -2, { D: '#8b9bb4' }, false, true],
   staff: [130, 5, 0], wand: [129, 5, 0], totem: [130, 5, 0, { V: '#feae34', T: '#bd6c4a' }], spear: [131, 5, 0],
-  scythe: [261, 5, 0, undefined, false, true], // Tiny Town's scythe
-  bow: [250, 3, 1, undefined, false, true], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
-  claws: ['claws', 12, 11], fist: ['fist', 12, 11], flask: ['flask', 13, 9],
+  scythe: [261, 5, 0, undefined, true, true], // Tiny Town's scythe, blade facing out
+  bow: [250, 8, 1], book: ['book', 12, 9], lantern: ['lantern', 13, 9], lute: ['lute', 11, 7], coin: ['coin', 12, 10],
+  claws: ['claws', 12, 11], marotte: ['marotte', 12, 5], fist: ['fist', 12, 11], flask: ['flask', 13, 9],
 };
 
-interface KSpec { t: number; map?: Map; hat?: string; hatMap?: Map; weapon?: string; back?: 'cape' | 'wings' | 'shield'; backCol?: string }
+interface KSpec {
+  t: number; map?: Map; hat?: string; hatMap?: Map; weapon?: string; back?: 'cape' | 'wings' | 'shield'; backCol?: string;
+  /** A second tile drawn first at [dx, dy] (the centaur's cow body); the figure then keeps only its top `cut` rows, moved by [bdx, bdy]. */
+  under?: [number, number, number, Map?]; cut?: number; bdx?: number; bdy?: number;
+  /** Two-colour diamond motley over the clothes (the jester). */
+  motley?: [string, string];
+}
 // Palette letters used for each base tile's clothes (light, mid, dark) and hair (light, dark).
 const CLOTH: Record<number, [string, string, string?]> = { 84: ['S', 'Q'], 85: ['D', 'B'], 86: ['D', 'B'], 87: ['D', 'B', 'G'], 88: ['H', 'F'], 96: ['D', 'B', 'G'], 97: ['D', 'B', 'G'], 98: ['D', 'B', 'G'], 99: ['S', 'Q'], 100: ['N', 'F'], 111: ['D', 'B'], 112: ['L', 'P'] };
 const HAIR: Record<number, [string, string]> = { 85: ['H', 'F'], 88: ['H', 'F'], 98: ['H', 'F'], 99: ['H', 'F'], 100: ['D', 'B'], 112: ['H', 'F'], 111: ['C', 'H'], 87: ['C', 'H'], 86: ['N', 'F'] };
@@ -141,31 +148,48 @@ export const K_CLASS: Record<string, KSpec> = {
   merchant: { t: 86, map: look(86, '#feae34'), hat: 'turban', weapon: 'coin' },
   scholar: { t: 99, map: look(99, '#52607c', 'brown'), hat: 'cap', weapon: 'book' },
   dragonborn: { t: 98, map: look(98, '#e84537', 'red', '#cf8254'), hat: 'horns', weapon: 'greatsword' },
-  jester: { t: 99, map: look(99, '#d176d0', 'blonde'), hat: 'jester', weapon: 'wand' },
+  jester: { t: 99, map: look(99, '#e84537', 'blonde'), hat: 'jester', weapon: 'marotte', motley: ['#e84537', '#feae34'] },
 };
 
+/** Recolour a whole tile into one colour's ramp, keeping each pixel's lightness (a chicken becomes a drake). */
+function tone(t: number, color: string, keep = ''): Map {
+  const m: Map = {};
+  for (const ch of new Set(KTILES[t].replace(/\./g, ''))) {
+    if (ch === 'A' || keep.includes(ch)) continue;
+    const [r, g, b] = rgb(KPAL[ch]), l = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+    m[ch] = l > 0.5 ? shade(color, (l - 0.5) * 1.1) : shade(color, (l - 0.5) * 1.3);
+  }
+  return m;
+}
 /** Monsters: base tile and recolour (they face left). */
 export const K_MON: Record<string, KSpec | { extra: string; map?: Map }> = {
-  rat: { t: 123 }, bat: { t: 120 }, kobold: { t: 110, map: { M: '#cf8254', O: '#feae34', F: '#763b36' } },
+  rat: { t: 123 }, bat: { t: 120 }, kobold: { t: 108 }, // kobold: the pack's little green ghost
   jackal: { t: 124, map: { B: '#cf8254', D: '#eaa56c', G: '#763b36', a: '#e19a65' } },
-  hobgoblin: { t: 109, map: skinOf('#cf8254'), weapon: 'mace' },
+  hobgoblin: { t: 474 }, // Tiny Ski's yeti
   'goblin shaman': { t: 111, map: { ...skinOf('#43e1b3'), D: '#9b4ca3', B: '#3a3448' }, weapon: 'totem' },
   goblin: { t: 85, map: look(85, '#bd6c4a', 'dark', '#43e1b3'), hat: 'ears', hatMap: { P: '#43e1b3' }, weapon: 'dagger' },
   snake: { extra: 'snake' },
   orc: { t: 87, map: { ...look(87, '#52607c'), ...skinOf('#25956a') }, weapon: 'axe' },
   skeleton: { t: 86, map: { ...skinOf('#e4edf9'), H: '#aab7cc', F: '#52607c', D: '#8b9bb4', B: '#52607c', E: '#262b44' }, weapon: 'sword' },
   zombie: { t: 85, map: look(85, '#52607c', 'dark', '#8bb488') },
-  centaur: { t: 112, map: look(112, '#cf8254', 'dark'), weapon: 'spear' },
+  centaur: { t: 112, map: look(112, '#cf8254', 'dark'), weapon: 'spear', under: [385, 0, 0], cut: 10, bdx: 4, bdy: -4 }, // rider's top half on Tiny Farm's cow
   troll: { t: 109, map: skinOf('#43a0a0'), weapon: 'hammer' },
   wraith: { t: 121, map: { D: '#52607c', W: '#8b9bb4', B: '#262b44', a: '#5a6988' } },
   vampire: { t: 111, map: { ...skinOf('#e4edf9'), C: '#e84537', H: '#763b36', D: '#3a3448', B: '#262b44' }, weapon: 'claws' },
-  drake: { t: 110, map: { M: '#25956a', O: '#43e1b3', F: '#3f2631' } },
+  drake: { t: 386, map: tone(386, '#43e1b3') }, // Tiny Farm's chicken, scaled green
   'goblin king': { t: 87, map: { ...skinOf('#43e1b3'), D: '#fee761', B: '#feae34', G: '#bd6c4a' }, hat: 'crown', weapon: 'mace' },
   ogre: { t: 109, map: skinOf('#eaa56c'), weapon: 'hammer' },
   xorn: { t: 110, map: { M: '#8b9bb4', O: '#c0cbdc', F: '#52607c' } },
   minotaur: { t: 109, map: skinOf('#bd6c4a'), hat: 'horns', weapon: 'axe' },
   lich: { t: 84, map: { ...skinOf('#e4edf9'), S: '#43e1b3', Q: '#25956a' }, hat: 'crown', weapon: 'staff' },
-  dragon: { t: 110 },
+  dragon: { t: 386, map: tone(386, '#e84537') },
+  // minions of the newer bosses
+  spider: { t: 122 }, snowman: { t: 465 }, sporeling: { t: 161 }, yeti: { t: 476 },
+  // newer bosses
+  deathknight: { t: 96, map: { ...look(96, '#3a3448'), E: '#e84537' }, weapon: 'greatsword', back: 'cape', backCol: '#763b36' },
+  'spider broodmother': { t: 122, map: tone(122, '#9b4ca3') },
+  'ice king': { t: 84, map: { ...skinOf('#e4edf9'), S: '#75e3ff', Q: '#0099db' }, hat: 'crown', hatMap: { Z: '#e4edf9', X: '#75e3ff' }, weapon: 'staff' },
+  'fungus hive': { t: 161, map: tone(161, '#b04ad0', 'K'), under: [161, -5, 1, tone(161, '#43e1b3', 'K')] }, // a cluster of caps
 };
 
 const BACKS: Record<string, Grid> = {
@@ -179,9 +203,11 @@ function drawSpec(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HT
 }
 function drawLayers(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HTMLCanvasElement {
   const c = canvas(), ctx = c.getContext('2d')!;
-  const ox = 4, oy = 6; // the 16x16 body sits at the bottom middle of a 24x24 canvas
   const fx = (x: number, w: number) => (flip ? 24 - x - w : x); // mirror whole placements for monsters
-  if ('extra' in spec) { paint(ctx, EXTRA[spec.extra], fx(ox, 16), oy, spec.map, flip); return c; }
+  if ('extra' in spec) { paint(ctx, EXTRA[spec.extra], fx(4, 16), 6, spec.map, flip); return c; }
+  if (spec.under) paint(ctx, KTILES[spec.under[0]], fx(4 + spec.under[1], 16), 6 + spec.under[2], spec.under[3], flip);
+  const ox = 4 + (spec.bdx ?? 0), oy = 6 + (spec.bdy ?? 0); // the 16x16 body sits at the bottom middle of a 24x24 canvas
+  const body = spec.cut ? KTILES[spec.t].slice(0, spec.cut * 16) : KTILES[spec.t];
   if (spec.back && BACKS[spec.back]) {
     const b = BACKS[spec.back], col = spec.backCol ?? '#8b9bb4';
     paint(ctx, b.rows, fx(ox, 16), oy + b.y, { X: col }, flip);
@@ -205,7 +231,15 @@ function drawLayers(spec: KSpec | { extra: string; map?: Map }, flip: boolean): 
   };
   weapon(true);
   if (spec.back === 'shield') paint(ctx, KTILES[102], fx(ox - 5, 16), oy + 3, {}, flip);
-  paint(ctx, KTILES[spec.t], fx(ox, 16), oy, spec.map, flip);
+  paint(ctx, body, fx(ox, 16), oy, spec.map, flip);
+  if (spec.motley && CLOTH[spec.t]) { // diamonds of two colours over every clothing pixel
+    const cl = CLOTH[spec.t].filter(Boolean) as string[], [a, b] = spec.motley.map(ramp);
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i]; if (!cl.includes(ch)) continue;
+      const x = i % 16, y = i >> 4, r = ((((x + y) >> 1) + ((x - y + 16) >> 1)) & 1) ? a : b, k = cl.indexOf(ch);
+      ctx.fillStyle = r[Math.min(2, k)]; ctx.fillRect(fx(ox, 16) + (flip ? 15 - x : x), oy + y, 1, 1);
+    }
+  }
   if (spec.hat && HAT[spec.hat]) { const h = HAT[spec.hat]; keepEdge = true; paint(ctx, h.rows, fx(ox, 16), oy + h.y, spec.hatMap, flip); keepEdge = false; }
   weapon(false);
   return c;

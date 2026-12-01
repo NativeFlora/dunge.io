@@ -8,4 +8,9 @@ export const DIFF: Record<string, number[]> = {
   'minotaur': [3.599, 2.98, 2.662, 2.505, 5.45, 7.662],
   'lich': [7.955, 5.459, 3.052, 3.052, 5.45, 2.838],
   'dragon': [2.677, 1.953, 2.035, 1.752, 5.45, 5.839],
+  // provisional (hand-set until the next npm run calibrate)
+  'deathknight': [4.2, 3.2, 2.5, 2.3, 5.45, 7.0],
+  'spider broodmother': [6.0, 4.4, 2.8, 2.8, 5.45, 6.5],
+  'ice king': [4.2, 2.8, 2.2, 2.2, 5.45, 5.5],
+  'fungus hive': [6.0, 4.6, 3.0, 3.0, 5.45, 6.5],
 };

@@ -1,5 +1,5 @@
-// Home page scene: a full-screen green field with a sandy path to the dungeon's door, and adventurers walking in.
-// Built from the Tiny Dungeon tiles (walls, door, banners, sand) plus grass and trees drawn in the same style.
+// Home page scene: a side-on landscape. Adventurers walk out of the forest, along a path past a lake, into the dungeon.
+// Drawn in the Tiny Dungeon palette and outline style.
 import { KPAL, KTILES } from './kenneydata';
 
 const T = 16;
@@ -20,47 +20,93 @@ function grass(c: CanvasRenderingContext2D, tx: number, ty: number) {
   }
   if (rnd(tx, ty, 50) < 0.18) { const x = ox + 3 + Math.floor(rnd(tx, ty, 51) * 10), y = oy + 3 + Math.floor(rnd(tx, ty, 52) * 10), f = rnd(tx, ty, 53) < 0.5 ? KPAL.Z : KPAL.O; px(c, x, y, f); px(c, x, y + 1, GRASS[3]); }
 }
-function tree(c: CanvasRenderingContext2D, ox: number, oy: number) {
+function tree(c: CanvasRenderingContext2D, ox: number, oy: number, depth = 2) {
   const rows = ['.....AAAAAA.....', '...AAccccccAA...', '..AcccbbccccA...', '.AccbbbccccccA..', '.AcbbccccccacA..', 'AccccccccaccccA.', 'AcccccccacccccA.', 'AccccaccccccdcA.', '.AccccccccdddA..', '.AAccccdddddAA..', '...AAAAdHHAAA...', '......AHHA......', '......AHHA......', '.....AAHIAA.....'];
-  const map: Record<string, string> = { A: KPAL.A, b: '#8fd06a', c: GRASS[2], a: GRASS[1], d: GRASS[0], H: KPAL.F, I: KPAL.H };
+  const dark = depth === 0 ? 0.55 : depth === 1 ? 0.78 : 1, sh = (h: string) => '#' + [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * dark).toString(16).padStart(2, '0')).join('');
+  const map: Record<string, string> = { A: KPAL.A, b: sh('#8fd06a'), c: sh(GRASS[2]), a: sh(GRASS[1]), d: sh(GRASS[0]), H: sh(KPAL.F), I: sh(KPAL.H) };
   rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') px(c, ox + x, oy + y, map[ch]); }));
 }
 
-export interface Scene { url: string; w: number; h: number; scale: number; way: [number, number][] }
+export interface Scene { url: string; w: number; h: number; scale: number; way: [number, number][]; ground: number; sky: number }
 
-/** Lay out a scene that fills a viewport of vw x vh CSS pixels. */
+/** A side-on landscape: sky over a forest on the left, a grass field with a winding path past a lake, a rocky
+ *  hill with the dungeon's mouth on the right, and the earth below (the buttons sit in it). Art pixels, scaled up. */
 export function homeScene(vw: number, vh: number): Scene {
-  const scale = Math.max(2, Math.round(Math.min(vh / (15 * T), vw / (8 * T))));
-  const W = Math.ceil(vw / (T * scale)) + 1, H = Math.ceil(vh / (T * scale)) + 1;
-  const vis = Math.floor(vh / (T * scale)); // rows fully on screen
-  const cx = Math.floor((vw / (T * scale)) / 2), doorY = 3, pathY = 4, colX = Math.max(1, Math.floor(vw / (T * scale) * 0.14)), startY = Math.max(pathY + 2, vis - 2);
-  // the path: in from the left low down, up the left side, along under the keep, into the door
-  const path = new Set<string>();
-  for (let x = 0; x <= colX; x++) path.add(`${x},${startY}`);
-  for (let y = pathY; y <= startY; y++) path.add(`${colX},${y}`);
-  for (let x = colX; x <= cx; x++) path.add(`${x},${pathY}`);
-  const way: [number, number][] = [[-12, startY * T + 8], [colX * T + 8, startY * T + 8], [colX * T + 8, pathY * T + 8], [cx * T + 8, pathY * T + 8], [cx * T + 8, doorY * T + 12]];
-
-  const cv = document.createElement('canvas'); cv.width = W * T; cv.height = H * T;
+  const scale = Math.max(2, Math.round(Math.min(vh / 230, vw / 150)));
+  const W = Math.ceil(vw / scale) + 1, H = Math.ceil(vh / scale) + 1;
+  const horizon = Math.round(H * 0.46), ground = Math.round(H * 0.7); // sky | field | earth
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d')!;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (path.has(`${x},${y}`)) tile(c, rnd(x, y, 7) < 0.3 ? 49 : 48, x * T, y * T); else grass(c, x, y);
+  // sky: flat bands, lighter toward the horizon, with a few blocky clouds
+  const SKY = ['#4a90e2', '#55a0ea', '#62acef', '#70b8f3'];
+  for (let y = 0; y < horizon; y++) { c.fillStyle = SKY[Math.min(3, Math.floor(y / horizon * 4))]; c.fillRect(0, y, W, 1); }
+  const cloud = (cx: number, cy: number, w: number) => {
+    c.fillStyle = '#e4edf9';
+    c.fillRect(cx, cy, w, 4); c.fillRect(cx + 3, cy - 3, w - 8, 3); c.fillRect(cx + 6, cy - 5, Math.max(4, w / 3), 2);
+    c.fillStyle = '#c0cbdc'; c.fillRect(cx + 1, cy + 3, w - 2, 1);
+  };
+  for (let i = 0; i < Math.max(2, Math.round(W / 70)); i++) cloud(Math.round((i + rnd(i, 1, 3) * 0.6) * W / Math.max(2, Math.round(W / 70))), Math.round(8 + rnd(i, 2, 3) * horizon * 0.25), 18 + Math.round(rnd(i, 3, 3) * 14));
+  // far hills on the horizon
+  for (let x = 0; x < W; x++) { const h = Math.round(6 + 4 * Math.sin(x / 23) + 3 * Math.sin(x / 9 + 1)); c.fillStyle = '#2f7a4a'; c.fillRect(x, horizon - h, 1, h); }
+  // the field
+  for (let y = horizon; y < ground; y++) for (let x = 0; x < W; x++) px(c, x, y, rnd(x, y, 1) < 0.06 ? GRASS[2] : rnd(x, y, 2) < 0.05 ? GRASS[0] : GRASS[1]);
+  for (let i = 0; i < W * 0.12; i++) { const x = Math.floor(rnd(i, 7, 5) * W), y = horizon + 2 + Math.floor(rnd(i, 8, 5) * (ground - horizon - 4)); px(c, x, y, rnd(i, 9, 5) < 0.5 ? KPAL.Z : KPAL.O); px(c, x, y + 1, GRASS[3]); }
+  // the dungeon: a rocky hill on the right with a dark mouth at the field's top edge
+  const hillW = Math.max(46, Math.round(W * 0.22)), hx = W - hillW + 6, mouthX = hx + Math.round(hillW * 0.42), mouthY = horizon + 6;
+  for (let x = hx - 8; x < W; x++) {
+    const t = (x - hx + 8) / (hillW + 2), top = Math.round(horizon - 34 * Math.sin(Math.min(1, t * 1.6) * Math.PI / 2) + 3 * Math.sin(x / 3));
+    for (let y = top; y < horizon + 10; y++) {
+      const edge = y === top || x === hx - 8;
+      px(c, x, y, edge ? KPAL.A : rnd(x, y, 11) < 0.12 ? KPAL.G : (y - top) < 3 ? KPAL.D : rnd(x >> 2, y >> 2, 12) < 0.3 ? KPAL.R : KPAL.B);
+    }
   }
-  // the keep: walls, banners and barred windows, a dark door over the path's end
-  const kl = cx - 5, kr = cx + 5;
-  for (let x = kl; x <= kr; x++) {
-    tile(c, 40, x * T, 0); tile(c, 40, x * T, T);
-    tile(c, x === cx - 3 || x === cx + 3 ? 29 : x === cx - 1 || x === cx + 1 ? 28 : 40, x * T, 2 * T);
-    tile(c, x === cx ? 10 : 40, x * T, doorY * T);
+  for (let y = -16; y <= 0; y++) for (let x = -10; x <= 10; x++) { // the arch
+    const r = (x * x) / 100 + (y * y) / 256; if (r > 1.18) continue;
+    px(c, mouthX + x, mouthY + y, r > 0.92 ? KPAL.A : r > 0.78 ? KPAL.G : y > -4 ? '#14101a' : '#1c1826');
   }
-  // trees, kept off the path, the keep and the middle where the title sits
-  for (let y = 0; y < vis; y++) for (let x = 0; x < W; x++) {
-    const near = path.has(`${x},${y}`) || path.has(`${x},${y + 1}`) || path.has(`${x - 1},${y}`) || path.has(`${x + 1},${y}`);
-    const keep = x >= kl - 1 && x <= kr + 1 && y <= doorY + 1;
-    const mid = x > W * 0.2 && x < W * 0.8 && y > doorY + 1;
-    if (!near && !keep && !mid && rnd(x, y, 99) < 0.18) tree(c, x * T, y * T - 3);
+  // the forest on the left: rows of trees, back rows higher and darker
+  const forestW = Math.max(40, Math.round(W * 0.3));
+  for (let row = 0; row < 3; row++) for (let x = -6 + row * 5; x < forestW - row * 6; x += 11 + Math.floor(rnd(x, row, 21) * 4)) {
+    const tx = x + Math.floor(rnd(x, row, 22) * 4), ty = horizon - 22 + row * 7 + Math.floor(rnd(x, row, 23) * 3);
+    tree(c, tx, ty, row);
   }
-  return { url: cv.toDataURL(), w: W * T, h: H * T, scale, way };
+  // the path: out of the forest, dipping past the lake, back up into the dungeon's mouth
+  const way: [number, number][] = [];
+  const x0 = Math.round(forestW * 0.55), y0 = horizon + 9, low = Math.round(horizon + (ground - horizon) * 0.62);
+  const lakeX = Math.round(x0 + (mouthX - x0) * 0.5), lakeY = Math.round(horizon + (ground - horizon) * 0.36);
+  const pts: [number, number][] = [[x0 - 30, y0 - 2], [x0, y0], [x0 + (lakeX - x0) * 0.35, low], [lakeX, low + 4], [lakeX + (mouthX - lakeX) * 0.6, low - 2], [mouthX - 6, mouthY + 6], [mouthX, mouthY - 1]];
+  for (let i = 0; i < pts.length - 1; i++) { // smooth: sample a curve through the points
+    const [a, b] = [pts[i], pts[i + 1]];
+    for (let k = 0; k < 8; k++) { const f = k / 8, e = f * f * (3 - 2 * f); way.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * e]); }
+  }
+  way.push(pts[pts.length - 1]);
+  // the lake, above the dip in the path
+  const lw = Math.max(22, Math.round(W * 0.11)), lh = Math.max(7, Math.round(lw * 0.3));
+  for (let y = -lh; y <= lh; y++) for (let x = -lw; x <= lw; x++) {
+    const r = (x * x) / (lw * lw) + (y * y) / (lh * lh); if (r > 1) continue;
+    px(c, lakeX + x, lakeY + y, r > 0.86 ? KPAL.A : r > 0.72 ? '#25956a' : (y + lh) < 3 && r < 0.6 ? '#75e3ff' : rnd(x, y, 31) < 0.05 ? '#e4edf9' : '#0099db');
+  }
+  for (let i = 0; i < way.length - 1; i++) {
+    const [ax, ay] = way[i], [bx, by] = way[i + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay));
+    for (let k = 0; k <= n; k++) {
+      const x = Math.round(ax + (bx - ax) * k / n), y = Math.round(ay + (by - ay) * k / n);
+      if (y < horizon + 1) continue;
+      c.fillStyle = '#a0603e'; c.fillRect(x - 4, y - 1, 9, 4);
+      c.fillStyle = '#e19a65'; c.fillRect(x - 3, y - 1, 7, 3);
+    }
+  }
+  for (let i = 0; i < way.length; i += 3) { const [x, y] = way[i]; if (y > horizon + 1) px(c, Math.round(x) + (i % 2 ? 1 : -2), Math.round(y), '#c0784a'); }
+  // the earth below: a grass lip, then soil with stones and roots
+  for (let x = 0; x < W; x++) { const lip = 2 + Math.round(rnd(x, 0, 41) * 2); c.fillStyle = GRASS[3]; c.fillRect(x, ground, 1, lip); }
+  for (let y = ground + 3; y < H; y++) for (let x = 0; x < W; x++) {
+    const r = rnd(x >> 1, y >> 1, 42);
+    px(c, x, y, r < 0.05 ? '#763b36' : r > 0.97 ? '#cf8254' : y - ground < 6 ? '#8f4a36' : '#a85a3c');
+  }
+  for (let i = 0; i < W * H / 2600; i++) { // stones
+    const x = Math.floor(rnd(i, 1, 43) * W), y = ground + 8 + Math.floor(rnd(i, 2, 43) * (H - ground - 10));
+    c.fillStyle = KPAL.A; c.fillRect(x - 1, y - 1, 5, 4); c.fillStyle = KPAL.B; c.fillRect(x, y, 3, 2); px(c, x, y, KPAL.D);
+  }
+  return { url: cv.toDataURL(), w: W, h: H, scale, way, ground, sky: horizon };
 }
 
 /** Keep a few adventurers (2-3 on screen) walking the path into the dungeon until the scene leaves the page. */

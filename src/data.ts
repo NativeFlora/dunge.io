@@ -166,8 +166,8 @@ CLASSES.push(
     { fx: [on('kill', ca.buff('atk', 4), ca.gold(4))] }),
   cl('witch', 'Witch', 'Hex Brew', 'Knows Toxin. Your spells Mark 1 their target.', '#6a4a7a', { mag: 7, maxMp: 14, maxHp: -22, def: -3 },
     { flags: ['sp:toxin'], fx: [on('cast', ca.st('mark', 1))] }),
-  cl('templar', 'Templar', 'Aegis', 'Battle start: a barrier of 3x your MP. Each block heals you 4.', '#a8a8a0', { def: 5, res: 1, maxHp: 6, spd: -2 },
-    { fx: [on('start', ca.bar('mp', 3)), on('block', ca.heal('flat', 4))] }),
+  cl('templar', 'Templar', 'Aegis', 'Battle start: spend all your MP on a barrier of 3x that MP. Each block heals you 4.', '#a8a8a0', { def: 5, res: 1, maxHp: 6, spd: -2 },
+    { fx: [on('start', ca.bar('mp', 3), { k: 'spendmp' }), on('block', ca.heal('flat', 4))] }),
   cl('pyro', 'Pyromancer', 'Kindle', 'Knows Ember. Every hit and every spell Burns 2.', '#e0602a', { mag: 4, maxHp: -18, res: -4 },
     { flags: ['sp:ember'], fx: [on('hit', ca.st('burn', 2)), on('cast', ca.st('burn', 2))] }),
   cl('cryo', 'Cryomancer', 'Hoarfrost', 'Knows Frostbolt. Battle start: Chill 2 on all. Every 2nd turn: Chill 1 on all. Hits deal +3 per Chill on the target.', '#7ab0c8', { res: 4, mag: 3, spd: -1 },
@@ -349,7 +349,7 @@ export const PRICE_SCALE = { items: 1, skills: 1 };
 for (const [ms, k] of [[ITEMS, PRICE_SCALE.items], [SKILLS.filter(m => SKILL_PRICE[m.id] !== undefined), PRICE_SCALE.skills]] as const) if (k !== 1) for (const m of ms) m.cost = Math.max(2, Math.round(m.cost * k));
 stretch(ITEMS, PRICE_STRETCH.items, 2); stretch(SKILLS, PRICE_STRETCH.skills, 3);
 /** Pull every price this fraction of the way toward the dearest in its category: compresses the cheap end up. */
-export const PRICE_PULL = { items: 0, skills: 0.5 };
+export const PRICE_PULL = { items: 0, skills: 0.07 };
 for (const [ms, k] of [[ITEMS, PRICE_PULL.items], [SKILLS, PRICE_PULL.skills]] as const) if (k) { const top = Math.max(...ms.map(m => m.cost)); for (const m of ms) m.cost = Math.round(m.cost + k * (top - m.cost)); }
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 

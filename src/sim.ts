@@ -4,6 +4,8 @@ import {
   spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
+/** One knob on top of the calibrated curves: every room monster and boss is this much tougher and harder-hitting. */
+export const DIFF_SCALE = 1.18;
 import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
@@ -54,7 +56,7 @@ export function day(date: string, diff?: number[]): Day {
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
   base.rest = rint(r, 2, 6);
   const classes = shuffle(r, CLASSES).slice(0, 3);
-  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: [...(diff ?? DIFF[boss.name] ?? DIFF_BASE)] };
+  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: (diff ?? DIFF[boss.name] ?? DIFF_BASE).map(v => v * DIFF_SCALE) };
 }
 /** The day as played by one class: the class's stat lean is added to the base spread. */
 export function withClass(d: Day, id?: string): Day {

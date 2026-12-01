@@ -1,6 +1,6 @@
 import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse } from './data';
 import {
-  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, paceOf, costOf,
+  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, paceOf, costOf, resume, Save,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -40,6 +40,49 @@ const store = {
   board(): Entry[] { try { return JSON.parse(ls.get('dungeio:board:' + DATE) ?? '[]'); } catch { return []; } },
   save(e: Entry) { const b = this.board(); b.push(e); ls.set('dungeio:board:' + DATE, JSON.stringify(b)); },
 };
+
+// ---------- autosave: the run in progress, saved after every cleared room ----------
+// Kept as a cookie (mirrored in localStorage, since file:// pages have no cookies). It holds only the day, class,
+// purchases and choices: the deterministic sim rebuilds everything else. Starting a new daily run while a save
+// exists submits the saved run as it stands, so quitting and retrying never dodges a bad room.
+const SAVE_KEY = 'dungeio_save';
+function readSave(): Save | null {
+  let raw: string | null = null;
+  try { const m = document.cookie.match(new RegExp(`(?:^|; )${SAVE_KEY}=([^;]*)`)); if (m) raw = decodeURIComponent(m[1]); } catch {}
+  raw ??= ls.get(SAVE_KEY);
+  try { const sv = raw ? JSON.parse(raw) as Save : null; return sv && sv.v === 1 && sv.date === DATE ? sv : null; } catch { return null; }
+}
+function writeSave() {
+  if (isRandom() || watching || run.dead || run.room === 0) return;
+  const sv: Save = { v: 1, date: DATE, cls: run.cls, name, stages: run.stages, choices: run.choices, pending: run.pending || undefined, lvPending: run.lvPending || undefined, infinite: infinite || undefined };
+  const raw = JSON.stringify(sv);
+  try { document.cookie = `${SAVE_KEY}=${encodeURIComponent(raw)}; max-age=${2 * 86400}; path=/; SameSite=Lax`; } catch {}
+  ls.set(SAVE_KEY, raw);
+}
+function clearSave() {
+  try { document.cookie = `${SAVE_KEY}=; max-age=0; path=/; SameSite=Lax`; } catch {}
+  ls.set(SAVE_KEY, '');
+}
+/** Pick the saved run back up where it was: its reward screen, or the stranger after it. */
+function resumeSave(): boolean {
+  const sv = readSave(); if (!sv) return false;
+  const r = resume(sv);
+  if (typeof r === 'string') { clearSave(); return false; }
+  runDate = DATE; run = r; name = sv.name; infinite = !!sv.infinite; view = { run, name }; cursor = 0; hover = ''; say = '';
+  mode = run.pending ? 'choice' : run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc';
+  render(); return true;
+}
+/** A new daily run while a save exists: the saved run is scored and submitted as it stands. */
+function submitSave() {
+  const sv = readSave(); if (!sv) return;
+  clearSave();
+  const r = resume(sv); if (typeof r === 'string') return;
+  if (r.pending) choose(r, 'skip'); // an unpicked reward is forfeited: the run is scored as it stood
+  const ranked = !store.board().some(e => e.ranked);
+  const e: Entry = { name: sv.name, date: DATE, cls: r.cls, score: finalScore(r).total, rooms: r.room, dead: false, killer: '', stages: r.stages, choices: r.choices, at: Date.now(), ranked };
+  store.save(e);
+  if (ranked) submitShared(e);
+}
 
 // Shared daily board (artifact db): one doc per player, runs/<uid>, holding their ranked run of the day.
 let db: any = null, uid: string | null = null;
@@ -336,7 +379,7 @@ function drawHome() {
       <h1 class="home-title">dunge<b>.</b>io</h1>
       <p class="home-sub">A new dungeon every day · ${DAILY_ROOMS} rooms · one boss · one ranked run</p>
       <div class="home-btns"><button class="primary delve" data-home="delve">▼ Delve ▼</button>${me ? '<button class="lbtn" data-home="board">Leaderboard</button>' : ''}</div>
-      <p class="home-note">${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
+      <p class="home-note">${readSave() ? `<b>Run in progress</b> (room ${(readSave()!.choices.length + 1)}). Delve to carry on. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
     </div>`;
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);
 }
@@ -356,7 +399,7 @@ let panning = false;
 /** Leave the field: show the game below, pan down to it, then drop the field from the page. */
 async function leaveHome(to: 'delve' | 'board') {
   if (panning || homeEl.hidden) return; panning = true;
-  if (to === 'board') { mode = 'board'; render(); } else preview(DATE);
+  if (to === 'board') { mode = 'board'; render(); } else if (!resumeSave()) preview(DATE);
   document.body.classList.remove('at-home'); // the game below only exists once you Delve
   sfx('room');
   await pan(homeEl.offsetHeight, 1100);
@@ -415,7 +458,8 @@ function htmlTitle() {
   </section>
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
-    <div class="btns" style="margin-top:0"><button class="primary" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
+    ${!isRandom() && readSave() ? `<div class="mute small">You have a run in progress (room ${readSave()!.choices.length + 1}). Starting a new one submits it as your score for today.</div>` : ''}
+    <div class="btns" style="margin-top:0">${!isRandom() && readSave() ? '<button class="primary" data-act="resume">Continue saved run</button>' : ''}<button class="${!isRandom() && readSave() ? '' : 'primary'}" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
     <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
@@ -459,6 +503,7 @@ function keepName() {
 function preview(date: string, cls?: string) { keepName(); runDate = date; run = newRun(runDate, cls); view = { run, name }; mode = 'title'; render(); }
 function startRun() {
   keepName(); speed = 1;
+  if (!isRandom()) submitSave(); // no quitting out of a bad run to retry it
   run = newRun(runDate, run.cls); view = { run, name }; infinite = false; cursor = 0; hover = '';
   mode = 'shop'; say = ''; render();
 }
@@ -683,7 +728,7 @@ function pick(c: Choice) {
   choose(run, c); sfx(c === 'purse' ? 'gold' : c === 'heal' ? 'heal' : 'buy');
   cursor = 0; hover = '';
   mode = run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc'; say = '';
-  render();
+  writeSave(); render();
 }
 
 const eliteWord = ([k, n]: [string, number]) => `${k === 'mark' ? 'Marked' : STATUS_INFO[k as Status].name} ${n}`;
@@ -927,7 +972,7 @@ async function playRoom() {
   const { events, foes } = fight(run);
   if (!(await animate(my, events, foes))) return;
   if (run.dead) finish();
-  else { mode = 'choice'; cursor = 0; render(); }
+  else { mode = 'choice'; cursor = 0; writeSave(); render(); }
 }
 
 // ---------- replay log: every line of the run, beside the arena ----------
@@ -1058,6 +1103,7 @@ function htmlVictory() {
 }
 
 function finish() {
+  if (!isRandom()) clearSave();
   if (isRandom()) { lastAt = Date.now(); lastFinal = finalScore(run); mode = 'end'; render(); return; }
   const ranked = !store.board().some(e => e.ranked);
   lastAt = Date.now();
@@ -1113,13 +1159,14 @@ function act(a: string) {
   const [k, v] = a.split(':');
   if (k === 'start') startRun();
   else if (k === 'cls') preview(runDate, v);
-  else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); sfx(ok ? 'buy' : 'click'); say = ok ? (npcOf(run).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
+  else if (k === 'npc') { const ok = npcBuy(run, a.slice(4)); if (ok) writeSave(); sfx(ok ? 'buy' : 'click'); say = ok ? (npcOf(run).id === 'lastshop' ? oneOf(SHOP_BUY) : oneOf(NPC_BUY)) : oneOf(SHOP_POOR); render(); }
   else if (k === 'buy') { const m = shopMods().find(x => x.id === v); if (m) { cursor = shopMods().indexOf(m); toggleMod(m); } }
-  else if (k === 'lvl') { if (levelUp(run)) { sfx('level'); lvFlash = true; say = say && mode === 'shop' ? 'Ooh, stronger already!' : say; render(); lvFlash = false; } }
+  else if (k === 'lvl') { if (levelUp(run)) { writeSave(); sfx('level'); lvFlash = true; say = say && mode === 'shop' ? 'Ooh, stronger already!' : say; render(); lvFlash = false; } }
   else if (k === 'fight') playRoom();
   else if (k === 'choose') pick(v as Choice);
-  else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; render(); }
+  else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; writeSave(); render(); }
   else if (k === 'fin') finish();
+  else if (k === 'resume') resumeSave();
   else if (k === 'infboard') { showInfinite = !showInfinite; render(); }
   else if (k === 'hideprac') { hidePractice = !hidePractice; ls.set('dungeio:hidePractice', hidePractice ? '1' : '0'); render(); }
   else if (k === 'new') preview(DATE);

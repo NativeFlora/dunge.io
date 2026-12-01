@@ -1000,6 +1000,26 @@ export function replay(date: string, cls: string, stages: Build[], choices: Choi
   return run;
 }
 
+/** Autosave: rebuild a run in progress from its class, purchases and choices. It ends either on a cleared room's
+ *  reward screen (pending) or at the stop after a reward, with that stop's purchases made. */
+export interface Save { v: 1; date: string; cls: string; name: string; stages: Build[]; choices: Choice[]; pending?: boolean; lvPending?: number; infinite?: boolean }
+export function resume(s: Save): Run | string {
+  const run = newRun(s.date, s.cls);
+  if (run.cls !== s.cls) return 'bad class';
+  for (let i = 0; i < s.stages.length; i++) {
+    if (i === 0) { for (const id of [...s.stages[0].items, ...s.stages[0].skills]) if (!buy(run, id)) return `illegal purchase ${id}`; }
+    else for (const key of s.stages[i].npc ?? []) if (!npcBuy(run, key)) return `illegal npc action ${key}`;
+    for (let k = 0; k < (s.stages[i].lv ?? 0); k++) if (!levelUp(run, false)) return 'illegal level up';
+    run.stages[i].lv = s.stages[i].lv;
+    if (i === s.choices.length && !s.pending) break; // standing at this stop, before its fight
+    fight(run, false);
+    if (run.dead) return 'dead';
+    if (i < s.choices.length) choose(run, s.choices[i]); else break; // on the reward screen
+  }
+  for (let k = 0; k < (s.lvPending ?? 0); k++) if (!levelUp(run)) return 'illegal level up';
+  return run;
+}
+
 /** The reference "random build": picks a random offered class, then buys random affordable things until nothing is affordable. */
 export function randomRun(date: string, r: Rng, d = day(date)): Run {
   return newRun(date, d.classes[Math.floor(r() * d.classes.length)].id, d);

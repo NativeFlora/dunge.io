@@ -12,15 +12,28 @@ const shade = (h: string, f: number) => { const [r, g, b] = rgb(h); return f >= 
 /** A three-step ramp (light, mid, dark) from one colour. */
 const ramp = (c: string): [string, string, string] => [shade(c, 0.3), c, shade(c, -0.35)];
 
+/** While set, paint() leaves out each layer's outer outline (ink pixels touching transparency), so a figure's layers
+ *  (body, weapon, hat, cape) merge into one shape; outlineAll() then draws a single outline around the result. */
+let rimless = false, keepEdge = false; // keepEdge: a hat's ink along its own edge stays (the seam where it sits on the head)
 function paint(ctx: CanvasRenderingContext2D, rows: string[] | string, ox: number, oy: number, map: Map = {}, flip = false, w = 16) {
   const s = typeof rows === 'string' ? rows : rows.join('');
-  const W = typeof rows === 'string' ? w : rows[0].length;
+  const W = typeof rows === 'string' ? w : rows[0].length, H = Math.ceil(s.length / W);
+  const open = (x: number, y: number) => x < 0 || y < 0 || x >= W || y >= H ? !keepEdge : s[y * W + x] === '.' || s[y * W + x] === undefined;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i]; if (ch === '.') continue;
+    if (rimless && ch === 'A') { const x = i % W, y = Math.floor(i / W); if (open(x - 1, y) || open(x + 1, y) || open(x, y - 1) || open(x, y + 1)) continue; }
     const col = map[ch] ?? KPAL[ch]; if (!col || col === 'none') continue;
     const x = i % W, y = Math.floor(i / W);
     ctx.fillStyle = col; ctx.fillRect(ox + (flip ? W - 1 - x : x), oy + y, 1, 1);
   }
+}
+/** One ink outline around everything drawn on the canvas. */
+function outlineAll(c: HTMLCanvasElement) {
+  const ctx = c.getContext('2d')!, { width: w, height: h } = c, d = ctx.getImageData(0, 0, w, h).data;
+  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 0;
+  ctx.fillStyle = KPAL.A;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    if (!solid(x, y) && (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))) ctx.fillRect(x, y, 1, 1);
 }
 const canvas = (w = 24, h = 24) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
@@ -161,6 +174,10 @@ const BACKS: Record<string, Grid> = {
 };
 
 function drawSpec(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HTMLCanvasElement {
+  rimless = true;
+  try { const c = drawLayers(spec, flip); outlineAll(c); return c; } finally { rimless = false; }
+}
+function drawLayers(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HTMLCanvasElement {
   const c = canvas(), ctx = c.getContext('2d')!;
   const ox = 4, oy = 6; // the 16x16 body sits at the bottom middle of a 24x24 canvas
   const fx = (x: number, w: number) => (flip ? 24 - x - w : x); // mirror whole placements for monsters
@@ -189,7 +206,7 @@ function drawSpec(spec: KSpec | { extra: string; map?: Map }, flip: boolean): HT
   weapon(true);
   if (spec.back === 'shield') paint(ctx, KTILES[102], fx(ox - 5, 16), oy + 3, {}, flip);
   paint(ctx, KTILES[spec.t], fx(ox, 16), oy, spec.map, flip);
-  if (spec.hat && HAT[spec.hat]) { const h = HAT[spec.hat]; paint(ctx, h.rows, fx(ox, 16), oy + h.y, spec.hatMap, flip); }
+  if (spec.hat && HAT[spec.hat]) { const h = HAT[spec.hat]; keepEdge = true; paint(ctx, h.rows, fx(ox, 16), oy + h.y, spec.hatMap, flip); keepEdge = false; }
   weapon(false);
   return c;
 }

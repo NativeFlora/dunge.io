@@ -388,7 +388,7 @@ function drawHome() {
       <h1 class="home-title">dunge<b>.</b>io</h1>
       <p class="home-sub">A new dungeon every day · ${DAILY_ROOMS} rooms · one boss · one ranked run</p>
     </div>
-    <div class="home-earth" style="top:${Math.round((sc.ground + 4) * sc.scale)}px">
+    <div class="home-earth" style="top:${Math.round((sc.ground + 8) * sc.scale)}px">
       <div class="home-btns">${readSave() ? `<button class="delve" data-home="delve">Continue delve</button><button class="lbtn" data-home="new" data-tip="Start over. Your saved run is submitted as today's score.">New delve</button>` : '<button class="delve" data-home="delve">Delve</button>'}${me ? '<button class="lbtn" data-home="board">Leaderboard</button>' : ''}</div>
       <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${(readSave()!.choices.length + 1)}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
     </div>`;

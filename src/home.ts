@@ -1,22 +1,26 @@
-// Home page scene: a side-on landscape. Adventurers walk out of the forest, along a path past a lake, into the dungeon.
-// Drawn in the Kenney Tiny palette with the sheets' own trees, bushes and rocks.
-import { KPAL, KTILES } from './kenneydata';
+// Home page scene: a side-on, platformer-style landscape with a cross-section of the ground. Adventurers walk
+// from the left edge along the grass into the dungeon door on the right. Drawn from scratch in the Kenney Tiny
+// palette, with the sprites' dark outlines and flat, top-left-lit shading, then scaled up as hard pixels.
+import { KPAL } from './kenneydata';
 
-const P = KPAL; // Kenney Tiny palette: grass b/c/d/g, dirt C/I/Y, stone B/D/G, outline A
+const P = KPAL;
 const rnd = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const shade = (hex: string, f: number) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f)).toString(16).padStart(2, '0')).join('');
 
-/** Paint a Kenney tile (skipping `skip` colours), optionally darkened for depth. */
-function tile(c: CanvasRenderingContext2D, t: number, ox: number, oy: number, dim = 1, skip = '', k = 1, flat = '') {
-  const s = KTILES[t];
-  for (let i = 0; i < 256; i++) { const ch = s[i]; if (ch === '.' || skip.includes(ch)) continue; c.fillStyle = flat && ch !== 'A' ? flat : dim === 1 ? P[ch] : shade(P[ch], dim); c.fillRect(ox + (i % 16) * k, oy + (i >> 4) * k, k, k); }
-}
-/** Fill a shape with a 1px outline, Kenney style. `inside` tests a pixel, `fill` colours it. */
-function blob(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, inside: (x: number, y: number) => boolean, fill: (x: number, y: number) => string, line: string | null = P.A) {
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    if (!inside(x, y)) continue;
-    const edge = line && (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1));
-    c.fillStyle = edge ? line! : fill(x, y); c.fillRect(x, y, 1, 1);
+/** One drawn object: pixels collected here, then flushed with a 1px outline around the whole shape, like a sprite. */
+class Shape {
+  px = new Map<number, string>();
+  set(x: number, y: number, col: string) { this.px.set(Math.round(y) * 4096 + Math.round(x), col); }
+  has(x: number, y: number) { return this.px.has(y * 4096 + x); }
+  disc(cx: number, cy: number, r: number, col: (x: number, y: number) => string, sy = 1) {
+    for (let y = Math.floor(-r / sy); y <= Math.ceil(r / sy); y++) for (let x = -Math.ceil(r); x <= Math.ceil(r); x++)
+      if (x * x + (y * sy) ** 2 <= r * r + r * 0.6) this.set(cx + x, cy + y, col(Math.round(cx + x), Math.round(cy + y)));
+  }
+  flush(c: CanvasRenderingContext2D, line: string | null = P.A, open = (_x: number, _y: number) => false) {
+    for (const [k, col] of this.px) {
+      const x = ((k % 4096) + 4096) % 4096 === k % 4096 ? k % 4096 : k % 4096, y = Math.floor(k / 4096), xx = k - y * 4096;
+      const edge = line && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !this.has(xx + dx, y + dy) && !open(xx + dx, y + dy));
+      c.fillStyle = edge ? line! : col; c.fillRect(xx, y, 1, 1); void x;
+    }
   }
 }
 
@@ -67,187 +71,200 @@ function door(c: CanvasRenderingContext2D, cx: number, base: number) {
 
 export interface Scene { url: string; w: number; h: number; scale: number; way: [number, number][]; ground: number; sky: number }
 
-/** A side-on landscape in the Kenney Tiny style: sky and clouds over snowy mountains, a forest on the left,
- *  a grass field with a path past a lake into a rocky dungeon mouth on the right, and the earth below
- *  (the buttons sit in it). Built from the sheet's own tiles and palette, then scaled up. */
+/** The scene: sky with long wispy clouds and pale far-off hills; brown peaks and one big mossy mountain; broadleaf
+ *  trees and palms; boulders, bushes and flowers; a stone cliff with the dungeon door on the right; and a grass
+ *  line over a cobbled cross-section of earth (the buttons sit in it). `ground` is the walking line. */
 export function homeScene(vw: number, vh: number): Scene {
   const scale = Math.max(2, Math.round(Math.min(vh / 230, vw / 150)));
   const W = Math.ceil(vw / scale) + 1, H = Math.ceil(vh / scale) + 1;
-  const horizon = Math.round(H * 0.46), ground = Math.round(H * 0.7); // sky | field | earth
+  const ground = Math.round(H * 0.7), sky = Math.round(H * 0.42);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d')!;
-  const busy = new Uint8Array(W * H), mark = (x: number, y: number) => { if (x >= 0 && y >= 0 && x < W && y < H) busy[y * W + x] = 1; };
-  const free = (x: number, y: number, r: number) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= W || Y >= H || busy[Y * W + X]) return false; } return true; };
+  const narrow = W < 200;
 
-  // sky: bright flat bands, lighter toward the horizon
-  const SKY = ['#4fb6ec', '#5cc1f0', '#6bccf4', '#7dd6f7', '#93e0f9'];
-  for (let y = 0; y < horizon; y++) { c.fillStyle = SKY[Math.min(4, Math.floor(y / horizon * 5))]; c.fillRect(0, y, W, 1); }
-  // clouds: puffy rounded blobs, white with a soft blue underside
-  const nCloud = Math.max(3, Math.round(W / 60));
-  for (let i = 0; i < nCloud; i++) {
-    const cx = Math.round((i + 0.2 + rnd(i, 1, 3) * 0.6) * W / nCloud), cy = Math.round(10 + rnd(i, 2, 3) * horizon * 0.42), w = 14 + Math.round(rnd(i, 3, 3) * 12);
-    const puffs: [number, number, number][] = [[-w * 0.55, 1, 5], [-w * 0.2, -2, 7], [w * 0.2, -1, 6], [w * 0.55, 1, 5]];
-    const inside = (x: number, y: number) => y <= cy + 4 && puffs.some(([dx, dy, r]) => (x - cx - dx) ** 2 + (y - cy - dy) ** 2 <= r * r);
-    blob(c, cx - w - 6, cy - 12, cx + w + 6, cy + 5, inside, (x, y) => y >= cy + 2 ? P['#'] : y >= cy && rnd(x, y, 4) < 0.3 ? P['$'] : P.K, null);
+  // sky: flat bands, lighter toward the ground
+  const SKY = ['#45aee8', '#52b7ec', '#60c0f0', '#6fc9f3', '#80d2f6'];
+  for (let y = 0; y < ground; y++) { c.fillStyle = SKY[Math.min(4, Math.floor(y / ground * 5))]; c.fillRect(0, y, W, 1); }
+  // long flat clouds: a puffy top over a long flat base, bright on top with a pale blue underside
+  for (let i = 0; i < Math.round(W / 45); i++) {
+    const len = 30 + Math.round(rnd(i, 1, 2) * 60), x = Math.round(rnd(i, 2, 2) * (W + 40)) - 30, y = 10 + Math.round(rnd(i, 3, 2) * ground * 0.5);
+    const s = new Shape();
+    for (let j = 0; j < 4; j++) { const px = x + len * (0.15 + rnd(i, j, 3) * 0.6), r = 3 + rnd(i, j, 4) * 4; s.disc(px, y - 1, r, (_X, Y) => Y > y + 1 ? '#b9e2f8' : Y < y - r + 2 ? P.K : P.W, 1.6); }
+    for (let k = 0; k < len; k++) { s.set(x + k, y + 1, P.W); s.set(x + k, y + 2, '#b9e2f8'); if (k > 3 && k < len - 3) s.set(x + k, y, P.W); }
+    s.flush(c, null);
   }
-  // mountains: a pale far range, then a nearer range with snow caps, both outlined
-  const range = (n: number, k: number, hMin: number, hMax: number, far: boolean) => {
-    for (let i = 0; i < n; i++) {
-      const px = Math.round((i + 0.5 + (rnd(i, k, 61) - 0.5) * 0.6) * W / n), ph = Math.round(hMin + rnd(i, k, 62) * (hMax - hMin)), py = horizon - ph, slope = 0.9 + rnd(i, k, 63) * 0.4;
-      const top = (x: number) => py + Math.abs(x - px) * slope + (Math.abs(x - px) > 3 ? Math.round(rnd(x >> 2, i, 64 + k) * 2) : 0);
-      const cap = Math.round(ph * 0.3);
-      blob(c, px - Math.ceil(ph / slope) - 3, py, px + Math.ceil(ph / slope) + 3, horizon + 1, (x, y) => y >= top(x) && y <= horizon + 1,
-        (x, y) => {
-          const snow = y < py + cap + Math.round(rnd(x >> 1, i, 65) * 3) - (Math.abs(x - px) % 4 < 2 ? 1 : 0), left = x < px;
-          if (snow) return far ? (left ? P['$'] : P['#']) : (left ? P.K : P.D);
-          return far ? (left ? '#a9c6e8' : '#8fb0db') : (left ? P.a : (rnd(x >> 2, y >> 2, 66) < 0.15 ? P.R : P.B));
-        }, far ? '#6f8fc0' : P.A);
+  // far away: pale blue silhouettes of peaks and treetops
+  const FAR = '#5aa6dc', FAR2 = '#69b3e4';
+  for (let x = 0; x < W; x++) {
+    const m = ground - Math.round(26 + 16 * Math.abs(Math.sin(x / 31 + 1)) + 8 * Math.sin(x / 13));
+    c.fillStyle = FAR2; c.fillRect(x, m, 1, ground - m);
+  }
+  for (let i = 0; i < Math.round(W / 30); i++) {
+    const x = Math.round(rnd(i, 1, 4) * W), y = ground - 22 - Math.round(rnd(i, 2, 4) * 14), r = 5 + Math.round(rnd(i, 3, 4) * 5);
+    c.fillStyle = FAR; c.fillRect(x - 1, y, 2, ground - y);
+    for (let j = 0; j < 3; j++) { const ox = x + (j - 1) * r * 0.8, oy = y - (j === 1 ? r * 0.6 : 0); for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) if (xx * xx + yy * yy * 1.6 <= r * r) c.fillRect(Math.round(ox + xx), Math.round(oy + yy), 1, 1); }
+  }
+
+  // mountains: brown peaks lit from the top left (a light west face, a shaded east face, streaks down the slopes)
+  const mountain = (px: number, top: number, slope: number, moss: boolean, k: number) => {
+    const s = new Shape(), hw = Math.ceil((ground - top) / slope), crown = moss ? 4 : 0;
+    const ridge = (y: number) => px + Math.round(Math.sin(y / 6 + k) * 1.5);
+    const height = (x: number) => { const u = Math.min(1, Math.max(0, Math.abs(x - px) - crown) / hw); return top + Math.round((ground - top) * (1 - (1 - u) ** (moss ? 1.7 : 1.1))); };
+    // moss: clusters of leafy blobs strung down the slopes
+    const patches: [number, number, number][] = [];
+    if (moss) for (let i = 0; i < 11; i++) {
+      const side = i % 2 ? 1 : -1, u = 0.15 + rnd(i, k, 11) * 0.6, x0 = px + side * Math.round(u * hw * 0.8), y0 = height(x0) + 3 + Math.round(rnd(i, k, 12) * 8);
+      for (let j = 0; j < 4; j++) patches.push([x0 + side * j * 3 + Math.round(rnd(i, j, 13) * 2), y0 + j * 3, 2.5 + rnd(i, j, 14) * 2]);
     }
-  };
-  range(Math.max(3, Math.round(W / 70)), 1, horizon * 0.42, horizon * 0.62, true);
-  range(Math.max(2, Math.round(W / 95)), 2, horizon * 0.28, horizon * 0.46, false);
-  // foothills: two layers of rounded hills, lit from the left like the mountains (light west face, shaded east face).
-  // The far layer is darker; the near layer has no outline at its base, so it runs straight into the field.
-  const hills = (k: number, step: number, rMin: number, rMax: number) => {
-    const bumps: [number, number][] = [];
-    for (let x = -step; x < W + step; x += step) bumps.push([x + (rnd(x, k, 67) - 0.5) * step * 0.5, rMin + rnd(x, k, 68) * (rMax - rMin)]);
-    return (x: number): [number, number] => { // [top y, centre x of the bump that forms it]
-      let best = 0, cx = x;
-      for (const [bx, r] of bumps) { const h = r * r > (x - bx) ** 2 ? Math.sqrt(r * r - (x - bx) ** 2) * 0.42 : 0; if (h > best) { best = h; cx = bx; } }
-      return [horizon - Math.round(best), cx];
-    };
-  };
-  const drawHills = (f: (x: number) => [number, number], light: string, mid: string, dark: string, base: string | null) => {
-    for (let x = 0; x < W; x++) {
-      const [top, cx] = f(x), [tl] = f(x - 1), [tr] = f(x + 1);
-      for (let y = top; y <= horizon; y++) {
-        const edge = y === top || y < tl || y < tr; // outline along the skyline and down the steps between bumps
-        const d = y - top, lit = x < cx - 2 ? light : x > cx + 2 ? dark : mid;
-        c.fillStyle = edge ? P.A : base && horizon - y < 3 ? base : d < 2 && x < cx ? light : lit; c.fillRect(x, y, 1, 1);
+    for (let x = px - hw - crown - 3; x <= px + hw + crown + 3; x++) {
+      const yt = height(x) + (Math.abs(x - px) > crown + 2 ? Math.round(rnd(x >> 2, k, 5) * 2) : 0);
+      for (let y = yt; y <= ground + 1; y++) {
+        const west = x < ridge(y), d = west ? ridge(y) - x : x - ridge(y);
+        const streak = (Math.round(x * (west ? 1 : -1) * 0.5 + y * 0.6) + k * 3) % 13 === 0 && rnd(x >> 3, y >> 3, k) < 0.7;
+        let col = west ? (y - yt < 2 ? P.C : streak ? P.H : P.I) : (y - yt < 2 && d < 3 ? P.H : streak ? P.k : P.F);
+        if (!west && !streak && rnd(x >> 1, y >> 1, k) < 0.1) col = P.u;
+        for (const [mx, my, r] of patches) {
+          const dx = x - mx, dy = (y - my) * 1.3; if (dx * dx + dy * dy > r * r) continue;
+          const t = (dx + dy) / r; col = west ? (t < -0.5 ? P.c : t < 0.5 ? P.b : P.d) : (t < -0.5 ? P.d : t < 0.5 ? P.g : P.w); if (dx * dx + dy * dy > (r - 1) ** 2 && t > 0) col = P.w; break;
+        }
+        s.set(x, y, col);
       }
     }
+    s.flush(c, P.A, (_x, y) => y > ground + 1);
   };
-  drawHills(hills(1, 52, 32, 46), P.d, P.w, P.g, null);
-  drawHills(hills(2, 40, 22, 32), P.c, P.b, P.d, P.b);
-  // the field: flat grass with the sheet's tufts and flowers
-  c.fillStyle = P.b; c.fillRect(0, horizon, W, ground - horizon);
-  for (let y = horizon + 1; y < ground - 2; y += 6) for (let x = (y * 7) % 11 - 8; x < W; x += 13) {
-    const r = rnd(x, y, 5); if (r < 0.45) tile(c, 133, x + Math.round(rnd(x, y, 6) * 6), y - 6, 1, 'b'); else if (r < 0.53) tile(c, 134, x, y - 6, 1, 'b');
+  const nPeaks = Math.max(3, Math.round(W / 55));
+  for (let i = 0; i < nPeaks; i++) {
+    const px = Math.round((i + 0.25 + rnd(i, 1, 6) * 0.5) * W / nPeaks), h = 30 + Math.round(rnd(i, 2, 6) * 24);
+    mountain(px, ground - h, 1.3 + rnd(i, 3, 6) * 0.5, false, i);
   }
+  const bigX = Math.round(W * (narrow ? 0.45 : 0.56)), bigTop = Math.max(Math.round(sky * 0.7), ground - 110);
+  mountain(bigX, bigTop, 0.8, true, 7);
 
-  // the dungeon: a rocky mound on the right, mouth at the field's top edge
-  const hillW = Math.max(52, Math.round(W * 0.24)), hx = W - hillW + 4, mouthX = hx + Math.round(hillW * 0.42), mouthY = horizon + 8;
-  const rockTop = (x: number) => Math.round(horizon - 38 * Math.sin(Math.min(1, (x - hx + 10) / (hillW + 4) * 1.7) * Math.PI / 2) + 2 * Math.sin(x / 4) + (x > mouthX + 14 ? -4 : 0));
-  blob(c, hx - 10, horizon - 50, W + 2, horizon + 12, (x, y) => x >= hx - 10 && y >= rockTop(x) && y <= horizon + 12 - Math.max(0, (hx + 4 - x)),
-    (x, y) => {
-      const d = y - rockTop(x);
-      if (d < 3) return d < 2 && x % 9 < 6 ? P.b : P.g; // a mossy cap
-      if (d < 4) return P.D;
-      // boulders: a jittered Voronoi of stones, lit from the top left with dark seams between
-      const gx = Math.floor(x / 10), gy = Math.floor(y / 8); let d1 = 1e9, d2 = 1e9, sx = 0, sy = 0;
+  // the dungeon: a cliff of mossy grey boulders on the right, the door at its foot
+  const cliffW = Math.max(46, Math.round(W * 0.17)), cliffX = W - cliffW, cliffH = Math.max(46, Math.round((ground - sky) * 0.75));
+  const cliffTop = (x: number) => ground - Math.round(cliffH * Math.min(1, Math.max(0, (x - cliffX + 8) / 16)) ** 0.6) + Math.round(2 * Math.sin(x / 5));
+  {
+    const s = new Shape();
+    for (let x = cliffX - 8; x < W + 2; x++) for (let y = cliffTop(x); y <= ground + 1; y++) {
+      const d = y - cliffTop(x);
+      if (d < 3) { s.set(x, y, d < 2 && (x >> 2) % 3 ? P.b : P.d); continue; }
+      const gx = Math.floor(x / 11), gy = Math.floor(y / 8); let d1 = 1e9, d2 = 1e9, sx = 0, sy = 0;
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-        const cx = (gx + i) * 10 + 2 + rnd(gx + i, gy + j, 81) * 6, cy = (gy + j) * 8 + 2 + rnd(gx + i, gy + j, 82) * 4, dd = (x - cx) ** 2 + ((y - cy) * 1.3) ** 2;
+        const cx = (gx + i) * 11 + 2 + rnd(gx + i, gy + j, 81) * 7, cy = (gy + j) * 8 + 2 + rnd(gx + i, gy + j, 82) * 4, dd = (x - cx) ** 2 + ((y - cy) * 1.3) ** 2;
         if (dd < d1) { d2 = d1; d1 = dd; sx = cx; sy = cy; } else if (dd < d2) d2 = dd;
       }
-      if (Math.sqrt(d2) - Math.sqrt(d1) < 1.1) return P.G;
       const lx = x - sx, ly = y - sy;
-      return lx + ly < -5 ? P.D : lx + ly > 5 ? P.R : P.B;
-    });
-  door(c, mouthX, mouthY + 1);
-  for (let y = -30; y <= 14; y++) for (let x = hx - 12; x < W; x++) mark(x, horizon + y);
+      s.set(x, y, Math.sqrt(d2) - Math.sqrt(d1) < 1.1 ? P.G : lx + ly < -5 ? P.D : lx + ly > 5 ? P.R : P.B);
+    }
+    s.flush(c, P.A, (x, y) => y > ground + 1 || x >= W);
+  }
+  const doorX = cliffX + Math.round(cliffW * 0.45);
+  door(c, doorX, ground + 1);
 
-  // the path: out of the forest, dipping past the lake, back up into the dungeon's mouth
-  const forestW = Math.max(44, Math.round(W * 0.3));
-  const way: [number, number][] = [];
-  const x0 = Math.round(forestW * 0.55), y0 = horizon + 10, low = Math.round(horizon + (ground - horizon) * 0.66);
-  const lakeX = Math.round(x0 + (mouthX - x0) * 0.5), lakeY = Math.round(horizon + (ground - horizon) * 0.33);
-  const pts: [number, number][] = [[x0 - 30, y0 - 2], [x0, y0], [x0 + (lakeX - x0) * 0.35, low], [lakeX, low + 3], [lakeX + (mouthX - lakeX) * 0.6, low - 2], [mouthX - 6, mouthY + 6], [mouthX, mouthY - 1]];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [a, b] = [pts[i], pts[i + 1]];
-    for (let k = 0; k < 8; k++) { const f = k / 8, e = f * f * (3 - 2 * f); way.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * e]); }
-  }
-  way.push(pts[pts.length - 1]);
-
-  // the lake: a wobbly pool with a sandy shore, wave glints and lily pads
-  const lw = Math.max(24, Math.round(W * 0.12)), lh = Math.max(8, Math.round(lw * 0.32));
-  const lr = (x: number, y: number) => (x * x) / (lw * lw) + (y * y) / (lh * lh) - 0.06 * Math.sin(x / 3 + y);
-  for (let y = -lh - 3; y <= lh + 3; y++) for (let x = -lw - 3; x <= lw + 3; x++) {
-    const r = lr(x, y); if (r > 1.28) continue;
-    const X = lakeX + x, Y = lakeY + y; mark(X, Y);
-    c.fillStyle = r > 1.16 ? P.d : r > 0.98 ? (rnd(X, Y, 32) < 0.3 ? P.Y : P.C) : r > 0.9 ? P.V
-      : y < -lh * 0.55 ? '#007fc0' : (Math.abs(((x + (y & 3) * 5) % 13)) < 4 && (y & 3) === 1 ? P.V : rnd(X, Y, 31) < 0.015 ? P.K : P.T);
-    c.fillRect(X, Y, 1, 1);
-  }
-  for (let i = 0; i < 3; i++) { // lily pads
-    const x = lakeX + Math.round((rnd(i, 5, 33) - 0.5) * lw * 1.2), y = lakeY + Math.round((rnd(i, 6, 33) - 0.2) * lh * 0.8);
-    blob(c, x - 3, y - 2, x + 3, y + 2, (X, Y) => (X - x) ** 2 / 9 + (Y - y) ** 2 / 3 <= 1 && !(X === x + 1 && Y <= y), (X, Y) => Y < y ? P.c : P.d, P.g);
-    if (i === 0) { c.fillStyle = P.O; c.fillRect(x - 1, y - 1, 2, 1); c.fillStyle = P.K; c.fillRect(x - 1, y - 2, 1, 1); }
-  }
-  for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { // reeds at either end
-    const x = lakeX + s * (lw - 2 + k * 2), y = lakeY - 1 + k;
-    c.fillStyle = P.g; c.fillRect(x, y - 6 + k, 1, 7 - k); c.fillStyle = P.F; c.fillRect(x, y - 7 + k, 1, 3);
-  }
-
-  // the path itself: a dirt band with the tile set's grass-edged look
-  const stamp = (rx: number, ry: number, col: string, onField: boolean) => {
-    for (let i = 0; i < way.length - 1; i++) {
-      const [ax, ay] = way[i], [bx, by] = way[i + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay));
-      for (let k = 0; k <= n; k++) {
-        const cx = Math.round(ax + (bx - ax) * k / n), cy = Math.round(ay + (by - ay) * k / n);
-        for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) {
-          if ((x * x) / (rx * rx) + (y * y) / (ry * ry) > 1.05) continue;
-          const Y = cy + y; if (Y <= horizon + 1 || (onField && Y < mouthY + 2 && Math.abs(cx + x - mouthX) < 16)) continue;
-          c.fillStyle = col; c.fillRect(cx + x, Y, 1, 1); mark(cx + x, Y);
-        }
+  // trees: broadleaf (a trunk under a cluster of leafy clumps) and palms (a curved trunk under drooping fronds)
+  const canopy = (s: Shape, clumps: [number, number, number][]) => {
+    for (const [cx, cy, r] of clumps) s.disc(cx, cy, r, (x, y) => {
+      let best = clumps[0], bd = 1e9; for (const cl of clumps) { const dd = (x - cl[0]) ** 2 + (y - cl[1]) ** 2 - cl[2] * cl[2]; if (dd < bd) { bd = dd; best = cl; } }
+      const t = (x - best[0] + (y - best[1]) * 1.2) / best[2];
+      return t < -0.75 ? P.c : t < -0.1 ? P.b : t < 0.6 ? P.d : P.g;
+    }, 1.15);
+  };
+  const broadleaf = (x: number, h: number, r: number, k: number) => {
+    const s = new Shape(), top = ground - h;
+    for (let y = top; y <= ground; y++) { const w = y > ground - 3 ? 3 : 2; for (let i = -w; i <= w - 1; i++) s.set(x + i, y, i < 0 ? P.H : P.F); }
+    s.set(x - 3, top + 6, P.F); s.set(x - 4, top + 5, P.F); s.set(x + 3, top + 8, P.F); s.set(x + 4, top + 7, P.F);
+    const clumps: [number, number, number][] = [];
+    for (let j = 0; j < 6; j++) clumps.push([x + Math.round((rnd(j, k, 31) - 0.5) * r * 2.2), top - Math.round(rnd(j, k, 32) * r * 0.9), Math.round(r * (0.5 + rnd(j, k, 33) * 0.3))]);
+    clumps.push([x, top - Math.round(r * 0.9), Math.round(r * 0.6)]);
+    canopy(s, clumps);
+    s.flush(c, P.A, (_x, y) => y > ground);
+  };
+  const palm = (x: number, h: number, lean: number) => {
+    const s = new Shape(); let tx = x, ty = ground - h;
+    for (let y = ground; y >= ground - h; y--) { const f = (ground - y) / h, cx = x + Math.round(lean * f * f); for (let i = -1; i <= 2; i++) s.set(cx + i, y, (y >> 1) % 3 === 0 ? P.H : i < 0 ? P.C : P.I); tx = cx; ty = y; }
+    for (let a = 0; a < 7; a++) {
+      const ang = Math.PI * (0.92 + a * 0.19) + (rnd(a, x, 41) - 0.5) * 0.2, L = 17 + Math.round(rnd(a, x, 42) * 6);
+      for (let t = 0; t <= 1; t += 0.04) {
+        const fx = tx + Math.cos(ang) * L * t, fy = ty - 1 + Math.sin(ang) * L * t * 0.6 + 9 * t * t;
+        s.set(fx, fy, P.b); s.set(fx, fy + 1, P.d);
+        if (t > 0.2 && Math.round(t * 25) % 3 === 0) { s.set(fx, fy + 2, P.g); s.set(fx + (Math.cos(ang) > 0 ? 1 : -1), fy + 3, P.g); }
       }
     }
+    s.disc(tx, ty, 1.5, () => P.F);
+    s.flush(c, P.A, (_x, y) => y > ground);
   };
-  stamp(6, 4, P.d, true); stamp(5, 3, P.I, true); stamp(4, 2, P.C, true);
-  for (let i = 0; i < way.length; i += 2) { const [x, y] = way[i]; if (y > horizon + 2) { c.fillStyle = i % 4 ? P.Y : P.I; c.fillRect(Math.round(x) + (i % 3) - 1, Math.round(y) + (i % 2), i % 4 ? 2 : 1, 1); } }
-
-  // the forest on the left, packed like the Kenney sample maps: two-tile trees (crown tile over trunk tile) on a tight
-  // staggered grid, drawn back to front so each row hides the trunks of the row behind. Lit from the left like the mountains.
-  const tallTree = (x: number, y: number, top: number, foot: number) => {
-    for (const [t, dy] of [[top, 0], [foot, 16]]) {
-      const s = KTILES[t];
-      for (let i = 0; i < 256; i++) {
-        let ch = s[i]; if (ch === '.') continue;
-        const tx = i % 16; if (ch === 'b' && tx >= 9) ch = 'd'; else if (ch === 'g' && tx >= 9) ch = 'w'; else if (ch === 'b' && tx <= 5 && dy === 0) ch = 'c';
-        c.fillStyle = P[ch]; c.fillRect(x + tx, y + dy + (i >> 4), 1, 1);
+  // boulders: grey, cracked, a moss cap on top
+  const boulder = (x: number, w: number, h: number, k: number) => {
+    const s = new Shape();
+    for (let i = -w; i <= w; i++) {
+      const top = ground - Math.round(h * Math.sqrt(Math.max(0, 1 - (i / (w + 0.5)) ** 2)) * (1 - 0.15 * Math.sin(i / 3 + k)));
+      for (let y = top; y <= ground; y++) {
+        const t = i / w - (ground - y) / h * 0.4;
+        let col = t < -0.45 ? P.D : t < 0.35 ? P.B : P.R;
+        if (y - top < 1 && i < w * 0.2) col = P['3'];
+        if (y - top < 3 && rnd(i >> 1, k, 51) < 0.55) col = y - top < 1 ? P.c : P.b;
+        s.set(x + i, y, col);
       }
     }
-    for (let j = 0; j < 32; j++) for (let k = 2; k < 14; k++) mark(x + k, y + j);
+    for (let j = 0; j < 2; j++) { let cx = x + Math.round((rnd(j, k, 52) - 0.5) * w), cy = ground - h + 4; while (cy < ground - 1) { s.set(cx, cy, P.G); cy++; if (rnd(cx, cy, 53) < 0.35) cx += rnd(cy, k, 54) < 0.5 ? -1 : 1; } }
+    s.flush(c, P.A, (_x, y) => y > ground);
   };
-  for (let row = 0; row < 5; row++) {
-    const y = horizon - 36 + row * 8, end = forestW - 6 - row * 4;
-    for (let i = 0, x = -10 + (row % 2) * 5; x < end; i++, x += 10) {
-      if (rnd(i, row, 24) < 0.12) tallTree(x, y, 135, 147); else tallTree(x, y, 136, 148);
-    }
-  }
-  // a few props on the open grass, kept clear of the path, lake and dungeon
-  const BITS = [303, 353, 161, 303, 353];
-  for (let i = 0, n = 0; i < 60 && n < Math.max(4, Math.round(W / 45)); i++) {
-    const x = forestW + Math.floor(rnd(i, 1, 71) * (W - forestW - 24)), y = horizon + 4 + Math.floor(rnd(i, 2, 71) * (ground - horizon - 20));
-    if (!free(x + 8, y + 12, 6)) continue;
-    tile(c, BITS[n % BITS.length], x, y); n++;
-    for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) mark(x + k, y + j);
-  }
+  // bushes along the foot of everything, some in flower
+  const bush = (x: number, w: number, k: number, flowers: string | null) => {
+    const s = new Shape(), clumps: [number, number, number][] = [];
+    for (let j = 0; j < Math.max(2, Math.round(w / 5)); j++) clumps.push([x - w / 2 + (j + 0.5) * w / Math.max(2, Math.round(w / 5)), ground - 4 - Math.round(rnd(j, k, 61) * 6), 4 + Math.round(rnd(j, k, 62) * 3)]);
+    canopy(s, clumps);
+    for (let y = ground - 2; y <= ground; y++) for (let i = Math.round(-w / 2); i <= w / 2; i++) s.set(x + i, y, P.g);
+    if (flowers) for (let j = 0; j < w / 3; j++) { const fx = x + Math.round((rnd(j, k, 63) - 0.5) * w * 0.9), fy = ground - 3 - Math.round(rnd(j, k, 64) * 7); if (s.has(fx, fy)) { s.set(fx, fy, flowers); s.set(fx + 1, fy, flowers); s.set(fx, fy - 1, P.K); } }
+    s.flush(c, P.A, (_x, y) => y > ground);
+  };
+  const log = (x: number, w: number) => {
+    const s = new Shape();
+    for (let y = ground - 5; y <= ground; y++) for (let i = 0; i < w; i++) s.set(x + i, y, y === ground - 4 ? P.I : (i + y * 3) % 7 === 0 ? P.F : P.H);
+    for (let y = -2; y <= 2; y++) for (let i = -2; i <= 2; i++) if (i * i + y * y <= 5) s.set(x + w + i - 1, ground - 2 + y, i * i + y * y <= 1 ? P.N : P.C);
+    s.flush(c, P.A, (_x, y) => y > ground);
+  };
 
-  // the earth below: a scalloped grass lip, then soil with pebbles and buried stones
+  // back trees and the big boulders first, then the shrubs in front
+  const cliffEdge = cliffX - 10;
+  const trees: [string, number][] = narrow ? [['palm', 0.06], ['leaf', 0.22]] : [['palm', 0.04], ['leaf', 0.17], ['palm', 0.43], ['leaf', 0.74]];
+  for (const [kind, f] of trees) { const x = Math.round(W * f); if (x > cliffEdge - 8) continue; kind === 'palm' ? palm(x, 50 + Math.round(rnd(x, 1, 7) * 12), x % 2 ? 6 : -6) : broadleaf(x, 30 + Math.round(rnd(x, 1, 8) * 8), 15, x); }
+  const hedge = (x0: number, x1: number, k: number, gap = 0) => { for (let x = x0; x < x1; x += 14 + gap + Math.round(rnd(x, k, 71) * 8)) bush(x, 12 + Math.round(rnd(x, k, 72) * 10), x + k, rnd(x, k, 73) < 0.3 ? (rnd(x, k, 74) < 0.5 ? P.O : P.S) : null); };
+  hedge(-4, cliffEdge, 1);
+  hedge(6, cliffEdge - 10, 2, 22);
+  boulder(Math.round(W * (narrow ? 0.62 : 0.31)), narrow ? 12 : 17, narrow ? 18 : 26, 1);
+  boulder(Math.round(W * (narrow ? 0.5 : 0.25)), 9, 12, 2);
+  if (!narrow) { boulder(Math.round(W * 0.7), 10, 13, 3); log(Math.round(W * 0.6), 16); }
+  for (const f of narrow ? [0.38] : [0.2, 0.37, 0.64, 0.78]) if (W * f < cliffEdge - 10) bush(Math.round(W * f), 10, Math.round(f * 100), rnd(f * 100, 1, 75) < 0.5 ? P.O : P.S);
+
+  // the ground: a grass line to walk on, then a cobbled cross-section of earth
   for (let x = 0; x < W; x++) {
-    const lip = 3 + (x % 6 < 3 ? 1 : 0) + (x % 6 === 2 ? 1 : 0);
-    c.fillStyle = P.b; c.fillRect(x, ground, 1, lip - 1); c.fillStyle = P.d; c.fillRect(x, ground + lip - 2, 1, 1); c.fillStyle = P.A; c.fillRect(x, ground + lip - 1, 1, 1);
+    c.fillStyle = P.c; c.fillRect(x, ground, 1, 1);
+    c.fillStyle = P.b; c.fillRect(x, ground + 1, 1, 3);
+    c.fillStyle = P.d; c.fillRect(x, ground + 4, 1, 1);
+    c.fillStyle = (x % 5 === 0 || rnd(x, 1, 91) < 0.2) ? P.d : P.b; c.fillRect(x, ground + 5, 1, 1);
+    if (rnd(x, 2, 91) < 0.3) { c.fillStyle = rnd(x, 3, 91) < 0.5 ? P.b : P.c; c.fillRect(x, ground - 1, 1, 1); }
   }
-  for (let y = ground + 3; y < H; y++) for (let x = 0; x < W; x++) {
-    const above = y <= ground + 3 + (x % 6 < 3 ? 1 : 0) + (x % 6 === 2 ? 1 : 0); if (above) continue;
-    const r = rnd(x >> 1, y >> 1, 42);
-    c.fillStyle = y - ground < 7 ? (r < 0.1 ? P.F : P.u) : r < 0.06 ? P.F : r > 0.95 ? P.I : P.H; c.fillRect(x, y, 1, 1);
+  // under the grass: one course of rounded cobbles, then deep earth with a few flat stones
+  const soil = ground + 6;
+  c.fillStyle = P.A; c.fillRect(0, soil, W, 1);
+  c.fillStyle = P.k; c.fillRect(0, soil + 1, W, 9);
+  for (let x = -3; x < W;) {
+    const w = 8 + Math.round(rnd(x, 1, 92) * 7), h = 6 + Math.round(rnd(x, 2, 92) * 2), y0 = soil + 1 + Math.round(rnd(x, 3, 92));
+    for (let y = y0; y < y0 + h; y++) for (let i = 0; i < w - 1; i++) {
+      const corner = (i === 0 || i === w - 2) && (y === y0 || y === y0 + h - 1); if (corner) continue;
+      c.fillStyle = y === y0 || i === 0 ? P.I : y === y0 + h - 1 || i === w - 2 ? P.u : P.H; c.fillRect(x + i, y, 1, 1);
+    }
+    x += w;
   }
-  for (let i = 0; i < W * H / 7000; i++) {
-    const x = Math.floor(rnd(i, 1, 43) * W) - 8, y = ground + 6 + Math.floor(rnd(i, 2, 43) * (H - ground - 10));
-    tile(c, rnd(i, 3, 43) < 0.5 ? 353 : 477, x, y - 8, 1, '', 1, P.B); // flat stones, outline only
+  for (let y = soil + 10; y < H; y++) for (let x = 0; x < W; x++) { c.fillStyle = rnd(x >> 1, y >> 1, 94) < 0.07 ? P.F : y < soil + 11 ? P.F : P.u; c.fillRect(x, y, 1, 1); }
+  for (let i = 0; i < W * (H - soil) / 1800; i++) {
+    const x = Math.floor(rnd(i, 1, 95) * W), y = soil + 16 + Math.floor(rnd(i, 2, 95) * Math.max(1, H - soil - 20)), w = 3 + Math.round(rnd(i, 3, 95) * 3);
+    const s = new Shape(); s.disc(x, y, w, () => P.B, 1.5); s.flush(c);
   }
-  return { url: cv.toDataURL(), w: W, h: H, scale, way, ground, sky: horizon };
+
+  const way: [number, number][] = [[-10, ground], [doorX, ground]];
+  return { url: cv.toDataURL(), w: W, h: H, scale, way, ground, sky };
 }
 
 /** Keep a few adventurers (2-3 on screen) walking the path into the dungeon until the scene leaves the page. */

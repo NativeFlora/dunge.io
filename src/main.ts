@@ -729,13 +729,8 @@ function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, m
   <section class="btns center"><button class="primary" data-act="choose:all">Take all three</button></section>
   <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
-/** How a foe's speed compares with yours: '3x you', 'every 2nd round', or '' for one for one. */
-function paceWord(fs: number) {
-  const p = paceOf(fs, heroStats(run.day, run.owned).stats.spd);
-  return p > 1 ? `acts ${p}x per your turn` : p < 1 ? `acts every ${Math.round(1 / p)}${Math.round(1 / p) === 2 ? 'nd' : Math.round(1 / p) === 3 ? 'rd' : 'th'} round` : '';
-}
 function foeList(nf: ReturnType<typeof roomFoes>) {
-  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD${paceWord(f.spd) ? ` (${paceWord(f.spd)})` : ' (one for one with you)'}. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: tougher, and its hits leave you ${eliteWord(f.elite)}. ${HERO_COND_TIP[f.elite[0]]}` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${paceWord(f.spd) ? ` <span class="kw" style="--kc:#43e1b3">${paceWord(f.spd)}</span>` : ''}${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
+  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: tougher, and its hits leave you ${eliteWord(f.elite)}. ${HERO_COND_TIP[f.elite[0]]}` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
 }
 function pick(c: Choice) {
   choose(run, c); sfx(c === 'purse' ? 'gold' : c === 'heal' ? 'heal' : 'buy');
@@ -1225,7 +1220,7 @@ function almanacHtml(page = almPage) {
     ['MP', 'Mana for spells. Refills after each room.'],
     ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
     ['MAG / RES', 'Spell power, and magic damage you shrug off per hit.'],
-    ['SPD', 'Turn order. You act once a round; a foe with 10+ more SPD than you acts twice, 20+ three times. If you are 10+ faster, it only acts every 2nd round (20+: every 3rd). Within 10, you go one for one, faster first.'],
+    ['SPD', 'Speed. The faster side acts first, and far faster foes act more often.'],
     ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
     ['Evade', 'The same counter for blows aimed at you. Magic can\'t be evaded.'],
@@ -1236,10 +1231,10 @@ function almanacHtml(page = almPage) {
     ['Execute', 'Foes below this share of their HP die at once.'],
     ['Reflect', 'A share of damage taken goes back to the attacker (max 6% of its HP per blow).'],
     ['Lifesteal', 'Heal a share of the weapon damage you deal.'],
-    ['Pets', 'Items and skills that act on their own each turn. Each pet is an ally with its own HP. Foes go for the weakest standing ally before they reach you. A pet only works while it stands: knocked out, it stops acting, then comes back at full HP in the next room.'],
-    ['Barrier', 'Soaks damage before HP. Gone after the battle. A blow it fully soaks leaves no conditions and doesn\'t count as being hurt.'],
-    ['Enemy edges', 'Every kind of foe has one edge: harder hits, a thicker hide, extra speed, or a condition its blows leave on you. That condition lands even when your barrier or a ward blocks the blow; only an evade dodges it.'],
-    ['Armour and Evade', 'Heroes start nimble (Evade 3-4). Armour slows you down: gear under 10 DEF costs 1 Evade, 10+ DEF costs 2.'],
+    ['Pets', 'Items and skills that act on their own each turn.'],
+    ['Barrier', 'Soaks damage before HP until the battle ends. A fully soaked blow doesn\'t count as being hurt.'],
+    ['Enemy edges', 'Each kind of foe has one edge: harder hits, a thicker hide, more speed, or a condition on hit (only an evade stops it).'],
+    ['Armour', 'Gear with DEF costs Evade: -1 under 10 DEF, -2 at 10+.'],
     ['Battle start', 'Happens before anyone acts. Its stat boosts last 5 turns.'],
     ['Potion / Revive', 'A potion heals 50% below 30% HP. A revive brings you back at 50%. Each is used up.'],
     ['Level', 'Bought with xp outside a fight. Raises every stat.'],

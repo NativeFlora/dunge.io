@@ -305,12 +305,12 @@ export const EDGE: Record<string, 'atk' | 'def' | 'spd' | HeroCond> = {
 };
 /** Speedy room foes: this much of the usual hit and HP (fast but fragile). */
 export const SPEEDY_HIT = 0.4, SPEEDY_HP = 0.6;
-export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.2, BOSS_SCALE = 1.07, FOE_SPD = 1;
+export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.1, BOSS_SCALE = 1, FOE_SPD = 1;
 export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
-/** Allies. Pets: HP petHp + perRoom per room cleared. Skeletons: HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
-export const ALLY = { petHp: 30, perRoom: 10, skelHp: 4, skelHit: 1, skelMax: 3 };
+/** Skeletons (Necromancer): HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
+export const ALLY = { skelHp: 4, skelHit: 1, skelMax: 3 };
 /** Actions a combatant with speed a gets per round of a combatant with speed b: +1 for every full 10 faster, and one
  *  round longer between actions for every full 10 slower. Within 10, one for one. */
 export const paceOf = (a: number, b: number) => (a >= b ? 1 + Math.floor((a - b) / 10) : 1 / (1 + Math.floor((b - a) / 10)));
@@ -323,15 +323,9 @@ type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: nu
 export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const n = run.room + 1;
   const { stats: s, flags, fx, spec } = heroStats(run.day, run.owned);
-  // Allies: each pet is a body on the field with HP. Foes strike the weakest standing ally before they reach you.
-  // A pet knocked out stops acting until the next room, where it comes back at full HP. Skeletons (Necromancer) don't come back.
+  // Allies with HP: the Necromancer's skeletons. Foes strike the weakest standing one before they reach you; they don't come back.
   type Ally = { name: string; hp: number; maxHp: number; skel?: boolean };
-  const allies: Ally[] = [], allyOf = new Map<HeroFx, Ally>();
-  for (const h of fx) if (h.pet) {
-    const hp = Math.round(ALLY.petHp + ALLY.perRoom * run.room);
-    const a = { name: /^Your (\w+)/.exec(h.fx.say ?? '')?.[1] ?? 'pet', hp, maxHp: hp };
-    allies.push(a); allyOf.set(h, a);
-  }
+  const allies: Ally[] = [];
   if (run.pending || run.dead) throw new Error('fight: pick a reward first');
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
@@ -643,7 +637,6 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (h.fx.on !== t) continue;
       if (h.fx.if && !(ti >= 0 && S[ti][h.fx.if] > 0)) continue;
       if (h.fx.n && ++h.count % h.fx.n !== 0) continue;
-      if (h.pet && (allyOf.get(h)?.hp ?? 1) <= 0) continue; // knocked out until the next room
       const reps = h.pet && sp('pack') ? 2 : 1;
       for (let r = 0; r < reps; r++) doActs(h.fx.do, ti, amt, h.fx.say ?? h.src, h.pet);
     }
@@ -924,8 +917,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (a) {
       const d = Math.max(1, Math.round((ethereal ? f.mag : f.atk) * (has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 1.5 : 1)));
       a.hp -= d;
-      ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} ${a.skel ? 'crumbles' : 'is knocked out until the next room'}.` : ''}`, i, -1, 0, ethereal);
-      if (a.hp <= 0 && !a.skel && cls === 'druid') { s.mag -= 1; ev('status', `Wild Pack: -1 MAG while your ${a.name} is down.`, -1, -1, -1, false, 'debuff'); }
+      ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} crumbles.` : ''}`, i, -1, 0, ethereal);
       return;
     }
     if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
@@ -975,7 +967,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     foes.forEach((f, i) => {
       if (f.hp <= 0) return;
       const fs = f.spd * (1 - 0.1 * S[i].chill);
-      fg[i] += 100 * paceOf(fs, me);
+      fg[i] += 100 * (S[i].chill > 0 ? Math.min(1, paceOf(fs, me)) : paceOf(fs, me)); // a Chilled foe acts at most once per your turn
       const nf = Math.floor(fg[i] / 100 + 1e-6); // slow foes gain 1/2, 1/3... of an action a round
       for (let j = 0; j < nf; j++) q.push({ who: i, t: j / nf, spd: fs });
     });

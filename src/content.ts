@@ -253,7 +253,7 @@ export const NEW_SKILLS: Mod[] = [
   // water
   K('soak', 'Soak', 9, 'Hits make foes Wet 1', 'water', 'drop', { fx: [on('hit', st('wet', 1))] }),
   K('sneeze', 'Sneeze', 6, 'Battle start: Wet 1 to all. Achoo!', 'water', 'bubble', { fx: [on('start', st('wet', 1, 'all'))] }),
-  K('hydro', 'Hydrotherapy', 15, '+6 Rest. After each room: heal 10', 'water', 'drop', { stats: { rest: 6 }, fx: [on('clear', heal('flat', 10))] }),
+  K('hydro', 'Hydrotherapy', 15, '+16 Rest', 'water', 'drop', { stats: { rest: 16 } }),
   K('downpour', 'Downpour', 18, 'Battle start: Wet 2 to all', 'water', 'cloud', { fx: [on('start', st('wet', 2, 'all'))] }),
   K('riptide', 'Riptide', 24, 'Hits on wet foes deal +40% ATK', 'water', 'wave', { fx: [vs('hit', 'wet', dmg('atk', 0.4))] }),
   K('flood', 'Flood', 27, 'When a foe falls: Wet 3 to all', 'water', 'wave', { fx: [on('kill', st('wet', 3, 'all'))] }),
@@ -437,7 +437,7 @@ export const MORE_ITEMS: Mod[] = [
   I('goldapple', 'Golden Apple', 27, '+30 HP', 'life', ['herbs', pal('gold')], { stats: { maxHp: 30 } }),
   I('lifeflask', 'Life Flask', 33, 'Every 3rd turn: heal 8', 'life', ['flask', pal('green')], { fx: [nth('turn', 3, heal('flat', 8))] }),
   I('heartcharm', 'Heart Charm', 42, '+20 HP. Blocks and Evades heal 3', 'life', ['amulet', pal('pink')], { stats: { maxHp: 20 }, fx: [on('block', heal('flat', 3)), on('evade', heal('flat', 3))] }),
-  I('trollblood', 'Troll Blood', 57, 'Each turn: heal 3', 'life', ['potion', pal('green')], { fx: [on('turn', heal('flat', 3))] }),
+  I('trollblood', 'Troll Blood', 57, '+3 HP per turn', 'life', ['potion', pal('green')], { stats: { regen: 3 } }),
   I('phoenixegg', 'Phoenix Egg', 66, 'Revive once at 50% HP', 'life', ['globe', pal('fire')], { stats: { revives: 1 } }),
   // oddities
   I('cursedcoin', 'Cursed Coin', 36, '-10 HP. Battle start: Mark 2 + Shock 2 the strongest foe', 'odd', ['horseshoe', pal('violet')], { stats: { maxHp: -10 }, fx: [on('start', st('mark', 2, 'highest'), st('shock', 2, 'highest'))] }),
@@ -517,7 +517,7 @@ export const MORE_SKILLS: Mod[] = [
   // water
   K('splash', 'Splash', 9, 'Every 2nd hit: Wet 1 to all', 'water', 'wave', { fx: [nth('hit', 2, st('wet', 1, 'all'))] }),
   K('drench', 'Backwash', 12, 'When hurt: every condition on you jumps onto the attacker', 'water', 'drop', { spec: ['backwash'] }),
-  K('springwater', 'Spring Water', 15, '+2 Rest. After each room: heal 8', 'water', 'heartplus', { stats: { rest: 2 }, fx: [on('clear', heal('flat', 8))] }),
+  K('springwater', 'Spring Water', 15, '+10 Rest', 'water', 'heartplus', { stats: { rest: 10 } }),
   K('tidecall', 'Tide Call', 18, 'When hurt: Wet 2 the attacker', 'water', 'wave', { fx: [on('hurt', st('wet', 2))] }),
   K('mistform', 'Mist Form', 21, 'Evade +1. Evades Wet 2 the attacker', 'water', 'cloud', { stats: { evade: 1 }, fx: [on('evade', st('wet', 2))] }),
   K('undertow', 'Undertow', 24, 'Every reaction: Wet 1 to all', 'water', 'bubble', { fx: [on('react', st('wet', 1, 'all'))] }),
@@ -563,7 +563,7 @@ export const MORE_SKILLS: Mod[] = [
   K('manashield', 'Mana Shield', 21, 'When hurt: +1 MP', 'mana', 'shield', { fx: [on('hurt', mp(1))] }),
   K('spellsurge', 'Spell Surge', 12, 'Each spell: +2 MAG this battle', 'mana', 'burst', { fx: [on('cast', buff('mag', 2))] }),
   K('overload', 'Overload', 27, 'Every reaction: 0.4x MAG (magic), +1 MP', 'mana', 'arc', { fx: [on('react', dmg('mag', 0.4, 'target', true), mp(1))] }),
-  K('dressing', 'Field Dressing', 12, 'After each room: heal 10', 'life', 'heartplus', { fx: [on('clear', heal('flat', 10))] }),
+  K('dressing', 'Field Dressing', 12, '+10 Rest', 'life', 'heartplus', { stats: { rest: 10 } }),
   K('secondwind', 'Second Wind', 15, 'First drop under 50% HP each battle: heal 20% max HP', 'life', 'heart', { fx: [on('low', heal('maxHp', 0.2))] }),
   K('feast', 'Feast', 21, 'When a foe falls: heal 8', 'life', 'heartplus', { fx: [on('kill', heal('flat', 8))] }),
   K('regrowth', 'Regrowth', 24, 'Every 2nd turn: heal 4', 'life', 'leaf', { fx: [nth('turn', 2, heal('flat', 4))] }),

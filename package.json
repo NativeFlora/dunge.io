@@ -8,6 +8,7 @@
     "balance": "esbuild scripts/balance.ts --bundle --platform=node --outfile=/tmp/bal.js --log-level=warning && node /tmp/bal.js",
     "calibrate": "esbuild scripts/calibrate.ts --bundle --platform=node --outfile=/tmp/cal.js --log-level=warning && node /tmp/cal.js",
     "classes": "esbuild scripts/classes.ts --bundle --platform=node --outfile=/tmp/cls.js --log-level=warning && node /tmp/cls.js",
+    "skilled": "esbuild scripts/skilled.ts --bundle --platform=node --outfile=/tmp/sk.js --log-level=warning && node /tmp/sk.js",
     "infinite": "esbuild scripts/infinite.ts --bundle --platform=node --outfile=/tmp/inf.js --log-level=warning && node /tmp/inf.js"
   },
   "keywords": [],

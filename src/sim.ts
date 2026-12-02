@@ -63,7 +63,7 @@ export function day(date: string, diff?: number[]): Day {
   skills.sort((a, b) => price[a.id] - price[b.id]);
   const base: Stats = {
     ...BASE,
-    maxHp: rint(r, 36, 46), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 0, 2),
+    maxHp: rint(r, 36, 46), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 2, 4),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
     crit: rint(r, 0, 1), evade: rint(r, 3, 4),
   };
@@ -312,7 +312,7 @@ export const EDGE: Record<string, Edge> = {
 };
 /** Speedy room foes: this much of the usual hit and HP (fast but fragile). */
 export const SPEEDY_HIT = 0.4, SPEEDY_HP = 0.6;
-export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.12, BOSS_SCALE = 1, FOE_SPD = 1;
+export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.2, BOSS_SCALE = 1.02, FOE_SPD = 1;
 export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));

@@ -35,7 +35,15 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
 
 export function day(date: string, diff?: number[]): Day {
   const r = mulberry32(seedOf(date + ':day'));
-  const items = shuffle(r, ITEMS).slice(0, SHOP_SIZE.items).sort((a, b) => a.cost - b.cost);
+  const pile = shuffle(r, ITEMS), items = pile.slice(0, SHOP_SIZE.items);
+  // every shop stocks the basics: at least one weapon (ATK) and one piece of armour (DEF), swapped in from the shuffled pile
+  for (const need of [(m: Mod) => (m.stats?.atk ?? 0) >= 8 && !m.id.startsWith('w_'), (m: Mod) => (m.stats?.def ?? 0) >= 8 && !m.id.startsWith('w_')]) {
+    if (items.some(need)) continue;
+    const m = pile.slice(SHOP_SIZE.items).find(need), basic = (x: Mod) => (x.stats?.atk ?? 0) > 0 || (x.stats?.def ?? 0) > 0;
+    const j = items.map(basic).lastIndexOf(false);
+    if (m && j >= 0) items[j] = m;
+  }
+  items.sort((a, b) => a.cost - b.cost);
   const deck = shuffle(r, SKILLS), isSpell = (m: Mod) => !!m.flags?.some(f => f.startsWith('sp:'));
   const skills = deck.slice(0, SHOP_SIZE.skills);
   // every shop stocks at least SHOP_SPELLS spells: swap the last non-spells for the next spells in the deck

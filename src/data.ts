@@ -352,6 +352,9 @@ stretch(ITEMS, PRICE_STRETCH.items, 2); stretch(SKILLS, PRICE_STRETCH.skills, 3)
 /** Pull every price this fraction of the way toward the dearest in its category: compresses the cheap end up. */
 export const PRICE_PULL = { items: 0, skills: 0.07 };
 for (const [ms, k] of [[ITEMS, PRICE_PULL.items], [SKILLS, PRICE_PULL.skills]] as const) if (k) { const top = Math.max(...ms.map(m => m.cost)); for (const m of ms) m.cost = Math.round(m.cost + k * (top - m.cost)); }
+/** Spells cost this share of their price (after the pull), so a caster can afford a rotation. */
+export const SPELL_PRICE = 0.6;
+for (const m of SKILLS) if (m.flags?.some(f => f.startsWith('sp:'))) m.cost = Math.max(3, Math.round(m.cost * SPELL_PRICE));
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored' | 'track'

@@ -36,7 +36,14 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
 export function day(date: string, diff?: number[]): Day {
   const r = mulberry32(seedOf(date + ':day'));
   const items = shuffle(r, ITEMS).slice(0, SHOP_SIZE.items).sort((a, b) => a.cost - b.cost);
-  const skills = shuffle(r, SKILLS).slice(0, SHOP_SIZE.skills).sort((a, b) => a.cost - b.cost);
+  const deck = shuffle(r, SKILLS), isSpell = (m: Mod) => !!m.flags?.some(f => f.startsWith('sp:'));
+  const skills = deck.slice(0, SHOP_SIZE.skills);
+  // every shop stocks at least SHOP_SPELLS spells: swap the last non-spells for the next spells in the deck
+  for (const m of deck.slice(SHOP_SIZE.skills).filter(isSpell)) {
+    if (skills.filter(isSpell).length >= SHOP_SPELLS) break;
+    const j = skills.map(isSpell).lastIndexOf(false); if (j < 0) break; skills[j] = m;
+  }
+  skills.sort((a, b) => a.cost - b.cost);
   const price: Record<string, number> = {};
   for (const m of [...items, ...skills]) price[m.id] = Math.max(1, Math.round(m.cost * (1 + PRICE_SWING * (2 * r() - 1))));
   // weapons (ATK gear) are always priced in order of strength: more ATK costs strictly more
@@ -48,7 +55,7 @@ export function day(date: string, diff?: number[]): Day {
   skills.sort((a, b) => price[a.id] - price[b.id]);
   const base: Stats = {
     ...BASE,
-    maxHp: rint(r, 50, 60), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 0, 2),
+    maxHp: rint(r, 50, 60), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 3, 5),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
     crit: rint(r, 0, 1), evade: rint(r, 0, 1),
   };
@@ -262,10 +269,10 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 /** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
-/** Momentum: from round `after`, every `every` rounds another foe joins (up to `max` standing, `total` per fight). Bosses summon minions instead. */
+/** Every starting shop stocks at least this many spells. */
+export const SHOP_SPELLS = 3;
 /** Allies. Pets: HP petHp + perRoom per room cleared. Skeletons: HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
 export const ALLY = { petHp: 30, perRoom: 10, skelHp: 4, skelHit: 1, skelMax: 3 };
-export const MOMENTUM = { after: 2, every: 2, max: 6, total: 3 };
 /** Actions a combatant with speed a gets per round of a combatant with speed b: +1 for every full 10 faster, and one
  *  round longer between actions for every full 10 slower. Within 10, one for one. */
 export const paceOf = (a: number, b: number) => (a >= b ? 1 + Math.floor((a - b) / 10) : 1 / (1 + Math.floor((b - a) / 10)));
@@ -291,7 +298,6 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
   const start = record ? foes.map(f => ({ ...f })) : foes;
-  const backup = foes.filter(f => !f.boss).map(f => ({ ...f, abil: [...f.abil] })); // reinforcements: fresh copies of the room's foes
   const S: FoeSt[] = foes.map(() => ({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 }));
   let hp = s.maxHp - run.lost, mp = Math.max(0, s.maxMp - run.mpLost), barrier = 0, poison = 0;
   /** HP lost to foes and conditions (not overkill, not your own blood magic): costs score. */
@@ -378,7 +384,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     dealt(f, d);
     const ex = Math.max(s.execute, sp('headsman') ? 0.3 : 0);
     if (ex > 0 && f.hp > 0 && f.hp < f.maxHp * ex) f.hp = 0;
-    if (sp('domino') && f.hp < 0 && depth < 4) { const over = -f.hp, j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
+    // leftover damage from a killing weapon hit or spell carries on to the next foe (Overkill: from any source)
+    if ((sp('domino') || mode === 'phys' || mode === 'magic') && f.hp < 0 && depth < 4) { const over = -f.hp, j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
     return d;
   };
 
@@ -807,18 +814,6 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     fg.push(0); turns.push(0); swiftCount.push(0);
     weak.push({ atk: 0, def: 0, mag: 0, res: 0, spd: 0 }); orig.push({ atk: m.atk, def: m.def, mag: m.mag, res: m.res, spd: m.spd });
   };
-  /** Momentum: a fight that drags on draws more of the dungeon in. */
-  let joined = 0;
-  const reinforce = () => {
-    const boss = foes.find(f => f.boss && f.hp > 0);
-    if (boss) { summon(boss, foes.indexOf(boss)); return; }
-    if (!backup.length) return;
-    const m = { ...backup[joined++ % backup.length] };
-    m.abil = [...m.abil];
-    join(m);
-    ev('status', `More foes arrive: ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name} joins the fight!`, -1, foes.length - 1, 0, true, 'buff');
-    if (record) events[events.length - 1].add = { ...m };
-  };
   /** A boss calls a minion from its lair: a fresh foe joins the fight. */
   const summon = (f: Foe, i: number) => {
     const th = THEME_OF[f.kind], names = th ? th.foes.slice(-2) : [];
@@ -946,7 +941,6 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (x.who < 0) { if (hg < 100) continue; hg -= 100; heroTurn(); }
       else if (foes[x.who].hp > 0 && fg[x.who] >= 100 - 1e-6) { fg[x.who] -= 100; foeTurn(x.who); }
     }
-    if (hp > 0 && alive() > 0 && rounds >= MOMENTUM.after && (rounds - MOMENTUM.after) % MOMENTUM.every === 0 && alive() < MOMENTUM.max && joined + summoned < MOMENTUM.total) reinforce();
   }
 
   run.pts.hurt -= taken * SCORE.hurt;

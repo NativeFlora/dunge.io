@@ -12,12 +12,8 @@ import { DAILY_ROOMS, BOSSES } from '../src/data';
 import { DIFF_BASE } from '../src/difficulty';
 import { mulberry32, hashStr } from '../src/rng';
 
-export const REACH = +(process.env.REACH ?? 0.3); // share of random builds that reach the boss
-/** Rooms ramp up: room 1 is a warm-up, room 4 the hardest. Each room's share of the total risk (log survival). */
-const RAMP = [1, 2, 2.5, 3];
-export const ROOM_KILL = RAMP.map(w => 1 - Math.pow(REACH, w / RAMP.reduce((a, b) => a + b, 0)));
+export const ROOM_KILL = 1 - Math.pow(0.25, 1 / 4); // per regular room, so 25% reach the boss
 export const CLEAR = +(process.env.CLEAR ?? 0.04); // share of all random builds that beat the boss
-const BOSS_HIT_CAP = +(process.env.HITCAP ?? 8);
 const N = +(process.env.SAMPLES ?? 60); // random builds per sample day
 
 const dates = (from: string, to: string) => {
@@ -52,11 +48,11 @@ export function calibrate(days: string[]): { diff: number[]; reach: number[] } {
   const total = pop.length, reach: number[] = [];
   for (let n = 1; n <= DAILY_ROOMS; n++) {
     reach.push(pop.length);
-    if (n < DAILY_ROOMS) diff[n - 1] = bisect(pop, diff, n - 1, 1 - ROOM_KILL[n - 1]);
+    if (n < DAILY_ROOMS) diff[n - 1] = bisect(pop, diff, n - 1, 1 - ROOM_KILL);
     else {
       const t = Math.min(1, CLEAR * total / pop.length);
-      diff[5] = bisect(pop, diff, 5, t, 0.02, BOSS_HIT_CAP);
-      if (diff[5] >= BOSS_HIT_CAP) diff[4] = bisect(pop, diff, 4, t, diff[4], 200); // past the cap a boss gets tougher, not harder-hitting: one-shot bosses leave no winning line
+      diff[5] = bisect(pop, diff, 5, t, 0.02, 30);
+      if (diff[5] >= 30) diff[4] = bisect(pop, diff, 4, t, diff[4], 200); // a slow boss dies before it can hit back: make it tougher instead
     }
     const next: Run[] = [];
     for (const run of pop) {

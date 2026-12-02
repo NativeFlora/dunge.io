@@ -4,8 +4,6 @@ import {
   spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
-/** One knob on top of the calibrated curves: every room monster and boss is this much tougher and harder-hitting. */
-export const DIFF_SCALE = 1;
 import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
@@ -61,15 +59,15 @@ export function day(date: string, diff?: number[]): Day {
   skills.sort((a, b) => price[a.id] - price[b.id]);
   const base: Stats = {
     ...BASE,
-    maxHp: rint(r, 50, 60), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 3, 5),
+    maxHp: rint(r, 36, 46), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 0, 2),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
-    crit: rint(r, 0, 1), evade: rint(r, 2, 3),
+    crit: rint(r, 0, 1), evade: rint(r, 0, 1),
   };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
   base.rest = rint(r, 2, 6);
   const classes = shuffle(r, CLASSES).slice(0, 3);
-  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: (diff ?? DIFF[boss.name] ?? DIFF_BASE).map(v => v * DIFF_SCALE) };
+  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: [...(diff ?? DIFF[boss.name] ?? DIFF_BASE)] };
 }
 /** The day as played by one class: the class's stat lean is added to the base spread. */
 export function withClass(d: Day, id?: string): Day {
@@ -124,10 +122,10 @@ export function roomFoes(d: Day, n: number): Foe[] {
   const mk = (t: MonsterType, boss: boolean, m: number, name = t.name, dm = m): Foe => {
     const norm = boss ? Math.sqrt(BOSS_THREAT / (t.hp * t.atk)) : 1;
     const hp = Math.round(t.hp * m * norm);
-    const grow = Math.max(0.05, 1 + (dm - 1) * (boss ? 0.6 : HIT_GROW)); // room foes grow mostly in HP: tougher, not harder-hitting
+    const grow = Math.max(0.05, 1 + (dm - 1) * 0.6);
     return {
-      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow * (boss ? 1 : FOE_HIT)), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
-      mag: Math.round(t.mag * norm * grow * (boss ? 1 : FOE_HIT)), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
+      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
+      mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
@@ -275,18 +273,6 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 /** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
-/** What each kind of foe's blows leave on you (on top of its abilities). Armour can't stop it: any hit for 1+ HP does. */
-export const FOE_HITS: Record<string, [HeroCond, number]> = {
-  hobgoblin: ['bleed', 2], 'goblin shaman': ['burn', 3],
-  orc: ['bleed', 3], centaur: ['mark', 1], troll: ['bleed', 3], wraith: ['chill', 3], vampire: ['bleed', 3], skeleton: ['bleed', 2],
-  drake: ['burn', 3], snowman: ['chill', 2], yeti: ['chill', 3],
-};
-/** Room foes hit this hard: softer blows, but their conditions add up. Bosses keep their hits (their curses bite twice as hard instead). */
-export const WEAR = 0.1; // each hit you take lowers DEF and RES by 10% until your next turn
-export const VENOM = 2, POISON_CAP = 12;    // poison a venomous blow adds (snake, spider, sporeling), and your poison cap
-export const FOE_HIT = 0.45;
-/** How much of a room's difficulty multiplier goes into its foes' hits (the rest is all HP). */
-export const HIT_GROW = 0.1; 
 /** The shop's first two slots draw from this many of the cheapest weapons (5+ ATK) and armours (4+ DEF). */
 export const STARTER = 5;
 /** Every starting shop stocks at least this many spells. */
@@ -328,13 +314,12 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   let haloN = 0;
   const hex = (k: HeroCond, n: number, f: Foe | string) => {
     if (k === 'burn' && spec.has('fallen')) { const b = addBarrier(`halo${haloN++}`, n); ev('shield', `Your broken halo turns Burn ${n} into ${b} barrier.`, -1, -1, b, true); return; }
-    if (k === 'poison') poison = Math.min(POISON_CAP, poison + n); else H[k] = Math.min(k === 'tracked' ? 1 : 12, H[k] + n);
+    if (k === 'poison') poison = Math.min(12, poison + n); else H[k] = Math.min(k === 'tracked' ? 1 : 12, H[k] + n);
     const by = typeof f === 'string' ? f : cap(the(f));
     ev('status', `${by} leaves you ${k === 'tracked' ? 'Tracked' : `${HERO_COND[k]} ${n}`}.`, -1, -1, n, false, k);
   };
   const foeHex = (f: Foe) => {
-    if (f.boss) (BOSS_HEX[f.kind] ?? []).forEach(([k, n]) => hex(k, k === 'mark' ? n : n * 2, f)); // bosses hit softer but their curses bite twice as hard
-    const own = FOE_HITS[f.kind]; if (own && !f.boss) hex(own[0], own[1], f);
+    if (f.boss) (BOSS_HEX[f.kind] ?? []).forEach(([k, n]) => hex(k, n, f));
     if (f.elite) hex(f.elite[0], f.elite[1], f);
     if (has(f, 'track') && !H.tracked) hex('tracked', 1, f);
   };
@@ -798,9 +783,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   trig('start', highest());
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
-  let wear = 0; // Battered: hits taken since your last turn, each wearing armour down by WEAR
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    const guard = (magic ? s.res : s.def) * Math.max(0, 1 - WEAR * wear++); // armour never stops the last 1
+    const guard = magic ? s.res : s.def; // armour never stops the last 1
     let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
@@ -913,7 +897,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
     // any blow that reaches your HP, even for 1, leaves its conditions; barrier, evades and wards stop them
-    if (d > 0 && has(f, 'poison')) poison = Math.min(POISON_CAP, poison + VENOM);
+    if (d > 0 && has(f, 'poison')) poison = Math.min(10, poison + 2);
     if (d > 0) foeHex(f);
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
@@ -926,7 +910,6 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   /** Your turn: your own conditions tick, then you act. */
   const heroTurn = () => {
-    wear = 0;
     if (poison > 0) {
       lose(poison); ev('hit', `Poison burns you for ${poison}.`, -1, -1, poison, true); poison--;
       afterHit(); if (hp <= 0) return;

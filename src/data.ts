@@ -385,13 +385,13 @@ export interface MonsterType {
 }
 
 export const MONSTERS: MonsterType[] = [
-  { ch: 'r', name: 'rat', hp: 8, atk: 2, def: 0, mag: 0, res: 0, spd: 9, abil: ['swift'], minRoom: 1, art: ['', ' (\\_/)', '~( r )>'] },
-  { ch: 'k', name: 'kobold', hp: 12, atk: 4, def: 0, mag: 0, res: 1, spd: 6, abil: [], minRoom: 1, art: [' k ', '/|\\-', '/ \\'] },
-  { ch: 'b', name: 'bat', hp: 9, atk: 2, def: 0, mag: 0, res: 0, spd: 10, abil: ['swift'], minRoom: 1, art: ['/\\ /\\', '  b  ', ''] },
-  { ch: 'j', name: 'jackal', hp: 11, atk: 3, def: 0, mag: 0, res: 0, spd: 9, abil: [], minRoom: 2, art: ['    _j', '~(___)', ' // \\\\'] },
+  { ch: 'r', name: 'rat', hp: 8, atk: 2, def: 4, mag: 0, res: 2, spd: 9, abil: ['swift'], minRoom: 1, art: ['', ' (\\_/)', '~( r )>'] },
+  { ch: 'k', name: 'kobold', hp: 12, atk: 4, def: 5, mag: 0, res: 2, spd: 6, abil: [], minRoom: 1, art: [' k ', '/|\\-', '/ \\'] },
+  { ch: 'b', name: 'bat', hp: 9, atk: 2, def: 3, mag: 0, res: 3, spd: 10, abil: ['swift'], minRoom: 1, art: ['/\\ /\\', '  b  ', ''] },
+  { ch: 'j', name: 'jackal', hp: 11, atk: 3, def: 4, mag: 0, res: 2, spd: 9, abil: [], minRoom: 2, art: ['    _j', '~(___)', ' // \\\\'] },
   { ch: 'h', name: 'hobgoblin', hp: 18, atk: 6, def: 1, mag: 0, res: 1, spd: 5, abil: [], minRoom: 3, art: [' (h)', '-/|\\', ' / \\'] },
   { ch: 'g', name: 'goblin shaman', hp: 12, atk: 3, def: 0, mag: 7, res: 3, spd: 6, abil: ['bolt', 'heal'], minRoom: 3, art: [' (g)~', '-/|\\', ' / \\'] },
-  { ch: 'S', name: 'snake', hp: 14, atk: 3, def: 1, mag: 0, res: 1, spd: 10, abil: ['poison'], minRoom: 4, art: ['   _S', '  ( )', '~~~~/'] },
+  { ch: 'S', name: 'snake', hp: 14, atk: 3, def: 5, mag: 0, res: 3, spd: 10, abil: ['poison'], minRoom: 4, art: ['   _S', '  ( )', '~~~~/'] },
   { ch: 'o', name: 'orc', hp: 24, atk: 8, def: 2, mag: 0, res: 1, spd: 5, abil: ['enrage'], minRoom: 5, art: [' [o]', '-/#\\-', ' / \\'] },
   { ch: 'Z', name: 'zombie', hp: 34, atk: 7, def: 2, mag: 0, res: 4, spd: 3, abil: ['poison'], minRoom: 7, art: [' (Z)', '--|--', ' / \\'] },
   { ch: 'C', name: 'centaur', hp: 28, atk: 6, def: 2, mag: 4, res: 2, spd: 11, abil: ['swift'], minRoom: 10, art: ['    C/', '   /|', '~(___)', ' /| |\\'] },
@@ -402,11 +402,11 @@ export const MONSTERS: MonsterType[] = [
 // Minions that only appear in themed dungeons (see THEMES).
 export const MINIONS: MonsterType[] = [
   { ch: 's', name: 'skeleton', hp: 10, atk: 5, def: 1, mag: 0, res: 0, spd: 7, abil: [], minRoom: 1, art: [] },
-  { ch: 'n', name: 'goblin', hp: 9, atk: 3, def: 0, mag: 0, res: 0, spd: 8, abil: [], minRoom: 1, art: [] },
+  { ch: 'n', name: 'goblin', hp: 9, atk: 3, def: 5, mag: 0, res: 2, spd: 8, abil: [], minRoom: 1, art: [] },
   { ch: 'd', name: 'drake', hp: 30, atk: 10, def: 3, mag: 6, res: 3, spd: 7, abil: ['breath'], minRoom: 1, art: [] },
-  { ch: 'x', name: 'spider', hp: 7, atk: 2, def: 0, mag: 0, res: 0, spd: 10, abil: ['poison'], minRoom: 1, art: [] },
+  { ch: 'x', name: 'spider', hp: 7, atk: 2, def: 4, mag: 0, res: 2, spd: 10, abil: ['poison'], minRoom: 1, art: [] },
   { ch: 'y', name: 'snowman', hp: 22, atk: 6, def: 3, mag: 4, res: 5, spd: 4, abil: ['harden'], minRoom: 1, art: [] },
-  { ch: 'f', name: 'sporeling', hp: 9, atk: 3, def: 0, mag: 3, res: 1, spd: 5, abil: ['poison', 'ethereal'], minRoom: 1, art: [] },
+  { ch: 'f', name: 'sporeling', hp: 9, atk: 3, def: 3, mag: 3, res: 4, spd: 5, abil: ['poison', 'ethereal'], minRoom: 1, art: [] },
   { ch: 'w', name: 'yeti', hp: 40, atk: 11, def: 2, mag: 0, res: 3, spd: 6, abil: ['enrage'], minRoom: 1, art: [] },
 ];
 /** Each boss sets the dungeon's roster: who you meet (weak -> strong), how many, and how hard each hits. */

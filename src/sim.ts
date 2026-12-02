@@ -126,8 +126,8 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const hp = Math.round(t.hp * m * norm);
     const grow = Math.max(0.05, 1 + (dm - 1) * (boss ? 0.6 : HIT_GROW)); // room foes grow mostly in HP: tougher, not harder-hitting
     return {
-      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow * (boss ? 1 : FOE_HIT)), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
-      mag: Math.round(t.mag * norm * grow * (boss ? 1 : FOE_HIT)), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
+      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow * (boss ? 1 : FOE_HIT)), def: Math.round(t.def * (1 + (m - 1) * (SWARM.has(t.name) ? SWARM_DEF : 0.5))),
+      mag: Math.round(t.mag * norm * grow * (boss ? 1 : FOE_HIT)), res: Math.round(t.res * (1 + (m - 1) * (SWARM.has(t.name) ? SWARM_DEF : 0.5))), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
@@ -277,13 +277,15 @@ const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
 /** What each kind of foe's blows leave on you (on top of its abilities). Armour can't stop it: any hit for 1+ HP does. */
 export const FOE_HITS: Record<string, [HeroCond, number]> = {
-  rat: ['bleed', 2], kobold: ['mark', 1], bat: ['bleed', 2], jackal: ['bleed', 3], hobgoblin: ['bleed', 2], 'goblin shaman': ['burn', 3],
+  hobgoblin: ['bleed', 2], 'goblin shaman': ['burn', 3],
   orc: ['bleed', 3], centaur: ['mark', 1], troll: ['bleed', 3], wraith: ['chill', 3], vampire: ['bleed', 3], skeleton: ['bleed', 2],
-  goblin: ['poison', 2], drake: ['burn', 3], snowman: ['chill', 2], yeti: ['chill', 3],
+  drake: ['burn', 3], snowman: ['chill', 2], yeti: ['chill', 3],
 };
 /** Room foes hit this hard: softer blows, but their conditions add up. Bosses keep their hits (their curses bite twice as hard instead). */
-export const SWARM = 0.35, SWARM_MIN = 0.15; // armour lost per extra standing foe, and the floor
-export const VENOM = 4, POISON_CAP = 24;    // poison a venomous blow adds (snake, spider, sporeling), and your poison cap
+/** Swarm foes: weak blows but thick hides that grow faster with the room, so low-damage armour builds struggle to break through. */
+export const SWARM = new Set(['rat', 'kobold', 'bat', 'jackal', 'snake', 'goblin', 'spider', 'sporeling']);
+export const SWARM_DEF = 1;
+export const VENOM = 2, POISON_CAP = 12;    // poison a venomous blow adds (snake, spider, sporeling), and your poison cap
 export const FOE_HIT = 0.45;
 /** How much of a room's difficulty multiplier goes into its foes' hits (the rest is all HP). */
 export const HIT_GROW = 0.25;
@@ -799,9 +801,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    // Swarmed: every other standing foe strips SWARM of your armour (never below SWARM_MIN); armour never stops the last 1
-    const others = foes.filter((o, j) => j !== i && o.hp > 0).length;
-    const guard = (magic ? s.res : s.def) * Math.max(SWARM_MIN, 1 - SWARM * others);
+    const guard = magic ? s.res : s.def; // armour never stops the last 1
     let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }

@@ -126,8 +126,8 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const hp = Math.round(t.hp * m * norm);
     const grow = Math.max(0.05, 1 + (dm - 1) * (boss ? 0.6 : HIT_GROW)); // room foes grow mostly in HP: tougher, not harder-hitting
     return {
-      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow * (boss ? 1 : FOE_HIT)), def: Math.round(t.def * (1 + (m - 1) * (SWARM.has(t.name) ? SWARM_DEF : 0.5))),
-      mag: Math.round(t.mag * norm * grow * (boss ? 1 : FOE_HIT)), res: Math.round(t.res * (1 + (m - 1) * (SWARM.has(t.name) ? SWARM_DEF : 0.5))), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
+      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow * (boss ? 1 : FOE_HIT)), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
+      mag: Math.round(t.mag * norm * grow * (boss ? 1 : FOE_HIT)), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
@@ -282,9 +282,7 @@ export const FOE_HITS: Record<string, [HeroCond, number]> = {
   drake: ['burn', 3], snowman: ['chill', 2], yeti: ['chill', 3],
 };
 /** Room foes hit this hard: softer blows, but their conditions add up. Bosses keep their hits (their curses bite twice as hard instead). */
-/** Swarm foes: weak blows but thick hides that grow faster with the room, so low-damage armour builds struggle to break through. */
-export const SWARM = new Set(['rat', 'kobold', 'bat', 'jackal', 'snake', 'goblin', 'spider', 'sporeling']);
-export const SWARM_DEF = 1;
+export const WEAR = 0.1; // each hit you take lowers DEF and RES by 10% until your next turn
 export const VENOM = 2, POISON_CAP = 12;    // poison a venomous blow adds (snake, spider, sporeling), and your poison cap
 export const FOE_HIT = 0.45;
 /** How much of a room's difficulty multiplier goes into its foes' hits (the rest is all HP). */
@@ -800,8 +798,9 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   trig('start', highest());
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
+  let wear = 0; // Battered: hits taken since your last turn, each wearing armour down by WEAR
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    const guard = magic ? s.res : s.def; // armour never stops the last 1
+    const guard = (magic ? s.res : s.def) * Math.max(0, 1 - WEAR * wear++); // armour never stops the last 1
     let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
@@ -927,6 +926,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   /** Your turn: your own conditions tick, then you act. */
   const heroTurn = () => {
+    wear = 0;
     if (poison > 0) {
       lose(poison); ev('hit', `Poison burns you for ${poison}.`, -1, -1, poison, true); poison--;
       afterHit(); if (hp <= 0) return;

@@ -1233,6 +1233,7 @@ function almanacHtml(page = almPage) {
     ['Spell rotation', 'Each turn: cast the next spell you can afford, then attack. The first pass through your spells costs half MP.'],
     ['Splash', 'A share of each weapon hit lands on every other foe.'],
     ['Enemy blows', 'Bigger foes (hobgoblins, orcs, trolls, undead, drakes, frost beasts) leave a condition with every blow that costs you even 1 HP. Armour can\'t stop it; evades, wards and barrier can.'],
+    ['Battered', 'Every hit you take, even one your barrier soaks, wears your DEF and RES down by 10% until your next turn. Swarms and fast foes grind armour away; your armour never stops the last 1 damage.'],
     ['Overkill', 'A weapon hit or spell that kills carries its leftover damage on to the next foe.'],
     ['Execute', 'Foes below this share of their HP die at once.'],
     ['Reflect', 'A share of damage taken goes back to the attacker (max 6% of its HP per blow).'],

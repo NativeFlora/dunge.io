@@ -124,10 +124,10 @@ export function roomFoes(d: Day, n: number): Foe[] {
   const mk = (t: MonsterType, boss: boolean, m: number, name = t.name, dm = m): Foe => {
     const norm = boss ? Math.sqrt(BOSS_THREAT / (t.hp * t.atk)) : 1;
     const hp = Math.round(t.hp * m * norm);
-    const grow = Math.max(0.05, 1 + (dm - 1) * 0.6);
+    const grow = Math.max(0.05, 1 + (dm - 1) * (boss ? 0.6 : HIT_GROW)); // room foes grow mostly in HP: tougher, not harder-hitting
     return {
-      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
-      mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
+      ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow * (boss ? 1 : FOE_HIT)), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
+      mag: Math.round(t.mag * norm * grow * (boss ? 1 : FOE_HIT)), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
@@ -275,6 +275,18 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 /** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
+/** What each kind of foe's blows leave on you (on top of its abilities). Armour can't stop it: any hit for 1+ HP does. */
+export const FOE_HITS: Record<string, [HeroCond, number]> = {
+  rat: ['bleed', 2], kobold: ['mark', 1], bat: ['bleed', 2], jackal: ['bleed', 3], hobgoblin: ['bleed', 2], 'goblin shaman': ['burn', 3],
+  orc: ['bleed', 3], centaur: ['mark', 1], troll: ['bleed', 3], wraith: ['chill', 3], vampire: ['bleed', 3], skeleton: ['bleed', 2],
+  goblin: ['poison', 2], drake: ['burn', 3], snowman: ['chill', 2], yeti: ['chill', 3],
+};
+/** Room foes hit this hard: softer blows, but their conditions add up. Bosses keep their hits (their curses bite twice as hard instead). */
+export const SWARM = 0.35, SWARM_MIN = 0.15; // armour lost per extra standing foe, and the floor
+export const VENOM = 4, POISON_CAP = 24;    // poison a venomous blow adds (snake, spider, sporeling), and your poison cap
+export const FOE_HIT = 0.45;
+/** How much of a room's difficulty multiplier goes into its foes' hits (the rest is all HP). */
+export const HIT_GROW = 0.25;
 /** The shop's first two slots draw from this many of the cheapest weapons (5+ ATK) and armours (4+ DEF). */
 export const STARTER = 5;
 /** Every starting shop stocks at least this many spells. */
@@ -316,12 +328,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   let haloN = 0;
   const hex = (k: HeroCond, n: number, f: Foe | string) => {
     if (k === 'burn' && spec.has('fallen')) { const b = addBarrier(`halo${haloN++}`, n); ev('shield', `Your broken halo turns Burn ${n} into ${b} barrier.`, -1, -1, b, true); return; }
-    if (k === 'poison') poison = Math.min(12, poison + n); else H[k] = Math.min(k === 'tracked' ? 1 : 12, H[k] + n);
+    if (k === 'poison') poison = Math.min(POISON_CAP, poison + n); else H[k] = Math.min(k === 'tracked' ? 1 : 12, H[k] + n);
     const by = typeof f === 'string' ? f : cap(the(f));
     ev('status', `${by} leaves you ${k === 'tracked' ? 'Tracked' : `${HERO_COND[k]} ${n}`}.`, -1, -1, n, false, k);
   };
   const foeHex = (f: Foe) => {
-    if (f.boss) (BOSS_HEX[f.kind] ?? []).forEach(([k, n]) => hex(k, n, f));
+    if (f.boss) (BOSS_HEX[f.kind] ?? []).forEach(([k, n]) => hex(k, k === 'mark' ? n : n * 2, f)); // bosses hit softer but their curses bite twice as hard
+    const own = FOE_HITS[f.kind]; if (own && !f.boss) hex(own[0], own[1], f);
     if (f.elite) hex(f.elite[0], f.elite[1], f);
     if (has(f, 'track') && !H.tracked) hex('tracked', 1, f);
   };
@@ -786,7 +799,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    let dmg = Math.max(1, Math.round((raw - (magic ? s.res : s.def)) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
+    // Swarmed: every other standing foe strips SWARM of your armour (never below SWARM_MIN); armour never stops the last 1
+    const others = foes.filter((o, j) => j !== i && o.hp > 0).length;
+    const guard = (magic ? s.res : s.def) * Math.max(SWARM_MIN, 1 - SWARM * others);
+    let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
     if (barrier > 0) {
@@ -880,8 +896,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       ev('status', `${cap(the(f))} cleanses itself of every condition.`, i, i, 0, true, 'buff');
     }
     if (has(f, 'summon') && t % 5 === 0 && summoned < 3) { summon(f, i); return; }
-    if (has(f, 'breath') && t % 4 === 0) { hurt(f, i, f.mag * 2.2, true, 'breathes fire on'); foeHex(f); afterHit(); return; } // conditions get through barrier
-    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
+    if (has(f, 'breath') && t % 4 === 0) { if (hurt(f, i, f.mag * 2.2, true, 'breathes fire on')) foeHex(f); afterHit(); return; }
+    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d) foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
     const ethereal = has(f, 'ethereal');
     // Foes go for the unarmoured first: while any ally stands, blows land on the weakest one
@@ -897,9 +913,9 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
-    // Poison, Bleed and other conditions slip past barrier: only an evade or a ward stops them
-    if (has(f, 'poison')) poison = Math.min(10, poison + 2);
-    foeHex(f);
+    // any blow that reaches your HP, even for 1, leaves its conditions; barrier, evades and wards stop them
+    if (d > 0 && has(f, 'poison')) poison = Math.min(POISON_CAP, poison + VENOM);
+    if (d > 0) foeHex(f);
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
       const th = harm(i, refl(i, d * s.thorns), 'true');

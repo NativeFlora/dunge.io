@@ -1235,11 +1235,11 @@ function almanacHtml(page = almPage) {
     ['Execute', 'Foes below this share of their HP die at once.'],
     ['Reflect', 'A share of damage taken goes back to the attacker (max 6% of its HP per blow).'],
     ['Lifesteal', 'Heal a share of the weapon damage you deal.'],
+    ['Pets', 'Items and skills that act on their own each turn. Each pet is an ally with its own HP, and foes spread their blows across you and your allies. A pet knocked out stops acting, then comes back at full HP in the next room.'],
     ['Barrier', 'Soaks damage before HP. Gone after the battle. Poison, Bleed and other conditions slip past it, and a blow it fully soaks doesn\'t count as being hurt.'],
     ['Momentum', 'Kill fast: from round 3, every 2nd round another foe joins the fight (up to 3 more). Bosses call minions instead.'],
     ['Battle start', 'Happens before anyone acts. Its stat boosts last 5 turns.'],
     ['Potion / Revive', 'A potion heals 50% below 30% HP. A revive brings you back at 50%. Each is used up.'],
-    ['Pets', 'Items that act on their own each turn.'],
     ['Level', 'Bought with xp outside a fight. Raises every stat.'],
     ['Score', `${SCORE.kill.toLocaleString()} per foe (bosses x4), ${SCORE.room.toLocaleString()} per room, ${SCORE.boss.toLocaleString()} per boss room, ${SCORE.gold} per unspent gold, minus ${SCORE.hurt} per HP lost.`],
   ];

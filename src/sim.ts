@@ -5,7 +5,7 @@ import {
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
 /** One knob on top of the calibrated curves: every room monster and boss is this much tougher and harder-hitting. */
-export const DIFF_SCALE = 1.02;
+export const DIFF_SCALE = 1.1;
 import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
@@ -263,6 +263,8 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
 /** Momentum: from round `after`, every `every` rounds another foe joins (up to `max` standing, `total` per fight). Bosses summon minions instead. */
+/** Allies. Pets: HP petHp + perRoom per room cleared. Skeletons: HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
+export const ALLY = { petHp: 30, perRoom: 10, skelHp: 4, skelHit: 1, skelMax: 3 };
 export const MOMENTUM = { after: 2, every: 2, max: 6, total: 3 };
 /** Actions a combatant with speed a gets per round of a combatant with speed b: +1 for every full 10 faster, and one
  *  round longer between actions for every full 10 slower. Within 10, one for one. */
@@ -276,6 +278,16 @@ type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: nu
 export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const n = run.room + 1;
   const { stats: s, flags, fx, spec } = heroStats(run.day, run.owned);
+  // Allies: each pet is a body on the field with HP. Foes spread their blows across you and your standing allies.
+  // A pet knocked out stops acting until the next room, where it comes back at full HP. Skeletons (Necromancer) don't come back.
+  type Ally = { name: string; hp: number; maxHp: number; skel?: boolean };
+  const allies: Ally[] = [], allyOf = new Map<HeroFx, Ally>();
+  for (const h of fx) if (h.pet) {
+    const hp = Math.round(ALLY.petHp + ALLY.perRoom * run.room);
+    const a = { name: /^Your (\w+)/.exec(h.fx.say ?? '')?.[1] ?? 'pet', hp, maxHp: hp };
+    allies.push(a); allyOf.set(h, a);
+  }
+  let allyBlows = 0;
   if (run.pending || run.dead) throw new Error('fight: pick a reward first');
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
@@ -587,6 +599,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (h.fx.on !== t) continue;
       if (h.fx.if && !(ti >= 0 && S[ti][h.fx.if] > 0)) continue;
       if (h.fx.n && ++h.count % h.fx.n !== 0) continue;
+      if (h.pet && (allyOf.get(h)?.hp ?? 1) <= 0) continue; // knocked out until the next room
       const reps = h.pet && sp('pack') ? 2 : 1;
       for (let r = 0; r < reps; r++) doActs(h.fx.do, ti, amt, h.fx.say ?? h.src, h.pet);
     }
@@ -639,6 +652,12 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
         }
         case 'bolt': { const d = magicHit(ti, 2.6); ev('cast', `Lightning Bolt hits ${the(t)} for ${d}.`, -1, ti, d, true); apply(ti, 'shock', 3); break; }
         case 'drain': { const d = magicHit(ti, 1.6); ev('cast', `You drain ${the(t)} for ${d}.`, -1, ti, d, true); heroHeal(d, ''); break; }
+        case 'raise': {
+          const up = allies.filter(a => a.skel && a.hp > 0), hp = Math.round(s.mag * ALLY.skelHp);
+          if (up.length < ALLY.skelMax) { allies.push({ name: 'skeleton', hp, maxHp: hp, skel: true }); ev('shield', `You raise a skeleton (${hp} HP) to fight beside you.`, -1, -1, hp, true); }
+          else { up.forEach(a => { a.hp = a.maxHp; }); ev('shield', 'Your skeletons knit back together.', -1, -1, 0, true); }
+          break;
+        }
         case 'missile': { const d = magicHit(ti, 1.3); ev('cast', `Magic Missile hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
       }
     }
@@ -717,6 +736,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     actions++;
     for (const b of timed) if (b.left > 0 && --b.left === 0) { s[b.stat] -= b.n; ev('status', `Your battle-start +${b.n} ${b.stat.toUpperCase()} wears off.`, -1, -1, 0, false, 'buff'); }
     trig('turn', lowest());
+    for (const a of allies) if (a.skel && a.hp > 0 && alive()) { const j = lowest(); const d = harm(j, s.mag * ALLY.skelHit, 'magic'); ev('cast', `Your skeleton slashes ${the(foes[j])} for ${d}.`, -1, j, d, true); reap(); }
     if (!alive()) return;
     castSpell(); // the next spell in the rotation, if there's MP for it...
     if (cls === 'mage' && alive() && actions % 2 === 0) castSpell(); // Arcane Flow: a second spell every other turn
@@ -862,6 +882,14 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
     const ethereal = has(f, 'ethereal');
+    const up = allies.filter(a => a.hp > 0);
+    const k = up.length ? ++allyBlows % (up.length + 1) : 0; // blows go round you and each standing ally in turn
+    if (k > 0) {
+      const a = up[k - 1], d = Math.max(1, Math.round((ethereal ? f.mag : f.atk) * (has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 1.5 : 1)));
+      a.hp -= d;
+      ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} ${a.skel ? 'crumbles' : 'is knocked out until the next room'}.` : ''}`, i, -1, 0, ethereal);
+      return;
+    }
     if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;

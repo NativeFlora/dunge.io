@@ -605,7 +605,7 @@ export const WEIRD_ITEMS: Mod[] = [
   I('w_monocle', 'Cursed Monocle', 45, 'Battle start: Mark 5 to all, and Mark 3 on you', 'hunt', ['spyglass', pal('violet')], { fx: [on('start', st('mark', 5, 'all'), self('mark', 3))] }),
   I('w_giantclub', "Giant's Club", 95, '+40 ATK, -12 SPD, -10 DEF', 'power', ['mace', pal('oil')], { stats: { atk: 40, spd: -12, def: -10 } }),
   I('w_oathring', 'Oath Ring', 50, 'Battle start: +15 ATK and +15 MAG for 5 turns, and you are Tracked', 'odd', ['ring', pal('gold')], { fx: [on('start', buff('atk', 9), buff('mag', 9), self('tracked', 1))] }),
-  I('w_leechjar', 'Leech Jar', 50, '40% lifesteal. -35 HP', 'blood', ['jar', pal('blood')], { stats: { lifesteal: 0.4, maxHp: -35 } }),
+  I('w_leechjar', 'Leech Jar', 50, '15% lifesteal. -35 HP', 'blood', ['jar', pal('blood')], { stats: { lifesteal: 0.15, maxHp: -35 } }),
   I('w_unstable', 'Unstable Bomb', 55, 'Battle start: 40 dmg to all, and Burn 4 on you', 'fire', ['bomb', pal('fire')], { stats: { opener: 40 }, fx: [on('start', self('burn', 4))] }),
 ];
 export const WEIRD_SKILLS: Mod[] = [

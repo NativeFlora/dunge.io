@@ -117,6 +117,7 @@ export const SPELLS: Record<Spell, SpellDef> = {
   heal: { name: 'Heal', mp: 8 },
   drain: { name: 'Drain Life', mp: 7 },
   shield: { name: 'Arcane Shield', mp: 6 },
+  raise: { name: 'Summon Skeleton', mp: 6 },
 };
 
 export type ClassId = string;
@@ -153,8 +154,8 @@ CLASSES.push(
     { fx: [{ on: 'turn', do: [ca.dmg('atk', 0.6, 'lowest')], say: 'Your wolf bites' }, on('start', ca.st('poison', 2, 'all'))] }),
   cl('paladin', 'Paladin', 'Smite', 'Every 2nd hit adds 1x MAG holy damage and heals you 6.', '#e0c070', { def: 5, res: 4, maxHp: 16, spd: -1 },
     { fx: [nth('hit', 2, ca.dmg('mag', 1, 'target', true), ca.heal('flat', 6))] }),
-  cl('necro', 'Necromancer', 'Raise Dead', 'Knows Hex. When a foe falls, its corpse bursts: 1x MAG magic damage to every foe.', '#7a8a6a', { mag: 4, maxHp: -12, def: -2 },
-    { flags: ['sp:hex'], fx: [on('kill', ca.dmg('mag', 1, 'all', true))] }),
+  cl('necro', 'Necromancer', 'Raise Dead', 'Knows Summon Skeleton: raises a skeleton ally (4x MAG HP) that strikes the weakest foe each turn for 1x MAG. Up to 3 stand at once; casting again mends them.', '#7a8a6a', { mag: 4, maxHp: -12, def: -2 },
+    { flags: ['sp:raise'] }),
   cl('bard', 'Bard', 'Battle Hymn', 'Battle start: +5 ATK and +5 MAG. Each turn: +1 SPD this battle.', '#c87a4a', { spd: 1, maxMp: 5, res: 1 },
     { fx: [on('start', ca.buff('atk', 5), ca.buff('mag', 5)), on('turn', ca.buff('spd', 1))] }),
   cl('alchemist', 'Alchemist', 'Volatile Mix', 'Battle start: Oil 4 on every foe. Each turn: a flask hits the weakest foe (0.8x MAG). Your reactions deal double damage.', '#9a7a3a', { mag: 8, res: 8, maxHp: 2, spd: -1 },
@@ -254,7 +255,7 @@ export const ITEMS: Mod[] = [
   m('thorn', 'Spiked Shield', ']', 54, '+5 DEF, reflect 100%', { def: 5, thorns: 1 }),
   m('sorcery', 'Ring of Sorcery', '=', 54, '+10 MAG, +2 MP per turn', { mag: 10, mpRegen: 2 }),
   m('pendant', 'Ruby Pendant', '"', 57, '+150% crit damage, crit +1', { critMult: 1.5, crit: 1 }),
-  m('fang', 'Vampire Fang', '/', 60, '45% lifesteal. Hits Bleed 1', { lifesteal: 0.45 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'bleed', n: 1 }] }]),
+  m('fang', 'Vampire Fang', '/', 60, '15% lifesteal. Hits Bleed 1', { lifesteal: 0.15 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'bleed', n: 1 }] }]),
   m('tower', 'Tower Shield', ']', 60, '+15 DEF, +25 HP, -2 SPD', { def: 15, maxHp: 25, spd: -2 }),
   m('axe', 'Battle Axe', ')', 66, '+25 ATK, -6 SPD, -5 DEF', { atk: 25, spd: -6, def: -5 }),
   m('brand', 'Flame Brand', ')', 66, '+8 ATK, 70% splash. Hits Burn 2', { atk: 8, splash: 0.7 }, undefined, [{ on: 'hit', do: [{ k: 'st', s: 'burn', n: 2 }] }]),
@@ -306,7 +307,7 @@ export const SKILLS: Mod[] = [
   m('bolt', 'Lightning Bolt', '+', 27, 'Spell (8 MP): 2.6x MAG + Shock 3 to one foe', {}, ['sp:bolt']),
   m('berserk', 'Berserk', '+', 30, '+150% ATK below 50% HP', { rage: 1.5 }),
   m('laststand', 'Last Stand', '+', 30, 'Each battle: survive a lethal hit at 1 HP', {}, ['lastStand']),
-  m('vamp', 'Vampirism', '+', 30, '45% lifesteal', { lifesteal: 0.45 }),
+  m('vamp', 'Vampirism', '+', 30, '10% lifesteal', { lifesteal: 0.1 }),
   m('shield', 'Arcane Shield', '+', 30, 'Spell (6 MP): battle start, barrier 4x MAG', {}, ['sp:shield']),
   m('giant', "Giant's Strength", '+', 50, '+20 ATK', { atk: 20 }),
   m('fireball', 'Fireball', '+', 36, 'Spell (12 MP): 1.6x MAG + Burn 3 to all', {}, ['sp:fireball']),

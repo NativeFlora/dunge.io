@@ -764,6 +764,12 @@ svg.fx polyline { fill: none; stroke-linecap: square; stroke-linejoin: miter; }
 .unit.refl .spr { filter: drop-shadow(0 0 6px #ff5a6a) drop-shadow(0 0 2px #fff0e0); }
 .pop.rf { color: #ff8a7a; }
 
+
+/* keywords that open their almanac entry */
+.kw.lk { cursor: pointer; text-decoration: underline dotted color-mix(in srgb, var(--kc) 70%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.kw.lk:hover, .kw.lk:focus-visible { text-decoration-style: solid; outline: none; filter: brightness(1.25); }
+.alm-row.flash, .rx.flash { animation: almflash 1.4s ease-out; }
+@keyframes almflash { 0%, 30% { background: color-mix(in srgb, var(--gold) 35%, transparent); box-shadow: 0 0 0 2px var(--gold); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }
 </style>
 </head>
 <body>

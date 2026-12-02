@@ -237,9 +237,25 @@ const KW_COL: Record<string, string> = {};
   for (const r of REACTIONS) KW_COL[r[0]] = REACT_COLOR[r[0]] ?? '#feae34';
   Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#a8b6cc', MAG: '#d176d0', RES: '#5ab8e8', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#6a9cff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#ff6a55', Rest: '#43c08a', Revive: '#ff706d', Spell: '#b08cff' });
 }
+Object.assign(KW_COL, { Splash: '#c0cbdc', Lifesteal: '#ff5a6a', Overkill: '#ff6a55', Battered: '#a8b6cc', 'Battle start': '#feae34', XP: '#8ac0d8', Gold: '#e8b830' });
 const KW_RE = new RegExp(`\\b(${Object.keys(KW_COL).sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
-/** Escape, then colour every keyword. */
-const paintText = (s: string) => h(s).replace(KW_RE, w => `<span class="kw" style="--kc:${KW_COL[w]}">${w}</span>`);
+/** Where a keyword is explained in the almanac: [page, entry]. Clicking a highlighted keyword opens it there. */
+const almSlug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const KW_ALM: Record<string, [string, string]> = {};
+{
+  const adj: Record<string, string> = { burning: 'Burn', chilled: 'Chill', shocked: 'Shock', poisoned: 'Poison', bleeding: 'Bleed', oiled: 'Oil', marked: 'Mark', confused: 'Confusion', wet: 'Wet' };
+  for (const v of Object.values(STATUS_INFO)) KW_ALM[v.name] = ['cond', almSlug(v.name)];
+  for (const [a, n] of Object.entries(adj)) KW_ALM[a] = ['cond', almSlug(n)];
+  KW_ALM.Frozen = KW_ALM.frozen = ['cond', 'frozen'];
+  for (const r of REACTIONS) KW_ALM[r[0]] = ['react', almSlug(r[0])];
+  const t = (e: string) => ['terms', almSlug(e)] as [string, string];
+  Object.assign(KW_ALM, { HP: t('HP'), MP: t('MP'), ATK: t('ATK / DEF'), DEF: t('ATK / DEF'), MAG: t('MAG / RES'), RES: t('MAG / RES'), SPD: t('SPD'),
+    Crit: t('Crit'), crit: t('Crit'), Crits: t('Crit'), Evade: t('Evade'), Evades: t('Evade'), barrier: t('Barrier'), Barrier: t('Barrier'), Reflect: t('Reflect'),
+    Execute: t('Execute'), Rest: t('Rest'), Spell: t('Spell rotation'), Splash: t('Splash'), Lifesteal: t('Lifesteal'), Overkill: t('Overkill'),
+    Battered: t('Battered'), 'Battle start': t('Battle start'), gold: t('Gold'), Gold: t('Gold'), XP: t('XP') });
+}
+/** Escape, then colour every keyword; the ones the almanac explains are links to their entry. */
+const paintText = (s: string) => h(s).replace(KW_RE, w => { const a = KW_ALM[w]; return `<span class="kw${a ? ' lk' : ''}" style="--kc:${KW_COL[w]}"${a ? ` data-k="${a[0]}:${a[1]}" role="link" tabindex="0"` : ''}>${w}</span>`; });
 const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
 const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
 const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
@@ -248,7 +264,7 @@ function rotationHtml() {
   const rot = rotationOf(run.day, run.owned), mage = run.day.cls.id === 'mage';
   if (!rot.length) return `<p class="mute small">No spells yet: each turn is a weapon attack.</p>`;
   return `<h3>Spell rotation</h3><ol class="rot">${rot.map(sp => `<li>${h(SPELLS[sp as keyof typeof SPELLS].name)} <span class="mp">${Math.ceil(spellMp(SPELLS[sp as keyof typeof SPELLS].mp, mage) / 2)}/${spellMp(SPELLS[sp as keyof typeof SPELLS].mp, mage)} MP</span></li>`).join('')}</ol>
-    <p class="mute small">Each turn: cast the next spell in this order (if you have the MP), then attack with your weapon. Loops forever. The first pass through the list costs half MP, so more spells means more cheap casts.</p>`;
+    <p class="mute small">${paintText('Spell, then attack, each turn. First lap: half MP.')}</p>`;
 }
 
 function render() {
@@ -288,13 +304,13 @@ function inlineTips(root: HTMLElement) {
 }
 
 const STAT_TIP: Record<string, string> = {
-  HP: 'Health. Carries over between rooms.', MP: 'Mana for spells. Refills after each room.',
-  ATK: 'Damage per weapon hit.', DEF: 'Blocks physical damage.', MAG: 'Spell power.', RES: 'Blocks magic damage.',
-  SPD: 'Turn order: every full 10 SPD over a foe makes it wait an extra round; every 10 it has over you gives it an extra action.', CRIT: 'Space between crits.', EVADE: 'Space between evades.', REST: 'HP healed after each room.',
+  HP: 'Health. Carries over.', MP: 'Spell fuel. Refills each room.',
+  ATK: 'Weapon damage.', DEF: 'Blocks physical.', MAG: 'Spell power.', RES: 'Blocks magic.',
+  SPD: 'Turn order. Each 10 SPD ahead = an extra turn.', CRIT: 'Crit counter.', EVADE: 'Evade counter.', REST: 'HP back after each room.',
 };
 const countTip = (k: 'CRIT' | 'EVADE', rating: number) => {
   const c = counter(rating), verb = k === 'CRIT' ? 'crit' : 'evade', what = k === 'CRIT' ? 'attacks' : 'blows';
-  return c === 0 ? `Currently never ${verb}.` : c > 0 ? `Currently ${verb} once every ${c} ${what}.` : `Currently ${verb} ${-c} times in a row, then miss once.`;
+  return c === 0 ? `Never.` : c > 0 ? `Every ${c === 2 ? '2nd' : c === 3 ? '3rd' : `${c}th`}.` : `${-c} in a row, then 1 miss.`;
 };
 type StatSet = ReturnType<typeof heroStats>['stats'];
 // "Standard" hero: the median of every class over a spread of days, before any purchases.
@@ -340,7 +356,7 @@ function statGrid(s: StatSet, base?: StatSet, graded = false, from?: StatSet) {
   const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', RES: 'res', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
   const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
   const gr = (k: string) => (graded ? ' ' + grade(key[k], s[key[k]] as number) : '');
-  const tipStd = (k: string) => (graded ? ` Standard: ${k === 'CRIT' || k === 'EVADE' ? plus(standard()[key[k]] as number) : standard()[key[k]]}.` : '');
+  const tipStd = (k: string) => (graded ? ` Std ${k === 'CRIT' || k === 'EVADE' ? plus(standard()[key[k]] as number) : standard()[key[k]]}.` : '');
   const totOf = (k: string) => {
     if (!from) return '';
     const d = (s[key[k]] as number) - (from[key[k]] as number);
@@ -367,7 +383,7 @@ function heroBar() {
     ${kitHtml(run)}
   </section>`;
 }
-const purseHtml = (r: Run) => `<div class="hpurse"><span data-tip="${h(`Gold: ${r.gold}\nBuys items and offers. Each unspent gold is worth ${SCORE.gold} points at the end (100 gold = one kill).`)}">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold</span><span data-tip="${h(`XP: ${r.xp}\nBuys skills, spells and levels. Unspent xp is worth nothing: spend it.`)}">${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</span></div>`;
+const purseHtml = (r: Run) => `<div class="hpurse"><span data-tip="${h(`Gold: ${r.gold}\nBuys items. Unspent: +${SCORE.gold} score each.`)}">${img(coinSprite(), 'px sm')}<b>${r.gold}</b> gold</span><span data-tip="${h(`XP: ${r.xp}\nBuys skills, spells, levels. Unspent: worthless.`)}">${img(starSprite(), 'px sm')}<b>${r.xp}</b> xp</span></div>`;
 const meter = (label: string, v: number, max: number, cls: string) =>
   `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
 
@@ -478,18 +494,18 @@ function htmlTitle() {
 /** The day's base spread without the class lean, for highlighting. */
 function withClassStats() { const b = { ...run.day.base }; for (const [k, v] of Object.entries(run.day.cls.stats)) (b as any)[k] -= v as number; return b; }
 const HERO_COND_TIP: Record<string, string> = {
-  bleed: 'You lose that much HP each turn, then one less.', mark: 'You take +10% damage per stack this fight.', burn: 'You lose that much HP each turn, then it halves.',
-  chill: 'You are 8% slower per stack; one fades each turn.', poison: 'You lose that much HP each turn, then one less.', tracked: '', shock: 'You lose 2 HP per stack each turn, then one less.',
+  bleed: 'HP loss each turn, then -1.', mark: '+10% damage taken per stack.', burn: 'HP loss each turn, then halves.',
+  chill: '-8% SPD per stack, -1 a turn.', poison: 'HP loss each turn, then -1.', tracked: '', shock: '-2 HP per stack each turn, then -1.',
 };
 const ABILITY_TIP: Record<string, string> = {
-  swift: 'Evades every 6th weapon hit.', poison: 'Its hits poison you: damage at the start of your turns.', drain: 'Heals itself for half the damage it deals.',
-  regen: 'Heals 4% of its max HP each turn.', enrage: 'Hits 50% harder below 50% HP.', bolt: 'Every 3rd turn casts a magic bolt.',
-  heal: 'Every 3rd turn heals the most hurt foe.', breath: 'Every 4th turn breathes fire for heavy magic damage.', ethereal: 'Attacks with magic. Can\'t be evaded.',
-  armored: 'Heavily armoured: very high DEF.',
-  track: "Its hits leave you Tracked: you can't evade, take +20% damage, and your Bleed won't fade. From room 20.",
-  venom: 'Battle start: Poison 3 on you.', scorch: 'Battle start: Burn 4 on you.', zap: 'Every 3rd turn: Shock 2 on you. Poison + Shock on you: you lose a turn.',
-  rally: 'Battle start: its allies deal +25% damage.', frenzy: 'Gains +10% ATK every turn. Kill it fast.', cleanse: 'Every 4th turn: clears all its conditions.',
-  harden: 'Every 4th turn: +2 DEF and RES.', summon: 'Every 5th turn: calls a minion from its lair (up to 3).', spikes: 'Your weapon hits on it cost you 20% of the damage dealt.',
+  swift: 'Evades every 6th hit.', poison: 'Hits Poison you.', drain: 'Heals half its damage.',
+  regen: 'Heals 4% HP a turn.', enrage: '+50% damage below half HP.', bolt: 'Magic bolt every 3rd turn.',
+  heal: 'Heals an ally every 3rd turn.', breath: 'Fire breath every 4th turn.', ethereal: 'Magic attacks. No evading.',
+  armored: 'Very high DEF.',
+  track: 'Hits leave you Tracked. From room 20.',
+  venom: 'Battle start: Poison 3 on you.', scorch: 'Battle start: Burn 4 on you.', zap: 'Shock 2 on you every 3rd turn.',
+  rally: 'Battle start: allies +25% damage.', frenzy: '+10% ATK each turn.', cleanse: 'Clears its conditions every 4th turn.',
+  harden: '+2 DEF and RES every 4th turn.', summon: 'Calls a minion every 5th turn (max 3).', spikes: 'Your hits on it cost you 20%.',
 };
 /** A boss's tricks: [purple name, how and when it works]. The title shows only the names; the full workings come before room 4. */
 function bossTraits(boss: { name: string; abil: string[] }): [string, string][] {
@@ -731,7 +747,7 @@ function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, m
   <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
-  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: tougher, and its hits leave you ${eliteWord(f.elite)}. ${HERO_COND_TIP[f.elite[0]]}` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
+  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: hits leave you ${eliteWord(f.elite)}.` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
 }
 function pick(c: Choice) {
   choose(run, c); sfx(c === 'purse' ? 'gold' : c === 'heal' ? 'heal' : 'buy');
@@ -849,6 +865,12 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
 }
 
 const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : el === 'debuff' ? '#ff9a5a' : undefined);
+/** One-line condition text for badges and boxes; the almanac keeps the full rules. */
+const STATUS_SHORT: Partial<Record<Status, string>> = {
+  burn: 'Damage each turn, then halves.', chill: '-10% SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: 'Damage each turn. Never fades.',
+  bleed: 'Damage when it attacks, then -1.', wet: 'Reacts with Burn, Chill, Shock. Repels Oil.', oil: 'Reacts with Burn. Repels Wet.',
+  mark: '+10% damage taken per stack.', confuse: 'Next attack hits another foe.', tracked: "Can't evade. +20% damage taken.",
+};
 const HERO_BADGE: Record<string, [string, string, string]> = {
   barrier: ['🛡', '#7ad4ff', 'Barrier: soaks damage before HP.'], poison: ['☠', '#8ae05a', 'Poisoned: lose this much HP each turn.'],
   atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
@@ -891,7 +913,7 @@ function badgeHtml(fs: string) {
     if (w) return `<b class="bdg" style="--bc:#ff9a5a" data-tip="${h(`${w[1].toUpperCase()} lowered by ${w[2]} this battle.`)}">▼${w[1].toUpperCase()}${w[2]}</b>`;
     if (t === 'blind') return '<b class="bdg" style="--bc:#c6addf" data-tip="Blinded by steam: its next attack misses.">💨</b>';
     const k = t.replace(/\d+$/, '') as Status, n = t.slice(k.length);
-    const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" data-tip="${info.name} ${n}: ${h(info.desc)}">${info.icon}${n}</b>` : '';
+    const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" data-tip="${info.name} ${n}: ${h(STATUS_SHORT[k] ?? info.desc)}">${info.icon}${n}</b>` : '';
   }).join('');
 }
 const sleep = async (ms: number) => {
@@ -1228,7 +1250,7 @@ setInfo((() => { try { return localStorage.getItem('dunge.tips') !== '0'; } catc
 
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
 function almanacHtml(page = almPage) {
-  const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${paintText(name)}</b><span>${paintText(body)}</span></div>`;
+  const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row" id="alm-${almSlug(name)}"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${h(name)}</b><span>${paintText(body)}</span></div>`;
   const chip = (k: string) => { const s = STATUS_INFO[k as Status]; return s ? `<i class="chip" style="--c:${s.color}">${s.icon} ${s.name}</i>` : ''; };
   const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i>${s.icon}</i> `, s.color); }).join('')
     + row('Frozen', 'Skips its next turn. The next hit deals +50% and breaks the ice.', '<i style="color:#8ae0ff">✱</i> ', '#8ae0ff')
@@ -1237,21 +1259,23 @@ function almanacHtml(page = almPage) {
   const reacts = `<div class="rx-grid">${REACTIONS.map(r => {
     const col = REACT_COLOR[r[0]] ?? '#feae34';
     const ins = r[3] ? `${chip(r[3])}<em>+</em>${chip(r[4])}` : `<i class="chip" style="--c:#d8f4ff">⚔ Hit</i><em>on</em><i class="chip" style="--c:#8ae0ff">✱ Frozen</i>`;
-    return `<div class="rx" style="--rc:${col}"><b>${h(r[0])}</b><span class="rx-in">${ins}</span><p>${h(r[2])}</p></div>`;
+    return `<div class="rx" id="alm-${almSlug(r[0])}" style="--rc:${col}"><b>${h(r[0])}</b><span class="rx-in">${ins}</span><p>${h(r[2])}</p></div>`;
   }).join('')}</div>`;
   const keys = [...ITEMS, ...SKILLS].filter(m => m.spec?.length).sort((a, b) => a.name.localeCompare(b.name));
   const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc, '', ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m))).join('');
   const terms: [string, string][] = [
     ['HP', 'Health. It does not refill between rooms: only Rest, healing and the Heal reward bring it back.'],
     ['MP', 'Mana for spells. Refills after each room.'],
+    ['Gold', `Buys items, NPC offers and upgrades. Each unspent gold adds ${SCORE.gold} to your score at the end (100 gold is worth about one kill).`],
+    ['XP', 'Buys skills, spells and levels. Unspent XP is worth nothing at the end, so spend it.'],
     ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
     ['MAG / RES', 'Spell power, and magic damage you shrug off per hit.'],
-    ['SPD', 'Speed. The faster side acts first, and far faster foes act more often.'],
-    ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd.'],
+    ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill caps a foe at your pace; armour costs SPD (see Armour).'],
+    ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
-    ['Evade', 'The same counter for blows aimed at you. Magic can\'t be evaded.'],
+    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Magic can\'t be evaded.'],
     ['Rest', 'HP healed after each room.'],
-    ['Spell rotation', 'Each turn: cast the next spell you can afford, then attack. The first pass through your spells costs half MP.'],
+    ['Spell rotation', 'Each turn: cast the next spell in your list if you have the MP, then attack with your weapon. The list loops forever. The first pass through it costs half MP, so more spells means more cheap casts. With too little MP you just attack.'],
     ['Splash', 'A share of each weapon hit lands on every other foe.'],
     ['Overkill', 'A weapon hit or spell that kills carries its leftover damage on to the next foe.'],
     ['Execute', 'Foes below this share of their HP die at once.'],
@@ -1287,6 +1311,22 @@ function almanacHtml(page = almPage) {
     <div class="alm-body"><section><h3>${cur[1]}</h3>${cur[2] ? `<p class="alm-intro">${h(cur[2])}</p>` : ''}${cur[3]}</section></div></div>`;
 }
 let almPage = 'cond';
+/** Open the almanac at one entry (a clicked keyword) and flash it. */
+function openAlmanacAt(page: string, slug: string) {
+  almPage = page; toggleAlmanac(true);
+  const row = document.getElementById('alm-' + slug); if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+}
+// highlighted keywords anywhere (boxes, tooltips, the almanac itself) open their almanac entry
+const kwOpen = (e: Event) => {
+  const k = (e.target as HTMLElement).closest?.('.kw[data-k]') as HTMLElement | null; if (!k) return;
+  if (e instanceof KeyboardEvent && e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault(); e.stopPropagation();
+  const [page, slug] = k.dataset.k!.split(':'); openAlmanacAt(page, slug);
+};
+document.addEventListener('click', kwOpen, true);
+document.addEventListener('keydown', kwOpen, true);
 function toggleAlmanac(open?: boolean) {
   let el = document.getElementById('almanac');
   if (!el) { el = document.createElement('div'); el.id = 'almanac'; el.className = 'alm'; el.hidden = true; document.body.appendChild(el);

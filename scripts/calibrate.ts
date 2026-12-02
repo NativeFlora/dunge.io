@@ -12,7 +12,7 @@ import { DAILY_ROOMS, BOSSES } from '../src/data';
 import { DIFF_BASE } from '../src/difficulty';
 import { mulberry32, hashStr } from '../src/rng';
 
-export const REACH = +(process.env.REACH ?? 0.25); // share of random builds that reach the boss
+export const REACH = +(process.env.REACH ?? 0.3); // share of random builds that reach the boss
 /** Rooms ramp up: room 1 is a warm-up, room 4 the hardest. Each room's share of the total risk (log survival). */
 const RAMP = [1, 2, 2.5, 3];
 export const ROOM_KILL = RAMP.map(w => 1 - Math.pow(REACH, w / RAMP.reduce((a, b) => a + b, 0)));

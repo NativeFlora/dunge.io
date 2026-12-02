@@ -317,6 +317,12 @@ export const SKILLS: Mod[] = [
 ];
 
 ITEMS.push(...NEW_ITEMS, ...MORE_ITEMS, ...WEIRD_ITEMS);
+/** Heavy gear: armour trades away nimbleness. Items with DEF lose Evade (DEF 4-7: -1, 8-14: -2, 15+: -3). */
+export const armourEvade = (def: number) => (def >= 15 ? 3 : def >= 8 ? 2 : def >= 4 ? 1 : 0);
+for (const m of ITEMS) {
+  const p = armourEvade(m.stats?.def ?? 0);
+  if (p) { m.stats = { ...m.stats, evade: (m.stats!.evade ?? 0) - p }; m.desc += `, -${p} Evade`; }
+}
 SKILLS.push(...NEW_SKILLS, ...MORE_SKILLS, ...WEIRD_SKILLS);
 /** Spell MP cost multiplier (spells were too expensive for caster builds to keep up). */
 export const SPELL_COST = 0.65;

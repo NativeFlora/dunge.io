@@ -63,7 +63,7 @@ export function day(date: string, diff?: number[]): Day {
     ...BASE,
     maxHp: rint(r, 50, 60), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 3, 5),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
-    crit: rint(r, 0, 1), evade: rint(r, 0, 1),
+    crit: rint(r, 0, 1), evade: rint(r, 2, 3),
   };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;

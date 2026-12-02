@@ -1239,6 +1239,7 @@ function almanacHtml(page = almPage) {
     ['Pets', 'Items and skills that act on their own each turn. Each pet is an ally with its own HP. Foes go for the weakest standing ally before they reach you. A pet only works while it stands: knocked out, it stops acting, then comes back at full HP in the next room.'],
     ['Barrier', 'Soaks damage before HP. Gone after the battle. A blow it fully soaks leaves no conditions and doesn\'t count as being hurt.'],
     ['Enemy edges', 'Every kind of foe has one edge: harder hits, a thicker hide, extra speed, or a condition its blows leave on you. That condition lands even when your barrier or a ward blocks the blow; only an evade dodges it.'],
+    ['Armour and Evade', 'Heroes start nimble (Evade 3-4). Armour slows you down: gear under 10 DEF costs 1 Evade, 10+ DEF costs 2.'],
     ['Battle start', 'Happens before anyone acts. Its stat boosts last 5 turns.'],
     ['Potion / Revive', 'A potion heals 50% below 30% HP. A revive brings you back at 50%. Each is used up.'],
     ['Level', 'Bought with xp outside a fight. Raises every stat.'],

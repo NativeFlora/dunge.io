@@ -33,18 +33,22 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
 
 export function day(date: string, diff?: number[]): Day {
   const r = mulberry32(seedOf(date + ':day'));
-  // the first two slots are always a cheap weapon and a cheap armour: one of the STARTER cheapest of each
+  // a fully random shop, with two safety nets: no weapon or no armour rolled -> a cheap one takes the first slot(s);
+  // no damage spell rolled -> one takes the last non-spell skill slot
   const cheapest = (ok: (m: Mod) => boolean) => ITEMS.filter(m => ok(m) && !m.id.startsWith('w_')).sort((a, b) => a.cost - b.cost || (a.id < b.id ? -1 : 1)).slice(0, STARTER);
-  const wpn0 = cheapest(m => (m.stats?.atk ?? 0) >= 5), arm0 = cheapest(m => (m.stats?.def ?? 0) >= 4);
-  const starters = [wpn0[Math.floor(r() * wpn0.length)], arm0[Math.floor(r() * arm0.length)]];
-  const items = shuffle(r, ITEMS.filter(m => !starters.includes(m))).slice(0, SHOP_SIZE.items - 2);
+  const isWpn = (m: Mod) => (m.stats?.atk ?? 0) >= 5, isArm = (m: Mod) => (m.stats?.def ?? 0) >= 4;
+  const wpn0 = cheapest(isWpn), arm0 = cheapest(isArm);
+  const pickW = wpn0[Math.floor(r() * wpn0.length)], pickA = arm0[Math.floor(r() * arm0.length)];
+  const rolled = shuffle(r, ITEMS).slice(0, SHOP_SIZE.items);
+  const starters = [...(rolled.some(isWpn) ? [] : [pickW]), ...(rolled.some(isArm) ? [] : [pickA])];
+  const items = rolled.slice();
+  for (let k = 0; k < starters.length; k++) { const j = items.map(m => isWpn(m) || isArm(m)).lastIndexOf(false); items.splice(j < 0 ? items.length - 1 : j, 1); } // make room, keeping rolled gear
   items.sort((a, b) => a.cost - b.cost);
-  const deck = shuffle(r, SKILLS), isSpell = (m: Mod) => !!m.flags?.some(f => f.startsWith('sp:'));
+  const deck = shuffle(r, SKILLS);
   const skills = deck.slice(0, SHOP_SIZE.skills);
-  // every shop stocks at least SHOP_SPELLS spells: swap the last non-spells for the next spells in the deck
-  for (const m of deck.slice(SHOP_SIZE.skills).filter(isSpell)) {
-    if (skills.filter(isSpell).length >= SHOP_SPELLS) break;
-    const j = skills.map(isSpell).lastIndexOf(false); if (j < 0) break; skills[j] = m;
+  if (!skills.some(isDmgSpell)) {
+    const m = deck.slice(SHOP_SIZE.skills).find(isDmgSpell), j = skills.map(isSpell).lastIndexOf(false);
+    if (m && j >= 0) skills[j] = m;
   }
   skills.sort((a, b) => a.cost - b.cost);
   const price: Record<string, number> = {};
@@ -61,7 +65,7 @@ export function day(date: string, diff?: number[]): Day {
     ...BASE,
     maxHp: rint(r, 36, 46), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 0, 2),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
-    crit: rint(r, 0, 1), evade: rint(r, 0, 1),
+    crit: rint(r, 0, 1), evade: rint(r, 3, 4),
   };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
@@ -282,7 +286,11 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 /** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
-/** The shop's first two slots draw from this many of the cheapest weapons (5+ ATK) and armours (4+ DEF). */
+const isSpell = (m: Mod) => !!m.flags?.some(f => f.startsWith('sp:'));
+/** A spell that deals damage (the shop guarantees one). */
+export const isDmgSpell = (m: Mod) => !!m.flags?.some(f => { const x = f.startsWith('sp:') ? (f.slice(3) as Spell) : undefined;
+  return !!x && (['missile', 'bolt', 'fireball', 'frost', 'drain'].includes(x) || !!SPELLS[x]?.acts?.some(a => a.k === 'dmg')); });
+/** A shop with no weapon or no armour gets one of this many of the cheapest weapons (5+ ATK) / armours (4+ DEF) up front. */
 export const STARTER = 5;
 /** Each kind of foe's one edge: harder hits (ATK and MAG), thicker hide (DEF and RES), more speed, or a condition its blows
  *  leave on you, even ones your barrier or a ward blocks (an evade dodges it). Sized by EDGE_ROOM / EDGE_BOSS. */
@@ -293,12 +301,10 @@ export const EDGE: Record<string, 'atk' | 'def' | 'spd' | HeroCond> = {
   'goblin king': 'atk', ogre: 'atk', xorn: 'spd', minotaur: 'spd', lich: 'atk', dragon: 'burn',
   deathknight: 'def', 'spider broodmother': 'spd', 'ice king': 'def', 'fungus hive': 'def',
 };
-export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.2, BOSS_SCALE = 1, FOE_SPD = 1;
+export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.2, BOSS_SCALE = 1.07, FOE_SPD = 1;
 export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
-/** Every starting shop stocks at least this many spells. */
-export const SHOP_SPELLS = 3;
 /** Allies. Pets: HP petHp + perRoom per room cleared. Skeletons: HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
 export const ALLY = { petHp: 30, perRoom: 10, skelHp: 4, skelHit: 1, skelMax: 3 };
 /** Actions a combatant with speed a gets per round of a combatant with speed b: +1 for every full 10 faster, and one

@@ -356,13 +356,12 @@ function statGrid(s: StatSet, base?: StatSet, graded = false, from?: StatSet) {
   const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', RES: 'res', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
   const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
   const gr = (k: string) => (graded ? ' ' + grade(key[k], s[key[k]] as number) : '');
-  const tipStd = (k: string) => (graded ? ` Std ${k === 'CRIT' || k === 'EVADE' ? plus(standard()[key[k]] as number) : standard()[key[k]]}.` : '');
   const totOf = (k: string) => {
     if (!from) return '';
     const d = (s[key[k]] as number) - (from[key[k]] as number);
     return d ? ` <i class="tot ${d > 0 ? 'hi' : 'lo'}">(${d > 0 ? '+' : ''}${d})</i>` : '';
   };
-  return `<div class="stats${from ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : '') + tipStd(k))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
+  return `<div class="stats${from ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : ''))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -495,12 +494,12 @@ function htmlTitle() {
 function withClassStats() { const b = { ...run.day.base }; for (const [k, v] of Object.entries(run.day.cls.stats)) (b as any)[k] -= v as number; return b; }
 const HERO_COND_TIP: Record<string, string> = {
   bleed: 'HP loss each turn, then -1.', mark: '+10% damage taken per stack.', burn: 'HP loss each turn, then halves.',
-  chill: '-8% SPD per stack, -1 a turn.', poison: 'HP loss each turn, then -1.', tracked: '', shock: '-2 HP per stack each turn, then -1.',
+  chill: '-1 SPD per stack, -1 a turn.', poison: 'HP loss each turn, then -1.', tracked: '', shock: '-2 HP per stack each turn, then -1.',
 };
 const ABILITY_TIP: Record<string, string> = {
   swift: 'Evades every 6th hit.', poison: 'Hits Poison you.', drain: 'Heals half its damage.',
   regen: 'Heals 4% HP a turn.', enrage: '+50% damage below half HP.', bolt: 'Magic bolt every 3rd turn.',
-  heal: 'Heals an ally every 3rd turn.', breath: 'Fire breath every 4th turn.', ethereal: 'Magic attacks. No evading.',
+  heal: 'Heals an ally every 3rd turn.', breath: 'Fire breath every 4th turn.', ethereal: 'Magic attacks. No evading.', arcane: 'Its blows are magic: RES blocks them.',
   armored: 'Very high DEF.',
   track: 'Hits leave you Tracked. From room 20.',
   venom: 'Battle start: Poison 3 on you.', scorch: 'Battle start: Burn 4 on you.', zap: 'Shock 2 on you every 3rd turn.',
@@ -867,7 +866,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
 const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : el === 'debuff' ? '#ff9a5a' : undefined);
 /** One-line condition text for badges and boxes; the almanac keeps the full rules. */
 const STATUS_SHORT: Partial<Record<Status, string>> = {
-  burn: 'Damage each turn, then halves.', chill: '-10% SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: 'Damage each turn. Never fades.',
+  burn: 'Damage each turn, then halves.', chill: '-1 SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: 'Damage each turn. Never fades.',
   bleed: 'Damage when it attacks, then -1.', wet: 'Reacts with Burn, Chill, Shock. Repels Oil.', oil: 'Reacts with Burn. Repels Wet.',
   mark: '+10% damage taken per stack.', confuse: 'Next attack hits another foe.', tracked: "Can't evade. +20% damage taken.",
 };
@@ -876,7 +875,7 @@ const HERO_BADGE: Record<string, [string, string, string]> = {
   atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
   res: ['◈', '#7ad4ff', 'RES changed this room.'], spd: ['»', '#6ee87a', 'SPD changed this room.'],
   hbleed: ['🩸', '#ff5a7a', 'Bleeding: lose this much HP each turn, then one less.'], hmark: ['◎', '#ff5ad0', 'Marked: you take +10% damage per stack.'],
-  hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -8% speed per stack, one fades each turn.'],
+  hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -1 SPD per stack, one fades each turn.'],
   hshock: ['ϟ', '#fee761', 'Shocked: lose 2 HP per stack each turn, then one less.'],
   htracked: ['🎯', '#ff706d', "Tracked: you can't evade, you take +20% damage, and your Bleed won't fade."],
   stand: ['✚', '#ffd84a', 'Last Stand ready: survive one killing blow.'], wind: ['❦', '#6ee87a', 'Second Wind ready: heal 50% once below 25%.'],
@@ -1270,7 +1269,7 @@ function almanacHtml(page = almPage) {
     ['XP', 'Buys skills, spells and levels. Unspent XP is worth nothing at the end, so spend it.'],
     ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
     ['MAG / RES', 'Spell power, and magic damage you shrug off per hit.'],
-    ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill caps a foe at your pace; armour costs SPD (see Armour).'],
+    ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill takes 1 SPD per stack; armour costs SPD (see Armour).'],
     ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
     ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Magic can\'t be evaded.'],

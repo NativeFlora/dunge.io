@@ -330,6 +330,8 @@ export const ALLY = { skelHp: 4, skelHit: 1, skelMax: 3 };
  *  round longer between actions for every full 10 slower. Within 10, one for one. */
 export const paceOf = (a: number, b: number) => (a >= b ? 1 + Math.floor((a - b) / 10) : 1 / (1 + Math.floor((b - a) / 10)));
 const has = (f: Foe, a: Ability) => f.abil.includes(a);
+/** Paladin's Smite: MP per weapon hit for +1x MAG magic damage. */
+const SMITE_MP = 2;
 
 const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark', 'confuse', 'tracked'];
 const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 9, mark: 10, confuse: 5, tracked: 1 };
@@ -792,6 +794,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (any) ev('spell', `Splash! (${spl} to others)`, -1, -2, spl);
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'Lifesteal heals you.');
+    if (cls === 'paladin' && foes[ti].hp > 0 && mp >= SMITE_MP) { mp -= SMITE_MP; const d = harm(ti, s.mag, 'magic'); ev('cast', `Smite hits ${the(foes[ti])} for ${d}.`, -1, ti, d, true); } // Smite: MP for MAG on every hit
     if (cls === 'jester' && foes[ti].hp > 0) { const k = (['wet', 'oil', 'shock'] as Status[])[(n - 1) % 3]; apply(ti, k, 2); } // Mayhem: one trick per room
     trig('hit', ti, dmg);
     if (crit) trig('crit', ti, dmg);
@@ -951,13 +954,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (a) {
       const d = Math.max(1, Math.round((ethereal ? f.mag : f.atk) * (has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 1.5 : 1)));
       a.hp -= d;
-      ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} crumbles.` : ''}`, i, -1, 0, ethereal);
+      ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} crumbles.` : ''}`, i, -1, 0, ethereal || has(f, 'arcane'));
       return;
     }
     if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
-    const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
+    const d = hurt(f, i, atk, ethereal || has(f, 'arcane'), has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
     sting(f);
     // any blow that reaches your HP, even for 1, leaves its conditions; barrier, evades and wards stop them
     if (d > 0 && has(f, 'poison')) poison = Math.min(10, poison + 2);
@@ -988,21 +991,21 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   // Rounds. You act once a round. Each foe is compared with you alone: for every full 10 SPD it has over you it acts once
   // more per round (8 vs 28: three times), and for every full 10 you have over it, it waits a round longer (28 vs 8: every
-  // third round). Within 10 of each other you go one for one. Chill slows both sides; Frost Nova and pets can push a foe's
+  // third round). Within 10 of each other you go one for one. Chill takes 1 SPD per stack on both sides; Frost Nova and pets can push a foe's
   // next action back. Inside a round, everyone's actions are spread evenly and the faster side moves first.
   const first = flags.has('firstStrike');
   let hg = first ? 100 : 0; // Always act first: a free opening action
   let rounds = 0;
   while (hp > 0 && alive() > 0 && rounds++ < MAX_TICKS) {
-    const me = s.spd * (1 - 0.08 * H.chill);
+    const me = s.spd - H.chill; // Chill: -1 SPD per stack
     hg += 100;
     const q: { who: number; t: number; spd: number }[] = [];
     const nh = Math.floor(hg / 100);
     for (let j = 0; j < nh; j++) q.push({ who: -1, t: j / nh, spd: first ? Infinity : me });
     foes.forEach((f, i) => {
       if (f.hp <= 0) return;
-      const fs = f.spd * (1 - 0.1 * S[i].chill);
-      fg[i] += 100 * (S[i].chill > 0 ? Math.min(1, paceOf(fs, me)) : paceOf(fs, me)); // a Chilled foe acts at most once per your turn
+      const fs = f.spd - S[i].chill;
+      fg[i] += 100 * paceOf(fs, me);
       const nf = Math.floor(fg[i] / 100 + 1e-6); // slow foes gain 1/2, 1/3... of an action a round
       for (let j = 0; j < nf; j++) q.push({ who: i, t: j / nf, spd: fs });
     });

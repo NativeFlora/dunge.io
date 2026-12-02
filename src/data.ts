@@ -355,6 +355,9 @@ for (const [ms, k] of [[ITEMS, PRICE_PULL.items], [SKILLS, PRICE_PULL.skills]] a
 /** Spells cost this share of their price (after the pull), so a caster can afford a rotation. */
 export const SPELL_PRICE = 0.6;
 for (const m of SKILLS) if (m.flags?.some(f => f.startsWith('sp:'))) m.cost = Math.max(3, Math.round(m.cost * SPELL_PRICE));
+/** Every skill and spell costs this much more xp, applied last. */
+export const SKILL_MARKUP = 1.25;
+for (const m of SKILLS) m.cost = Math.max(3, Math.round(m.cost * SKILL_MARKUP));
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'armored' | 'track'

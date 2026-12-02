@@ -12,9 +12,9 @@ import { DAILY_ROOMS, BOSSES } from '../src/data';
 import { DIFF_BASE } from '../src/difficulty';
 import { mulberry32, hashStr } from '../src/rng';
 
-export const REACH = +(process.env.REACH ?? 0.12); // share of random builds that reach the boss
+export const REACH = +(process.env.REACH ?? 0.15); // share of random builds that reach the boss
 export const ROOM_KILL = 1 - Math.pow(REACH, 1 / 4); // per regular room
-export const CLEAR = +(process.env.CLEAR ?? 0.04); // share of all random builds that beat the boss
+export const CLEAR = +(process.env.CLEAR ?? 0.015); // share of all random builds that beat the boss
 const N = +(process.env.SAMPLES ?? 60); // random builds per sample day
 
 const dates = (from: string, to: string) => {

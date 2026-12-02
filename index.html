@@ -764,17 +764,6 @@ svg.fx polyline { fill: none; stroke-linecap: square; stroke-linejoin: miter; }
 .unit.refl .spr { filter: drop-shadow(0 0 6px #ff5a6a) drop-shadow(0 0 2px #fff0e0); }
 .pop.rf { color: #ff8a7a; }
 
-/* HD skin (src/skin.ts): the packs' backdrop and figures. Their frames carry more air round the figure, so sprites draw larger. */
-body.hd .stage { background: #3a4a3a var(--hd-arena, var(--k-arena)) center bottom / cover no-repeat !important; }
-body.hd .unit .spr { width: clamp(80px, 15vw, 132px); }
-body.hd .foe .spr { width: clamp(72px, 13vw, 116px); }
-body.hd .foe.big .spr { width: clamp(130px, 26vw, 210px); }
-body.hd .side.f.n5 .spr, body.hd .side.f.n6 .spr { width: clamp(56px, 9vw, 84px); }
-body.hd .unit .shadow { margin-top: -6%; }
-.hdfx { position: absolute; pointer-events: none; z-index: 5;
-  background-size: 500% 100%; background-repeat: no-repeat; image-rendering: pixelated; animation: hdfx steps(4, jump-none) forwards; }
-@keyframes hdfx { from { background-position: 0 0; } to { background-position: 100% 0; } }
-#nav-skin.on { background: #8ac0d8; color: #0a2030; }
 </style>
 </head>
 <body>

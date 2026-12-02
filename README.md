@@ -49,19 +49,6 @@ npm run calibrate -- check 2027-06-01 2027-07-30   # share of unseen days with a
 
 `src/fx.ts` draws over the arena: each spell flies from the hero to its targets in its element's colours (`RAMP` in spellart.ts), shaped by its icon (jagged for lightning, a comet for fireballs, a thin lance for ice, a wave for water, a straight beam otherwise); area spells fan out to every foe. Reflected damage (thorns, Mirror Shield, Spiked Buckler, Martyr) flashes a thorn ring on the hero and snaps a red streak back at the attacker with a `↩` number. The sim tags events with `sp` (spell being cast) and `refl` for this; scores and replays are unchanged.
 
-## Optional HD skin
-
-A second look built from the GandalfHardcore pixel-art packs (characters, special skins, hats, hand items, capes, masks, pets, slimes, effects, icons, platformer backdrops). Classic art stays the default; when the build carries the skin, the header gets an **Art: classic / HD** switch (or `?skin=hd`).
-
-The packs' licence allows use in a game but **not redistribution**, so neither the packs nor anything cut from them is in this repo. To build with the skin, unzip the packs (each into its own folder) somewhere local and run:
-
-```
-python3 scripts/skin.py path/to/packs   # or set GH_PACKS; writes src/skin.gen.ts (git-ignored)
-npm run build                           # bundles the skin when src/skin.gen.ts exists; SKIN=0 leaves it out
-```
-
-`scripts/skin.py` holds the mapping: a layered outfit per class and per humanoid foe, a pool of 20 townsfolk, beasts from the pet and slime sheets, weapon/shield/lamp/helmet item icons tiered by price, the packs' character effects (hearts on heals, blood on hits, buffs, debuffs) and a forest backdrop per boss (winter for the Ice King, autumn for the undead and the hive). Anything without a match (rats, snakes, spiders, drakes, the dragon, xorn, centaur, most item icons, skills, spells) keeps the classic art.
-
 ## Hosting (GitHub Pages)
 
 `.github/workflows/pages.yml` builds and deploys `dist/` on every push to `main`. One-time setup:

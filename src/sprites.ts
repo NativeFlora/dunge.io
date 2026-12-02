@@ -4,10 +4,8 @@ import { NEW_ITEM_ART, NEW_SKILL_ART, MOD_ELEM, ELEM_COLOR } from './content';
 import { SKILLS, CLASSES, ITEMS, STATUS_INFO } from './data';
 import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
-import { kClass, kMonster, kItemTile, kSkillTile, SKILL_TILE, kSnap, kNpc as kNpcClassic } from './kenney';
-import { skinHero, skinFoe, skinTown, skinItem, skinCoin } from './skin';
-/** A townsperson: from the HD skin's pool when it is on, else a recoloured classic tile. */
-export const kNpc = (seed: string, role: string, color: string) => skinTown(seed) ?? kNpcClassic(seed, role, color);
+import { kClass, kMonster, kItemTile, kSkillTile, SKILL_TILE, kSnap, kNpc } from './kenney';
+export { kNpc };
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
 
@@ -792,7 +790,6 @@ export function itemSprite(id: string): string {
   if (cache.has(k)) return cache.get(k)!;
   const [shape, pal] = ITEM_ART[id] ?? ['potion', ['#888']];
   const m = ITEMS.find(x => x.id === id);
-  const hd = skinItem(shape, m?.cost ?? 0); if (hd) { cache.set(k, hd); return hd; }
   const st = m?.fx?.flatMap(f => (f.if ? [f.if] : []).concat(f.do.filter(a => a.k === 'st').map(a => (a as { s: keyof typeof STATUS_INFO }).s)))[0];
   const el = MOD_ELEM[id], tint = st ? (st === 'bleed' ? '#d0203a' : STATUS_INFO[st].color) : el && el !== 'guard' && el !== 'power' ? ELEM_COLOR[el] : undefined;
   const tile = kItemTile(shape, pal as (string | undefined)[], tint); // the effect's colour: its status, else its element
@@ -891,7 +888,6 @@ export function skillSprite(id: string): string {
 
 export function coinSprite(): string {
   if (cache.has('coin')) return cache.get('coin')!;
-  const hd = skinCoin(); if (hd) { cache.set('coin', hd); return hd; }
   const c = canvas(), ctx = c.getContext('2d')!;
   drawMask(ctx, grid(`
 ...aaaa...
@@ -1307,14 +1303,14 @@ export function classSprite(id: string, color: string, unarmed = false): string 
   const k = 'c:' + id + color + (unarmed ? ':u' : '');
   if (cache.has(k)) return cache.get(k)!;
   const spec = CLASS_FOLK[id] ?? CLASS_FOLK.rogue;
-  const url = skinHero(id) ?? kClass(id, unarmed) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
+  const url = kClass(id, unarmed) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
   cache.set(k, url); return url;
 }
 
 export function monsterSprite(name: string): string {
   const k = 'm:' + name;
   if (cache.has(k)) return cache.get(k)!;
-  const url = skinFoe(name) ?? kMonster(name) ?? monsterFolk(name).toDataURL();
+  const url = kMonster(name) ?? monsterFolk(name).toDataURL();
   cache.set(k, url); return url;
 }
 const hexShade = (h: string, f: number) => { const [r, g, b] = hex(h), m = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 + f)))); return '#' + [m(r), m(g), m(b)].map(v => v.toString(16).padStart(2, '0')).join(''); };

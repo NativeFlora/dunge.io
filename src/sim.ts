@@ -286,7 +286,7 @@ export const WEAR = 0.1; // each hit you take lowers DEF and RES by 10% until yo
 export const VENOM = 2, POISON_CAP = 12;    // poison a venomous blow adds (snake, spider, sporeling), and your poison cap
 export const FOE_HIT = 0.45;
 /** How much of a room's difficulty multiplier goes into its foes' hits (the rest is all HP). */
-export const HIT_GROW = 0.25;
+export const HIT_GROW = 0.1; 
 /** The shop's first two slots draw from this many of the cheapest weapons (5+ ATK) and armours (4+ DEF). */
 export const STARTER = 5;
 /** Every starting shop stocks at least this many spells. */
@@ -379,7 +379,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const dmgMul = sp('glass') ? 1.6 : 1;
   const dealt = (f: Foe, d: number) => {
     f.hp -= d;
-    if (cls === 'warlock' && d > 0) siphon += d * 0.2;
+    if (cls === 'warlock' && d > 0) siphon += d * 0.15;
   };
   const flushSiphon = () => { if (siphon >= 1) { const amt = Math.floor(siphon); siphon -= amt; heroHeal(amt, 'Siphon restores you.'); } };
   /** All hero-side damage to foe i. mode: phys (minus DEF), magic (minus RES), true, dot (no shock/shatter). */

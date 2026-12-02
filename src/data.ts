@@ -135,7 +135,7 @@ export const CLASSES: HeroClass[] = [
   { id: 'ranger', name: 'Ranger', ability: 'Volley', desc: 'Opens every battle, then every 2nd turn, with an ATK shot at every foe.', color: '#4a7a5a', stats: { atk: 3, spd: 3, crit: 1, maxHp: 2 } },
   { id: 'berserker', name: 'Berserker', ability: 'Frenzy', desc: 'Every hit adds +1 ATK this battle. Below 50% HP, every attack strikes twice.', color: '#a8503a', stats: { atk: 2, maxHp: 10, def: -1, res: -1 } },
   { id: 'monk', name: 'Monk', ability: 'Flow', desc: 'Every attack strikes twice.', color: '#c0803a', stats: { spd: 2, evade: 1, maxHp: -8, mag: -3 } },
-  { id: 'warlock', name: 'Warlock', ability: 'Siphon', desc: 'Heal 20% of all damage you deal. Every status you apply gets +1 stack.', color: '#7a4a6a', stats: { mag: 5, maxMp: 8, maxHp: -10, def: -1 } },
+  { id: 'warlock', name: 'Warlock', ability: 'Siphon', desc: 'Heal 15% of all damage you deal. Every status you apply gets +1 stack.', color: '#7a4a6a', stats: { mag: 4, maxMp: 8, maxHp: -10, def: -1 } },
 ];
 const ca = {
   st: (s: Status, n: number, to: Who = 'target'): Act => ({ k: 'st', s, n, to }),
@@ -183,7 +183,7 @@ CLASSES.push(
     { fx: [on('evade', ca.dmg('atk', 0.8), ca.gold(2))], skin: '#8ab04a' }),
   cl('plague', 'Plague Doctor', 'Miasma', 'Each turn: Poison 1 on all. A fallen foe spreads its statuses.', '#4a4a3a', { res: 8, maxHp: 26, atk: -3 },
     { fx: [on('turn', ca.st('poison', 1, 'all'))], spec: ['contagion'] }),
-  cl('clock', 'Clockwork Knight', 'Wind-up', 'Each turn: +2 ATK and +1 DEF this battle.', '#a07a4a', { def: 7, spd: -4, maxHp: 16, mag: -2 },
+  cl('clock', 'Clockwork Knight', 'Wind-up', 'Each turn: +2 ATK and +1 DEF this battle.', '#a07a4a', { def: 5, spd: -4, maxHp: 10, mag: -2 },
     { fx: [on('turn', ca.buff('atk', 2), ca.buff('def', 1))] }),
   cl('vampire', 'Vampire', 'Blood Thirst', '25% lifesteal. Every hit Bleeds 1.', '#8a2a3a', { lifesteal: 0.25, maxHp: 8, atk: 2, res: -1 },
     { fx: [on('hit', ca.st('bleed', 1))], skin: '#e8dcd8' }),

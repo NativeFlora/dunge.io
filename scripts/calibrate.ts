@@ -17,7 +17,7 @@ export const REACH = +(process.env.REACH ?? 0.25); // share of random builds tha
 const RAMP = [1, 2, 2.5, 3];
 export const ROOM_KILL = RAMP.map(w => 1 - Math.pow(REACH, w / RAMP.reduce((a, b) => a + b, 0)));
 export const CLEAR = +(process.env.CLEAR ?? 0.04); // share of all random builds that beat the boss
-const BOSS_HIT_CAP = +(process.env.HITCAP ?? 6);
+const BOSS_HIT_CAP = +(process.env.HITCAP ?? 8);
 const N = +(process.env.SAMPLES ?? 60); // random builds per sample day
 
 const dates = (from: string, to: string) => {

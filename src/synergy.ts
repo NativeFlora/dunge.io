@@ -37,7 +37,7 @@ export function synergy(a: Mod, b: Mod): string {
   const reactive = (p: Profile) => [...p.gives].some(s => PAIRS.some(([x, y]) => x === s || y === s));
   if ((A.reacts && reactive(B)) || (B.reacts && reactive(A))) return 'reactions';
   if ((A.pet && B.pet) && (a.spec?.includes('pack') || b.spec?.includes('pack'))) return 'pets';
-  if (A.spell && b.spec?.some(x => ['echo', 'prism', 'ouro', 'bloodmagic'].includes(x))) return 'spells';
-  if (B.spell && a.spec?.some(x => ['echo', 'prism', 'ouro', 'bloodmagic'].includes(x))) return 'spells';
+  if (A.spell && b.spec?.some(x => ['echo', 'twin', 'overcharge', 'wild', 'prism', 'ouro', 'bloodmagic'].includes(x))) return 'spells';
+  if (B.spell && a.spec?.some(x => ['echo', 'twin', 'overcharge', 'wild', 'prism', 'ouro', 'bloodmagic'].includes(x))) return 'spells';
   return '';
 }

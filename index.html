@@ -665,7 +665,7 @@ body.replaying #screen{margin:0;max-width:none}
 @media (max-width:600px){header .snd{gap:4px}header .snd button{min-height:26px;padding:3px 5px !important;font-size:9px !important;min-width:0}header .snd input[type=range]{width:52px}header .hscore{margin-left:auto;margin-right:0}header .hsl{display:none}}
 
 /* home: a full-screen field above the game */
-#home{position:relative;height:100vh;height:100svh;overflow:hidden;background:#4f9444}
+#home{position:relative;height:100vh;height:100svh;overflow:hidden;background:#bd6c4a}
 #home[hidden]{display:none}
 /* on the field there is nothing below to scroll to: only Delve goes down */
 body.at-home{overflow:hidden}
@@ -673,15 +673,23 @@ body.at-home > header, body.at-home > main, body.at-home > footer{display:none !
 #home .hs-layer{position:absolute;inset:0;z-index:0}
 #home .hs-bg{position:absolute;left:0;top:0;image-rendering:pixelated;max-width:none}
 #home .walker{position:absolute;left:0;top:0;image-rendering:pixelated;pointer-events:none;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35))}
-#home::after{content:"";position:absolute;left:0;right:0;bottom:0;height:22vh;background:linear-gradient(transparent,rgba(16,13,10,.85));pointer-events:none;z-index:1}
-.home-cta{position:absolute;left:50%;top:56%;transform:translate(-50%,-40%);z-index:2;width:min(92vw,640px);display:grid;gap:14px;justify-items:center;text-align:center}
-.home-title{font-family:var(--disp),Silkscreen,monospace;font-size:clamp(46px,10vw,96px);margin:0;letter-spacing:4px;color:#f2e8d4;text-shadow:4px 4px 0 #3f2631,0 0 0 #000,-2px -2px 0 #3f2631,2px -2px 0 #3f2631,-2px 2px 0 #3f2631}
+/* home: a side-on landscape; title in the sky, buttons set into the earth */
+.home-sky{position:absolute;left:0;right:0;top:0;z-index:2;display:grid;align-content:center;justify-items:center;gap:10px;padding:0 16px;text-align:center;pointer-events:none}
+.home-title{font-family:Silkscreen,monospace !important;font-weight:700 !important;font-size:clamp(52px,12vw,124px);line-height:.9;margin:0;letter-spacing:2px;color:#f2e8d4;
+  text-shadow:0 6px 0 #3f2631,0 -6px 0 #3f2631,6px 0 0 #3f2631,-6px 0 0 #3f2631,6px 6px 0 #3f2631,-6px 6px 0 #3f2631,6px -6px 0 #3f2631,-6px -6px 0 #3f2631,
+  3px 6px 0 #3f2631,-3px 6px 0 #3f2631,6px 3px 0 #3f2631,-6px 3px 0 #3f2631,3px -6px 0 #3f2631,-3px -6px 0 #3f2631,6px -3px 0 #3f2631,-6px -3px 0 #3f2631,
+  6px 12px 0 #1c1218,0 12px 0 #1c1218,-6px 12px 0 #1c1218}
 .home-title b{color:#feae34}
-.home-sub{margin:0;font:400 clamp(12px,2.4vw,16px) Silkscreen,monospace;letter-spacing:2px;color:#fff6dc;text-shadow:2px 2px 0 #3f2631;background:rgba(63,38,49,.55);padding:6px 12px}
-.home-btns{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:12px}
-#home .delve{font-size:clamp(22px,4.5vw,32px) !important;padding:16px 48px !important;min-height:66px !important;letter-spacing:4px}
-#home .lbtn{align-self:center}
-.home-note{margin:0;font-size:14px;color:#fff6dc;text-shadow:2px 2px 0 #3f2631;background:rgba(63,38,49,.55);padding:4px 10px}
+.home-sub{margin:6px 0 0;font:700 clamp(11px,2.2vw,15px) Silkscreen,monospace;letter-spacing:2px;color:#fff6dc;text-shadow:2px 2px 0 #3f2631;background:rgba(28,24,38,.55);padding:6px 12px}
+.home-earth{position:absolute;left:0;right:0;bottom:0;z-index:2;display:grid;align-content:start;justify-items:center;gap:12px;padding:12px 16px 16px;text-align:center}
+.home-btns{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center}
+#home button.delve{font:700 clamp(24px,5vw,36px)/1 Silkscreen,monospace !important;letter-spacing:6px;color:#fee761 !important;background:#8b9bb4 !important;
+  padding:16px 44px !important;min-height:0 !important;border:4px solid #000 !important;border-radius:0 !important;
+  box-shadow:inset 4px 4px 0 #c0cbdc,inset -4px -4px 0 #52607c,5px 5px 0 #000 !important;
+  text-shadow:3px 0 0 #000,-3px 0 0 #000,0 3px 0 #000,0 -3px 0 #000,3px 3px 0 #000,-3px 3px 0 #000,3px -3px 0 #000,-3px -3px 0 #000 !important}
+#home button.delve:hover{background:#aab7cc !important;filter:none}
+#home button.delve:active{transform:translate(3px,3px);box-shadow:inset 4px 4px 0 #52607c,inset -4px -4px 0 #c0cbdc,2px 2px 0 #000 !important}
+.home-note{margin:0;font-size:14px;color:#fff6dc;text-shadow:2px 2px 0 #3f2631;background:rgba(40,20,14,.6);padding:4px 10px;max-width:560px}
 .home-note b{color:#fee761}
 .logo{cursor:pointer;display:inline-flex;align-items:center;gap:10px}
 .logo-ic{width:36px;height:36px;image-rendering:pixelated;filter:drop-shadow(2px 2px 0 rgba(0,0,0,.35))}
@@ -717,6 +725,29 @@ body.lite .home-cta p.lede, body.lite .home-cta p.mute{display:block !important}
 .hud.pulse { animation: hudPulse .7s ease-out; }
 @keyframes hudPulse { 0% { box-shadow: 0 0 0 0 rgba(254,231,97,.9); } 100% { box-shadow: 0 0 0 14px rgba(254,231,97,0); } }
 @media (max-width: 600px) { .pick { width: 76px; } .pick img.px { width: 32px; height: 32px; } }
+
+/* ---- readability: lift the dim text that sat on dark panels ---- */
+:root { --mute: #d2c2a4; }
+.log .old, #rlog .rl-body div.rd { color: #c9b99c; }
+footer { color: #bfae92; }
+.score-table tr.zero td { color: #b4a6d4; }
+.hud #a-hs:empty::before { color: #b0b0cc; }
+.hstats i { color: #b8c4da; }
+.boss-name { color: #ff9e5e; }
+.abil { color: #dcc4f0; }
+.clscard b, .bname em { color: color-mix(in srgb, var(--cc, #e0a040) 60%, #fff); }
+.stat.g-red b { color: #ff7a5e !important; }
+.tag.up { color: #ff7a6a; border-color: #ff7a6a; }
+/* ---- app feel: taps and clicks never select or highlight text ---- */
+html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+button, [data-act], [data-bact], [data-nav], [data-alm] { touch-action: manipulation; }
+/* ---- touch devices: a mute button only; the device's own buttons set the volume ---- */
+@media (hover: none) and (pointer: coarse) { #snd-vol { display: none !important; } }
+.kit-i.cl { border-color: #e8c25a; } .kit-i.bn { border-color: #6ee87a; }
+.warn-wrap { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(10,8,6,.72); }
+.warn { max-width: 460px; width: 100%; } .warn p { margin: 8px 0 14px; } .warn .btns { justify-content: center; }
+.card.next .retire { margin-top: 8px; width: 100%; }
 </style>
 </head>
 <body>

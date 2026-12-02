@@ -28,7 +28,9 @@ function boot() {
   applyVol();
   return ctx;
 }
-function applyVol() { if (ctx) master.gain.setTargetAtTime(muted ? 0 : vol * vol, ctx.currentTime, 0.05); }
+/** Phones and tablets get a mute button only: the device's own volume buttons do the rest. */
+const touch = (() => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch { return false; } })();
+function applyVol() { if (ctx) master.gain.setTargetAtTime(muted ? 0 : touch ? 0.8 : vol * vol, ctx.currentTime, 0.05); }
 
 /** Call on the first click or key press: browsers only allow audio after a gesture. */
 export function unlock() {
@@ -151,4 +153,22 @@ function playBar(t: number, n: number) {
   });
   // battle: a soft, low kick on the beat
   if (battle) for (let b = 0; b < 4; b++) { tone(o, t + b * BEAT, 90, 38, 0.22, b % 2 ? 0.2 : 0.32); if (b % 2) noise(o, t + b * BEAT + BEAT / 2, 0.05, 0.03, 'highpass', 5000); }
+}
+
+/** Banjo-Kazooie-style gibberish: one short, buzzy syllable per letter group. pitch is the speaker's base (Hz);
+ *  the letter picks the vowel and nudges the pitch, so the same line always "sounds" the same. */
+export function mumble(pitch: number, ch: string) {
+  if (!ctx || muted || ctx.state !== 'running') return;
+  const c = ctx, t = c.currentTime + 0.005, code = ch.toLowerCase().charCodeAt(0);
+  const f = pitch * (0.82 + ((code * 37) % 9) * 0.05) * (/[?!]/.test(ch) ? 1.25 : 1);
+  const formants = [[730, 1090], [530, 1840], [270, 2290], [570, 840], [300, 870]][code % 5];
+  const dur = 0.055 + ((code * 13) % 3) * 0.012;
+  const g = c.createGain(); g.connect(sfxBus);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  for (const fq of formants) {
+    const o = c.createOscillator(), bp = c.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 1.06, t); o.frequency.exponentialRampToValueAtTime(f * 0.94, t + dur);
+    bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = 6;
+    o.connect(bp); bp.connect(g); o.start(t); o.stop(t + dur + 0.02);
+  }
 }

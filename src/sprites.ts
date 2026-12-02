@@ -1,10 +1,10 @@
 import { NEW_SHAPES, NEW_SYMS } from './shapes';
 import { CHIBI_CLASS, CHIBI_MON, CHIBI_BOSS } from './chibi';
-import { NEW_ITEM_ART, NEW_SKILL_ART } from './content';
+import { NEW_ITEM_ART, NEW_SKILL_ART, MOD_ELEM, ELEM_COLOR } from './content';
 import { SKILLS, CLASSES, ITEMS, STATUS_INFO } from './data';
 import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
-import { kClass, kMonster, kItemTile, kSnap, kNpc } from './kenney';
+import { kClass, kMonster, kItemTile, kSkillTile, SKILL_TILE, kSnap, kNpc } from './kenney';
 export { kNpc };
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
 // Masks are 12x12; letters a-d pick palette slots, '.' is empty.
@@ -388,7 +388,7 @@ cdc.........
 };
 
 type Pal = [string, string?, string?, string?];
-const ITEM_ART: Record<string, [string, Pal]> = {
+export const ITEM_ART: Record<string, [string, Pal]> = {
   dagger: ['dagger', ['#c8d0e0', '#7a4a2a', '#b08a3a']],
   ration: ['drumstick', ['#b5653a', , '#eee3c8', '#e08a50']],
   warding: ['amulet', ['#a0a8b8', '#6a5a3a', , '#4ad0ff']],
@@ -730,7 +730,7 @@ ss.ss.ss
 s.......`,
 };
 const OFF = '#c84a52', DEF = '#3f6fcf', MAG = '#7d52d6', VIT = '#3aa05a', SPD = '#2a9fa8', SPC = '#c09a30';
-const SKILL_ART: Record<string, [string, string]> = {
+export const SKILL_ART: Record<string, [string, string]> = {
   tough: ['heart', VIT], grit: ['shield', DEF], missile: ['missile', MAG], precision: ['target', OFF],
   manaflow: ['drop', MAG], brawler: ['fist', OFF], quick: ['wing', SPD], meditate: ['eye', VIT],
   hide: ['heartplus', VIT], training: ['blade', OFF], ironskin: ['plates', DEF], keen: ['eye', OFF],
@@ -791,7 +791,8 @@ export function itemSprite(id: string): string {
   const [shape, pal] = ITEM_ART[id] ?? ['potion', ['#888']];
   const m = ITEMS.find(x => x.id === id);
   const st = m?.fx?.flatMap(f => (f.if ? [f.if] : []).concat(f.do.filter(a => a.k === 'st').map(a => (a as { s: keyof typeof STATUS_INFO }).s)))[0];
-  const tile = kItemTile(shape, pal as (string | undefined)[], st ? (st === 'bleed' ? '#d0203a' : STATUS_INFO[st].color) : undefined);
+  const el = MOD_ELEM[id], tint = st ? (st === 'bleed' ? '#d0203a' : STATUS_INFO[st].color) : el && el !== 'guard' && el !== 'power' ? ELEM_COLOR[el] : undefined;
+  const tile = kItemTile(shape, pal as (string | undefined)[], tint); // the effect's colour: its status, else its element
   const c = canvas(), ctx = c.getContext('2d')!;
   const rows = grid(S[shape], 12);
   if (!tile) drawMask(ctx, rows, 2, 1, ch => (ch === '.' ? undefined : pal['abcd'.indexOf(ch)] ?? pal[0]));
@@ -858,6 +859,11 @@ rddddddddddddr
     const ch = disc[y][x]; if (ch === '.') continue;
     ctx.fillStyle = ch === 'r' ? (y < 7 ? shade(col, 0.15) : shade(col, -0.35)) : shade(col, -0.78);
     ctx.fillRect(1 + x, 1 + y, 1, 1);
+  }
+  if (SKILL_TILE[sym] !== undefined) { // a pack tile instead of the rune symbol, tinted to the skill's element
+    const out = kSnap(c), o = out.getContext('2d')!;
+    kSkillTile(o, sym, col);
+    return out.toDataURL();
   }
   const rows = grid(SYM[sym] ?? SYM.star, 8);
   glow(ctx, rows, 4, 4, shade(col, 0.2), 'sh');

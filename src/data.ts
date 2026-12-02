@@ -175,11 +175,11 @@ CLASSES.push(
     { flags: ['sp:frostbolt'], fx: [on('start', ca.st('chill', 2, 'all')), nth('turn', 2, ca.st('chill', 1, 'all'))], spec: ['snowball'] }),
   cl('pirate', 'Pirate', 'Plunder', 'Battle start: Bleed 5 on all. Every hit: +1 gold. When a foe falls: a cannon blast hits every foe (1x ATK).', '#8a5a3a', { atk: 3, maxHp: 6, def: 1, res: -1 },
     { fx: [on('start', ca.st('bleed', 5, 'all')), on('hit', ca.gold(1)), on('kill', ca.dmg('atk', 1, 'all'))] }),
-  cl('valkyrie', 'Valkyrie', 'Chooser of the Slain', 'Once per battle, survive a killing blow at 1 HP. +50% ATK below 50% HP.', '#d0d8e0', { maxHp: 28, atk: 2, def: 1, rage: 0.5 },
+  cl('valkyrie', 'Valkyrie', 'Chooser of the Slain', 'Once per battle, when you would fall (to blows or conditions): rise at 30% HP with every condition cleansed. +50% ATK below 50% HP.', '#d0d8e0', { maxHp: 28, atk: 2, def: 1, rage: 0.5 },
     { flags: ['lastStand'] }),
   cl('fallen', 'Fallen Angel', 'Broken Halo', 'Battle start: Burn equal to your MAG on every foe, and on you. Burn on you becomes barrier instead.', '#5a5a6a', { mag: 5, res: 3, maxHp: -2, def: -1 },
     { spec: ['fallen'] }),
-  cl('goblin', 'Goblin Deserter', 'Cut and Run', 'Evade +2. Each evade stabs the attacker (0.8x ATK) and pockets 2 gold.', '#7a9a3a', { evade: 2, spd: 3, maxHp: -8, atk: -1 },
+  cl('goblin', 'Goblin Deserter', 'Cut and Run', 'Evade +3. Each evade stabs the attacker (0.8x ATK) and pockets 2 gold.', '#7a9a3a', { evade: 4, spd: 3, maxHp: -8, atk: -1 },
     { fx: [on('evade', ca.dmg('atk', 0.8), ca.gold(2))], skin: '#8ab04a' }),
   cl('plague', 'Plague Doctor', 'Miasma', 'Each turn: Poison 1 on all. A fallen foe spreads its statuses.', '#4a4a3a', { res: 8, maxHp: 26, atk: -3 },
     { fx: [on('turn', ca.st('poison', 1, 'all'))], spec: ['contagion'] }),
@@ -187,7 +187,7 @@ CLASSES.push(
     { fx: [on('turn', ca.buff('atk', 2), ca.buff('def', 1))] }),
   cl('vampire', 'Vampire', 'Blood Thirst', '25% lifesteal. Every hit Bleeds 1. When a foe falls: heal 15% max HP and +3 ATK this battle.', '#8a2a3a', { lifesteal: 0.25, maxHp: 8, atk: 2, res: -1 },
     { fx: [on('hit', ca.st('bleed', 1)), on('kill', ca.heal('maxHp', 0.15), ca.buff('atk', 3))], skin: '#e8dcd8' }),
-  cl('ghost', 'Ghost', 'Incorporeal', 'Evade +2, RES +4.', '#b8c8c8', { evade: 2, res: 8, maxHp: 4, atk: -1 }, { skin: '#d8e8e8' }),
+  cl('ghost', 'Ghost', 'Incorporeal', 'Evade +4, RES +4.', '#b8c8c8', { evade: 5, res: 8, maxHp: 4, atk: -1 }, { skin: '#d8e8e8' }),
   cl('lich', 'Lich', 'Phylactery', 'Revive once per run at full HP. Your spells heal you for 35% of their damage.', '#6a8a7a', { maxHp: -10, mag: 8, revives: 1, def: -1, maxMp: 18 }, { skin: '#d8d0b8' }),
   cl('merchant', 'Merchant', 'Deep Pockets', 'Your first item from the starting shop is free. When a foe falls: +2 gold.', '#b08a3a', { rest: 8, maxHp: 8 }, { free: 'items', fx: [on('kill', ca.gold(2))] }),
   cl('scholar', 'Scholar', 'Studious', 'Your first skill or spell from the starting shop is free.', '#7a6a9a', { mag: 4, maxMp: 8, maxHp: 14, def: 1 }, { free: 'skills' }),
@@ -306,7 +306,7 @@ export const SKILLS: Mod[] = [
   m('assassin', 'Assassinate', '+', 27, 'Execute foes below 25%', { execute: 0.25 }),
   m('bolt', 'Lightning Bolt', '+', 27, 'Spell (8 MP): 2.6x MAG + Shock 3 to one foe', {}, ['sp:bolt']),
   m('berserk', 'Berserk', '+', 30, '+150% ATK below 50% HP', { rage: 1.5 }),
-  m('laststand', 'Last Stand', '+', 30, 'Each battle: survive a lethal hit at 1 HP', {}, ['lastStand']),
+  m('laststand', 'Last Stand', '+', 30, 'Each battle: survive anything lethal at 1 HP', {}, ['lastStand']),
   m('vamp', 'Vampirism', '+', 30, '10% lifesteal', { lifesteal: 0.1 }),
   m('shield', 'Arcane Shield', '+', 30, 'Spell (6 MP): battle start, barrier 4x MAG', {}, ['sp:shield']),
   m('giant', "Giant's Strength", '+', 50, '+20 ATK', { atk: 20 }),
@@ -317,11 +317,14 @@ export const SKILLS: Mod[] = [
 ];
 
 ITEMS.push(...NEW_ITEMS, ...MORE_ITEMS, ...WEIRD_ITEMS);
-/** Heavy gear: armour trades away nimbleness. Items with DEF lose Evade: under 10 DEF -1, 10+ DEF -2. */
-export const armourEvade = (def: number) => (def >= 10 ? 2 : def > 0 ? 1 : 0);
+/** Heavy gear: armour slows you down. Items with DEF lose SPD: under 10 DEF -1, 10+ DEF -2 (folded into any SPD cost they already had). */
+export const armourSlow = (def: number) => (def >= 10 ? 2 : def > 0 ? 1 : 0);
 for (const m of ITEMS) {
-  const p = armourEvade(m.stats?.def ?? 0);
-  if (p) { m.stats = { ...m.stats, evade: (m.stats!.evade ?? 0) - p }; m.desc += `, -${p} Evade`; }
+  const p = armourSlow(m.stats?.def ?? 0);
+  if (!p) continue;
+  const had = m.stats!.spd ?? 0, spd = had - p;
+  m.stats = { ...m.stats, spd };
+  m.desc = had < 0 ? m.desc.replace(`${had} SPD`, `${spd} SPD`) : `${m.desc}, ${spd} SPD`;
 }
 SKILLS.push(...NEW_SKILLS, ...MORE_SKILLS, ...WEIRD_SKILLS);
 /** Spell MP cost multiplier (spells were too expensive for caster builds to keep up). */

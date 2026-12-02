@@ -65,7 +65,7 @@ export function day(date: string, diff?: number[]): Day {
     ...BASE,
     maxHp: rint(r, 36, 46), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 2, 4),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
-    crit: rint(r, 0, 1), evade: rint(r, 3, 4),
+    crit: rint(r, 0, 1), evade: rint(r, 0, 1),
   };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
@@ -111,6 +111,8 @@ export interface Foe {
   elite?: [HeroCond, number];
   /** Its edge (see EDGE). */
   edge?: Edge;
+  /** Speedy: hits batter your armour. */
+  fast?: boolean;
 }
 
 const BOSS_THREAT = 1250;
@@ -143,7 +145,7 @@ export function roomFoes(d: Day, n: number): Foe[] {
     else if (e === 'def') { f.def = Math.round(f.def * (1 + 3 * k)) + Math.round(3 * k); f.res = Math.round(f.res * (1 + 3 * k)) + Math.round(3 * k); }
     else if (e === 'spd') f.spd = Math.round(f.spd * (1 + 1.5 * k));
     // speedy room foes (a speed edge, or SPD 18+) trade punch for pace
-    if (!boss && (e === 'spd' || t.spd >= 18)) { f.atk = Math.max(1, Math.round(f.atk * SPEEDY_HIT)); f.mag = Math.round(f.mag * SPEEDY_HIT); f.hp = f.maxHp = Math.max(1, Math.round(f.hp * SPEEDY_HP)); }
+    if (!boss && (e === 'spd' || t.spd >= 18)) { f.fast = true; f.atk = Math.max(1, Math.round(f.atk * SPEEDY_HIT)); f.mag = Math.round(f.mag * SPEEDY_HIT); f.hp = f.maxHp = Math.max(1, Math.round(f.hp * SPEEDY_HP)); }
     return f;
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
@@ -182,6 +184,8 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const k = n >= 4 ? 2 : 1, pool = ELITE_TRAITS.filter(a => !f.abil.includes(a));
     for (let j = 0; j < k; j++) f.abil = [...f.abil, pool.splice(rint(r, 0, pool.length - 1), 1)[0]];
   });
+  // speed tiers: no foe is a full tier (10 SPD) faster than a hero at baseline, so fast foes strike first but only once, unless you slow yourself down
+  foes.forEach(f => { f.spd = Math.min(f.spd, FOE_SPD_CAP); });
   // infinite mode: past room 5 the dungeon outgrows any build. Foe HP and damage compound by INF_GROWTH a room
   // (measured hero growth + 10 points), armour climbs, speed climbs quadratically, and more foes are elite, with more traits, and hunt you.
   if (past > 0) {
@@ -310,9 +314,11 @@ export const EDGE: Record<string, Edge> = {
   'goblin king': 'atk', ogre: 'atk', xorn: 'spd', minotaur: 'spd', lich: 'atk', dragon: 'burn',
   deathknight: 'def', 'spider broodmother': 'spd', 'ice king': 'def', 'fungus hive': 'def',
 };
-/** Speedy room foes: this much of the usual hit and HP (fast but fragile). */
-export const SPEEDY_HIT = 0.4, SPEEDY_HP = 0.6;
-export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.2, BOSS_SCALE = 1.02, FOE_SPD = 1;
+/** Speedy room foes: this much of the usual hit and HP (fast but fragile). Their blows batter your armour (BATTER per hit, until your next turn). */
+export const SPEEDY_HIT = 0.6, SPEEDY_HP = 0.7, BATTER = 0.1;
+/** Daily-room foes never top this SPD (a baseline hero has 8-12). */
+export const FOE_SPD_CAP = 17;
+export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.15, BOSS_SCALE = 1.02, FOE_SPD = 1;
 export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
@@ -341,7 +347,17 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   let hp = s.maxHp - run.lost, mp = Math.max(0, s.maxMp - run.mpLost), barrier = 0, poison = 0;
   /** HP lost to foes and conditions (not overkill, not your own blood magic): costs score. */
   let taken = 0;
-  const lose = (d: number) => { taken += Math.max(0, Math.min(d, hp)); hp -= d; };
+  let justSaved = false;
+  const lose = (d: number) => {
+    taken += Math.max(0, Math.min(d, hp)); hp -= d;
+    if (hp <= 0 && stand) { // Last Stand: refuse to fall, from blows and conditions alike
+      stand = false; hp = 1; justSaved = true;
+      if (cls === 'valkyrie') { // Chooser of the Slain: rise cleansed
+        poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = H.tracked = 0; hp = Math.round(s.maxHp * 0.3);
+        ev('heal', `Chooser of the Slain: you rise cleansed at ${hp} HP.`, -1, -1, hp);
+      }
+    }
+  };
   /** Conditions foes put on you (poison is tracked above for history). */
   const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0 };
   let haloN = 0;
@@ -819,8 +835,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const e = f.edge; if (!e || e === 'atk' || e === 'def' || e === 'spd') return;
     hex(e, e === 'mark' ? 1 : edgeStacks(f.boss ? EDGE_BOSS : EDGE_ROOM), f);
   };
+  let worn = 0; // Battered: speedy foes' hits since your last turn, each wearing armour down by BATTER
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    const guard = magic ? s.res : s.def; // armour never stops the last 1
+    const guard = (magic ? s.res : s.def) * Math.max(0, 1 - BATTER * worn); // armour never stops the last 1
+    if (f.fast) worn++;
     let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
@@ -829,9 +847,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (sp('bash') && f.hp > 0) { const d = harm(i, refl(i, ab), 'true'); ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reap(); }
       if (dmg === 0) { ev('block', `Your barrier absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); trig('block', i); return 0; }
     }
-    lose(dmg);
-    const saved = hp <= 0 && stand;
-    if (saved) { stand = false; hp = 1; }
+    justSaved = false; lose(dmg);
+    const saved = justSaved;
     ev('hit', `${cap(the(f))} ${verb} you for ${dmg}.${saved ? ' You refuse to fall!' : ''}`, i, -1, dmg, magic);
     if (hp > 0) trig('hurt', i, dmg);
     if (sp('backwash') && hp > 0 && f.hp > 0 && (poison > 0 || H.bleed + H.burn + H.chill + H.shock + H.mark > 0)) { // Backwash: your conditions jump to the attacker
@@ -863,7 +880,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const pool = [...MONSTER_LIST, ...MINION_LIST];
     const t = pool.find(m => m.name === names[summoned % Math.max(1, names.length)]) ?? pool.find(m => m.name === 'skeleton')!;
     const hp = Math.max(8, Math.round(f.maxHp * 0.12));
-    const m: Foe = { ch: t.ch, name: t.name, kind: t.name, hp, maxHp: hp, atk: Math.round(f.atk * 0.35), def: t.def, mag: Math.round(f.mag * 0.35), res: t.res, spd: t.spd, abil: t.abil.filter(a => a !== 'heal'), boss: false, art: t.art };
+    const m: Foe = { ch: t.ch, name: t.name, kind: t.name, hp, maxHp: hp, atk: Math.round(f.atk * 0.35), def: t.def, mag: Math.round(f.mag * 0.35), res: t.res, spd: n <= DAILY_ROOMS ? Math.min(t.spd, FOE_SPD_CAP) : t.spd, abil: t.abil.filter(a => a !== 'heal'), boss: false, art: t.art };
     summoned++;
     join(m);
     ev('status', `${cap(the(f))} summons ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name}!`, i, foes.length - 1, 0, true, 'buff');
@@ -946,6 +963,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   /** Your turn: your own conditions tick, then you act. */
   const heroTurn = () => {
+    worn = 0;
     if (poison > 0) {
       lose(poison); ev('hit', `Poison burns you for ${poison}.`, -1, -1, poison, true); poison--;
       afterHit(); if (hp <= 0) return;

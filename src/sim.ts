@@ -127,7 +127,10 @@ export function roomFoes(d: Day, n: number): Foe[] {
       ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
       mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
-    // each kind of foe is tougher in one way (see EDGE)
+    // every foe is FOE_SCALE stronger across the board (speed by FOE_SPD), then tougher still in one way (see EDGE)
+    const sc = boss ? BOSS_SCALE : FOE_SCALE;
+    f.hp = f.maxHp = Math.round(f.hp * sc); f.atk = Math.round(f.atk * sc); f.mag = Math.round(f.mag * sc);
+    f.def = Math.round(f.def * sc); f.res = Math.round(f.res * sc); f.spd = Math.round(f.spd * FOE_SPD);
     const e = EDGE[t.name], k = boss ? EDGE_BOSS : EDGE_ROOM;
     if (e === 'atk') { f.atk = Math.round(f.atk * (1 + k)); f.mag = Math.round(f.mag * (1 + k)); }
     else if (e === 'def') { f.def = Math.round(f.def * (1 + 3 * k)) + Math.round(3 * k); f.res = Math.round(f.res * (1 + 3 * k)) + Math.round(3 * k); }
@@ -290,8 +293,8 @@ export const EDGE: Record<string, 'atk' | 'def' | 'spd' | HeroCond> = {
   'goblin king': 'atk', ogre: 'atk', xorn: 'spd', minotaur: 'spd', lich: 'atk', dragon: 'burn',
   deathknight: 'def', 'spider broodmother': 'spd', 'ice king': 'def', 'fungus hive': 'def',
 };
-export let EDGE_ROOM = 1.5, EDGE_BOSS = 0.4;
-export const setEdge = (r: number, b: number) => { EDGE_ROOM = r; EDGE_BOSS = b; };
+export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.2, BOSS_SCALE = 1, FOE_SPD = 1;
+export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
 /** Every starting shop stocks at least this many spells. */

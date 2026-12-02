@@ -140,7 +140,7 @@ export function roomFoes(d: Day, n: number): Foe[] {
     else if (e === 'def') { f.def = Math.round(f.def * (1 + 3 * k)) + Math.round(3 * k); f.res = Math.round(f.res * (1 + 3 * k)) + Math.round(3 * k); }
     else if (e === 'spd') f.spd = Math.round(f.spd * (1 + 1.5 * k));
     // speedy room foes (a speed edge, or SPD 18+) trade punch for pace
-    if (!boss && (e === 'spd' || t.spd >= 18)) { f.atk = Math.max(1, Math.round(f.atk * SPEEDY_HIT)); f.mag = Math.round(f.mag * SPEEDY_HIT); }
+    if (!boss && (e === 'spd' || t.spd >= 18)) { f.atk = Math.max(1, Math.round(f.atk * SPEEDY_HIT)); f.mag = Math.round(f.mag * SPEEDY_HIT); f.hp = f.maxHp = Math.max(1, Math.round(f.hp * SPEEDY_HP)); }
     return f;
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
@@ -303,8 +303,8 @@ export const EDGE: Record<string, 'atk' | 'def' | 'spd' | HeroCond> = {
   'goblin king': 'atk', ogre: 'atk', xorn: 'spd', minotaur: 'spd', lich: 'atk', dragon: 'burn',
   deathknight: 'def', 'spider broodmother': 'spd', 'ice king': 'def', 'fungus hive': 'def',
 };
-/** Speedy foes hit this much as hard. */
-export const SPEEDY_HIT = 0.6;
+/** Speedy room foes: this much of the usual hit and HP (fast but fragile). */
+export const SPEEDY_HIT = 0.4, SPEEDY_HP = 0.6;
 export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.2, BOSS_SCALE = 1.07, FOE_SPD = 1;
 export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */

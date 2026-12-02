@@ -1,6 +1,7 @@
 import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse } from './data';
 import {
   day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, MAX_LEVEL, paceOf, costOf, resume, Save,
+  canRise, rise, stageOf, lifeStart, dailyCut,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
@@ -54,7 +55,7 @@ function readSave(): Save | null {
   try { const sv = raw ? JSON.parse(raw) as Save : null; return sv && sv.v === 1 && sv.date === DATE ? sv : null; } catch { return null; }
 }
 function writeSave() {
-  if (isRandom() || watching || run.dead || run.room === 0) return;
+  if (isRandom() || watching || run.dead || (run.room === 0 && !run.choices.length)) return;
   const sv: Save = { v: 1, date: DATE, cls: run.cls, name, stages: run.stages, choices: run.choices, pending: run.pending || undefined, lvPending: run.lvPending || undefined, infinite: infinite || undefined };
   const raw = JSON.stringify(sv);
   try { document.cookie = `${SAVE_KEY}=${encodeURIComponent(raw)}; max-age=${2 * 86400}; path=/; SameSite=Lax`; } catch {}
@@ -70,7 +71,7 @@ function resumeSave(): boolean {
   const r = resume(sv);
   if (typeof r === 'string') { clearSave(); return false; }
   speed = 1; runDate = DATE; run = r; name = sv.name; infinite = !!sv.infinite; view = { run, name }; cursor = 0; hover = ''; say = '';
-  mode = run.pending ? 'choice' : run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc';
+  mode = run.pending ? 'choice' : run.room === 0 ? 'shop' : run.room === DAILY_ROOMS && !infinite ? 'victory' : 'npc';
   render(); return true;
 }
 /** Before a new run overrides today's ranked save: say what happens and let them back out. */
@@ -78,7 +79,7 @@ function warnOverride() {
   const sv = readSave()!; document.getElementById('warn')?.remove();
   const el = document.createElement('div'); el.id = 'warn'; el.className = 'warn-wrap';
   el.innerHTML = `<div class="warn card" role="dialog" aria-modal="true" aria-labelledby="warn-h"><h2 id="warn-h">Submit your daily run?</h2>
-    <p>You have a run in progress (room ${sv.choices.length + 1}). Starting a new run ends it and submits it as today's ranked score. Every run after that is practice.</p>
+    <p>You have a run in progress (room ${sv.choices.length - lifeStart(sv.choices) + 1}). Starting a new run ends it and submits it as today's ranked score. Every run after that is practice.</p>
     <div class="btns"><button class="primary" data-act="warnno">Keep delving</button><button data-act="warnyes">Submit and start new</button></div></div>`;
   ui.appendChild(el); (el.querySelector('[data-act="warnno"]') as HTMLButtonElement).focus();
 }
@@ -120,8 +121,9 @@ async function connect() {
 /** Score at the end of the 5 daily rooms (or at death inside them). Infinite runs are re-simulated up to room 5. */
 function withDaily(e: Entry): Entry {
   if (e.daily !== undefined) return e;
-  if (e.rooms < DAILY_ROOMS || (e.rooms === DAILY_ROOMS && !e.dead && e.choices.length <= DAILY_ROOMS)) return { ...e, daily: e.score };
-  const r = replay(e.date, e.cls, e.stages.slice(0, DAILY_ROOMS), e.choices.slice(0, DAILY_ROOMS), true);
+  const cut = dailyCut(e.choices);
+  if (e.rooms < DAILY_ROOMS || (e.rooms === DAILY_ROOMS && !e.dead && e.choices.length <= cut)) return { ...e, daily: e.score };
+  const r = replay(e.date, e.cls, e.stages.slice(0, cut), e.choices.slice(0, cut), true);
   return { ...e, daily: typeof r === 'string' ? e.score : finalScore(r).total };
 }
 function verified(e: any): Entry | null {
@@ -207,7 +209,7 @@ function htmlBoard() {
 }
 
 // ---------- state ----------
-type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'end' | 'board';
+type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'rise' | 'end' | 'board';
 let mode: Mode = 'title';
 let run: Run = newRun(DATE);
 let name = store.name;
@@ -273,7 +275,7 @@ function render() {
   screen.style.display = pre ? '' : 'none';
   ui.style.display = pre ? 'none' : '';
   if (pre) return;
-  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, end: htmlEnd, board: htmlBoard } as Record<string, () => string>)[mode]();
+  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, rise: htmlRise, end: htmlEnd, board: htmlBoard } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   const hs = document.getElementById('hscore')!; const live = mode !== 'title' && !run.dead || mode === 'end';
@@ -406,7 +408,7 @@ function drawHome() {
     </div>
     <div class="home-earth" style="top:${Math.round((sc.ground + 8) * sc.scale)}px">
       <div class="home-btns">${readSave() ? `<button class="delve" data-home="delve">Continue delve</button><button class="lbtn" data-home="new" data-tip="Start over. Your saved run is submitted as today's score.">New delve</button>` : '<button class="delve" data-home="delve">Delve</button>'}${me ? '<button class="lbtn" data-home="board">Leaderboard</button>' : ''}</div>
-      <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${(readSave()!.choices.length + 1)}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
+      <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
     </div>`;
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);
 }
@@ -485,7 +487,7 @@ function htmlTitle() {
   </section>
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
-    ${readSave() ? `<div class="mute small">You have a run in progress (room ${readSave()!.choices.length + 1}). Starting a new one submits it as your score for today.</div>` : ''}
+    ${readSave() ? `<div class="mute small">You have a run in progress (room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}). Starting a new one submits it as your score for today.</div>` : ''}
     <div class="btns" style="margin-top:0">${readSave() ? '<button class="primary" data-act="resume">Continue delve</button>' : ''}<button class="${readSave() ? '' : 'primary'}" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
     <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
@@ -537,7 +539,7 @@ function startRun() {
 
 // ---------- shop ----------
 function owned(m: Mod) { return (isItem(m) ? run.owned.items : run.owned.skills).includes(m.id); }
-function boughtNow(m: Mod) { const st = run.stages[run.room]; return (isItem(m) ? st.items : st.skills).includes(m.id); }
+function boughtNow(m: Mod) { const st = stageOf(run); return (isItem(m) ? st.items : st.skills).includes(m.id); }
 const price = (m: Mod) => costOf(run, m.id) ?? run.day.price[m.id];
 function afford(m: Mod) { return (isItem(m) ? run.gold : run.xp) >= price(m); }
 const oneOf = (a: string[]) => a[Math.floor(Math.random() * a.length)];
@@ -1026,7 +1028,7 @@ async function playRoom() {
   mode = 'battle'; hover = ''; view = { run, name }; render(); window.scrollTo(0, 0);
   const { events, foes } = fight(run);
   if (!(await animate(my, events, foes))) return;
-  if (run.dead) finish();
+  if (run.dead) { if (canRise(run)) { mode = 'rise'; render(); window.scrollTo(0, 0); } else finish(); }
   else { mode = 'choice'; cursor = 0; writeSave(); render(); }
 }
 
@@ -1112,14 +1114,14 @@ async function watch(e: Entry) {
     const lv = e.stages[i].lv ?? 0;
     const levels = () => { for (let k = 0; k < lv; k++) levelUp(r); return lv ? [`Levels up to ${levelOf(r)}!`] : []; };
     if (i === e.choices.length && !e.dead) { // retired here: settle the last visit without showing it
-      if (i === 0) [...e.stages[0].items, ...e.stages[0].skills].forEach(id => buy(r, id)); else { npcOf(r); (e.stages[i].npc ?? []).forEach(k => npcBuy(r, k)); }
+      if (r.room === 0) [...e.stages[i].items, ...e.stages[i].skills].forEach(id => buy(r, id)); else { npcOf(r); (e.stages[i].npc ?? []).forEach(k => npcBuy(r, k)); }
       levels(); break;
     }
     skip = false;
     let ok: boolean;
-    if (i === 0) {
-      const bought = [...e.stages[0].items, ...e.stages[0].skills];
-      ok = await visit(my, r, `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels);
+    if (r.room === 0) {
+      const bought = [...e.stages[i].items, ...e.stages[i].skills];
+      ok = await visit(my, r, i ? `${e.name} rises from the phylactery and goes shopping again` : `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels);
     } else {
       const npc = npcOf(r);
       const keys = e.stages[i].npc ?? [];
@@ -1129,7 +1131,7 @@ async function watch(e: Entry) {
     if (!ok) return;
     const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
-    if (r.dead) break;
+    if (r.dead) { if (e.choices[i] === 'rise' && rise(r)) { rlAdd(`${e.name} rises again!`, 'ry'); continue; } break; }
     const c = e.choices[i];
     const loot = c === 'loot' ? lootFor(r) : null;
     const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward`;
@@ -1155,6 +1157,17 @@ function htmlVictory() {
     <p>Finish now to bank your score, or push on into infinite mode. Rooms keep getting harder and the shop stays open.
     Death ends the run, but cleared rooms still count. Every point of HP you lose costs 10 points, so a clean fight scores more.</p>
     <div class="btns"><button class="primary" data-act="inf">Continue: infinite mode</button><button data-act="fin">Finish run</button></div>
+  </section>`;
+}
+
+function htmlRise() {
+  return `
+  <section class="hero-band lose"><h1>Slain by ${h(run.killer)}</h1>
+  <p class="lede">${h(name)} fell in room ${run.room + 1}. The phylactery still pulses.</p></section>
+  <section class="card center">
+    <p>Rise again at Mumble's shop with everything you carry: ${run.owned.items.length + run.owned.skills.length} items and skills, level ${levelOf(run)}, <b>${run.gold}</b> gold and <b>${run.xp}</b> xp (no new gold or xp). Rooms start over from room 1, and only the new life scores.</p>
+    <p>Stay dead and you bank <b>${finalScore(run).total.toLocaleString()}</b>.</p>
+    <div class="btns"><button class="primary" data-act="rise">Rise again</button><button data-act="fin">Stay dead</button></div>
   </section>`;
 }
 
@@ -1200,8 +1213,9 @@ function htmlEnd() {
   <section class="btns center"><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><span id="copied" class="mute small"></span></section>`;
 }
 function shareText() {
-  const path = Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
-    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : run.choices[i] === 'loot' ? '📜' : run.choices[i] === 'purse' ? '🪙' : run.choices[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
+  const b = lifeStart(run.choices), ch = run.choices.slice(b);
+  const path = (b ? '⚱️' : '') + Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
+    i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : ch[i] === 'loot' ? '📜' : ch[i] === 'purse' ? '🪙' : ch[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
   return `dunge.io ${isRandom() ? 'random delve' : DATE}\n${lastFinal.total.toLocaleString()} pts · ${run.room} rooms\n${path}`;
 }
 function copyShare() {
@@ -1224,6 +1238,7 @@ function act(a: string) {
   else if (k === 'choose') pick(v as Choice);
   else if (k === 'inf') { infinite = true; mode = 'npc'; say = ''; cursor = 0; writeSave(); render(); }
   else if (k === 'fin') finish();
+  else if (k === 'rise') { if (mode === 'rise' && rise(run)) { sfx('level'); mode = 'shop'; say = 'Back already? I kept your seat warm.'; cursor = 0; hover = ''; writeSave(); render(); window.scrollTo(0, 0); } }
   else if (k === 'resume') resumeSave();
   else if (k === 'infboard') { showInfinite = !showInfinite; render(); }
   else if (k === 'hideprac') { hidePractice = !hidePractice; ls.set('dungeio:hidePractice', hidePractice ? '1' : '0'); render(); }
@@ -1406,6 +1421,9 @@ document.addEventListener('keydown', e => {
     if (k === ' ') { setPaused(!paused); e.preventDefault(); }
     if (k === 'Enter') { skip = true; setPaused(false); e.preventDefault(); }
     if (k === 'Escape' && watching) stopWatching();
+  } else if (mode === 'rise') {
+    if (k === 'r' || k === 'Enter') act('rise');
+    if (k === 'f') finish();
   } else if (mode === 'victory') {
     if (k === 'c') act('inf');
     if (k === 'f') finish();

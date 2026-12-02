@@ -152,7 +152,7 @@ const cl = (id: string, name: string, ability: string, desc: string, color: stri
 CLASSES.push(
   cl('druid', 'Druid', 'Wild Pack', 'A wolf bites the weakest foe each turn (0.6x ATK). Battle start: Poison 2 to all. +1 MAG for each pet you have (the wolf counts).', '#6a9a4a', { maxHp: 8, mag: 2, atk: 1 },
     { fx: [{ on: 'turn', do: [ca.dmg('atk', 0.6, 'lowest')], say: 'Your wolf bites' }, on('start', ca.st('poison', 2, 'all'))] }),
-  cl('paladin', 'Paladin', 'Smite', 'Every hit spends 2 MP to add 1x MAG magic damage.', '#e0c070', { def: 5, res: 4, maxHp: 16, spd: -1 }),
+  cl('paladin', 'Paladin', 'Smite', 'Every hit spends 3 MP per level to add 1x MAG magic damage.', '#e0c070', { def: 5, res: 4, maxHp: 16, spd: -1 }),
   cl('necro', 'Necromancer', 'Raise Dead', 'Knows Summon Skeleton: an ally (4x MAG HP, up to 3) that hits the weakest foe for 1x MAG each turn. Recasting mends them.', '#7a8a6a', { mag: 4, maxHp: -12, def: -2 },
     { flags: ['sp:raise'] }),
   cl('bard', 'Bard', 'Battle Hymn', 'Battle start: +5 ATK and +5 MAG. Each turn: +1 SPD this battle. Every 3rd turn: 1x MAG barrier.', '#c87a4a', { spd: 1, maxMp: 5, res: 1 },
@@ -187,7 +187,7 @@ CLASSES.push(
   cl('vampire', 'Vampire', 'Blood Thirst', '25% lifesteal. Every hit Bleeds 1. When a foe falls: heal 15% max HP and +3 ATK this battle.', '#8a2a3a', { lifesteal: 0.25, maxHp: 8, atk: 2, res: -1 },
     { fx: [on('hit', ca.st('bleed', 1)), on('kill', ca.heal('maxHp', 0.15), ca.buff('atk', 3))], skin: '#e8dcd8' }),
   cl('ghost', 'Ghost', 'Incorporeal', 'Evade +4, RES +4.', '#b8c8c8', { evade: 5, res: 8, maxHp: 4, atk: -1 }, { skin: '#d8e8e8' }),
-  cl('lich', 'Lich', 'Phylactery', 'Revive once per run at full HP. Your spells heal you for 35% of their damage.', '#6a8a7a', { maxHp: -10, mag: 8, revives: 1, def: -1, maxMp: 18 }, { skin: '#d8d0b8' }),
+  cl('lich', 'Lich', 'Phylactery', 'Once per run, if you die in the daily rooms: rise again at the first shop with your gear, levels, gold and xp. No new gold or xp. Only the last life scores.', '#6a8a7a', { maxHp: 8, mag: 8, res: 6, maxMp: 18 }, { skin: '#d8d0b8' }),
   cl('merchant', 'Merchant', 'Deep Pockets', 'Your first item from the starting shop is free. When a foe falls: +2 gold.', '#b08a3a', { rest: 8, maxHp: 8 }, { free: 'items', fx: [on('kill', ca.gold(2))] }),
   cl('scholar', 'Scholar', 'Studious', 'Your first skill or spell from the starting shop is free.', '#7a6a9a', { mag: 4, maxMp: 8, maxHp: 14, def: 1 }, { free: 'skills' }),
   cl('dragonborn', 'Dragonborn', 'Fire Breath', 'Every 2nd turn: breathe fire for 1x ATK + Burn 3 on all.', '#a84a2a', { maxHp: 8, atk: 4, def: 2, spd: -2 },

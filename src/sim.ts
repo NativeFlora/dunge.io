@@ -123,10 +123,16 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const norm = boss ? Math.sqrt(BOSS_THREAT / (t.hp * t.atk)) : 1;
     const hp = Math.round(t.hp * m * norm);
     const grow = Math.max(0.05, 1 + (dm - 1) * 0.6);
-    return {
+    const f: Foe = {
       ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
       mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
+    // each kind of foe is tougher in one way (see EDGE)
+    const e = EDGE[t.name], k = boss ? EDGE_BOSS : EDGE_ROOM;
+    if (e === 'atk') { f.atk = Math.round(f.atk * (1 + k)); f.mag = Math.round(f.mag * (1 + k)); }
+    else if (e === 'def') { f.def = Math.round(f.def * (1 + 3 * k)) + Math.round(3 * k); f.res = Math.round(f.res * (1 + 3 * k)) + Math.round(3 * k); }
+    else if (e === 'spd') f.spd = Math.round(f.spd * (1 + 1.5 * k));
+    return f;
   };
   const tier = n <= DAILY_ROOMS ? n * 2 + 1 : DAILY_ROOMS * 2 + 1 + Math.floor((n - DAILY_ROOMS) / 2);
   const pool = MONSTERS.slice(0, Math.min(MONSTERS.length, tier));
@@ -275,6 +281,19 @@ const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
 /** The shop's first two slots draw from this many of the cheapest weapons (5+ ATK) and armours (4+ DEF). */
 export const STARTER = 5;
+/** Each kind of foe's one edge: harder hits (ATK and MAG), thicker hide (DEF and RES), more speed, or a condition its blows
+ *  leave on you, even ones your barrier or a ward blocks (an evade dodges it). Sized by EDGE_ROOM / EDGE_BOSS. */
+export const EDGE: Record<string, 'atk' | 'def' | 'spd' | HeroCond> = {
+  rat: 'spd', kobold: 'def', bat: 'bleed', jackal: 'atk', hobgoblin: 'def', 'goblin shaman': 'burn', snake: 'spd', orc: 'atk',
+  zombie: 'def', centaur: 'spd', troll: 'atk', wraith: 'chill', vampire: 'bleed',
+  skeleton: 'def', goblin: 'spd', drake: 'burn', spider: 'spd', snowman: 'def', sporeling: 'def', yeti: 'atk',
+  'goblin king': 'atk', ogre: 'atk', xorn: 'spd', minotaur: 'spd', lich: 'atk', dragon: 'burn',
+  deathknight: 'def', 'spider broodmother': 'spd', 'ice king': 'def', 'fungus hive': 'def',
+};
+export let EDGE_ROOM = 1.5, EDGE_BOSS = 0.4;
+export const setEdge = (r: number, b: number) => { EDGE_ROOM = r; EDGE_BOSS = b; };
+/** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
+export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
 /** Every starting shop stocks at least this many spells. */
 export const SHOP_SPELLS = 3;
 /** Allies. Pets: HP petHp + perRoom per room cleared. Skeletons: HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
@@ -783,6 +802,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   trig('start', highest());
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
+  const sting = (f: Foe) => { // a foe's edge condition: lands on blocked blows too, not on evades
+    const e = EDGE[f.kind]; if (!e || e === 'atk' || e === 'def' || e === 'spd') return;
+    hex(e, e === 'mark' ? 1 : edgeStacks(f.boss ? EDGE_BOSS : EDGE_ROOM), f);
+  };
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
     const guard = magic ? s.res : s.def; // armour never stops the last 1
     let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
@@ -879,9 +902,9 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       ev('status', `${cap(the(f))} cleanses itself of every condition.`, i, i, 0, true, 'buff');
     }
     if (has(f, 'summon') && t % 5 === 0 && summoned < 3) { summon(f, i); return; }
-    if (has(f, 'breath') && t % 4 === 0) { if (hurt(f, i, f.mag * 2.2, true, 'breathes fire on')) foeHex(f); afterHit(); return; }
-    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d) foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
-    if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
+    if (has(f, 'breath') && t % 4 === 0) { if (hurt(f, i, f.mag * 2.2, true, 'breathes fire on')) foeHex(f); sting(f); afterHit(); return; }
+    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d) foeHex(f); sting(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
+    if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); sting(f); return; }
     const ethereal = has(f, 'ethereal');
     // Foes go for the unarmoured first: while any ally stands, blows land on the weakest one
     const a = allies.filter(x => x.hp > 0).sort((x, y) => x.hp - y.hp)[0];
@@ -896,6 +919,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
+    sting(f);
     // any blow that reaches your HP, even for 1, leaves its conditions; barrier, evades and wards stop them
     if (d > 0 && has(f, 'poison')) poison = Math.min(10, poison + 2);
     if (d > 0) foeHex(f);

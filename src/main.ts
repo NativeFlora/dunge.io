@@ -12,11 +12,18 @@ import { boardDb, boardUid } from './board';
 
 import { kArena, kWall } from './kenney';
 import { homeScene, startWalkers } from './home';
+import { spellBeam, retaliate, spellRamp } from './fx';
+import { skinAvailable, skinOn, setSkin, skinArena, skinFx } from './skin';
 import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
 const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
 { const r = document.documentElement.style; r.setProperty('--k-arena', `url(${kArena()})`); r.setProperty('--k-wall', `url(${kWall()})`); }
+// the optional HD skin (src/skin.ts): a header switch when the build carries it
+if (skinAvailable) {
+  document.body.classList.toggle('hd', skinOn());
+  document.getElementById('nav-info')?.insertAdjacentHTML('beforebegin', `<button id="nav-skin" data-nav="skin" class="${skinOn() ? 'on' : ''}" title="Switch between the classic art and the HD sprite packs">Art: ${skinOn() ? 'HD' : 'classic'}</button>`);
+}
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
 const DATE = new URLSearchParams(location.search).get('date') ?? utcDate();
@@ -743,7 +750,7 @@ const eliteWord = ([k, n]: [string, number]) => `${k === 'mark' ? 'Marked' : STA
 
 // ---------- battle ----------
 interface Pop { i: number; text: string; c: string; col?: string; big?: boolean }
-interface Frame { intro?: boolean; aim?: number; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean }
+interface Frame { refl?: boolean; intro?: boolean; aim?: number; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean }
 let gone = new Set<number>();
 let shownKills = 0;
 let bFoes: Foe[] = [];
@@ -759,9 +766,10 @@ function setupArena(foes: Foe[], ev: Ev) {
   const boss = foes[0].boss;
   const tag = (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
   screen.className = 'arena' + (boss ? ' bossfight' : '');
+  const bg = skinArena(view.run.day.boss.name);
   screen.innerHTML = `
   <div class="a-top"><span class="a-tag">${h(tag)}</span><span class="a-kills">kills <b id="a-k">${shownKills}</b></span></div>
-  <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
+  <div class="stage" id="a-stage" data-bact="pause"${bg ? ` style="--hd-arena:url(${bg})"` : ''}><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
     <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div></div>
     <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
@@ -816,7 +824,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   const stage = byId('a-stage'); if (!stage) return;
   stage.classList.toggle('intro', !!f.intro);
   const hero = byId('u-1')!;
-  hero.className = ['unit', f.cast ? 'cast' : '', f.flash?.includes(-1) ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined ? 'aimed' : ''].join(' ');
+  hero.className = ['unit', f.cast ? 'cast' : '', f.refl ? 'refl' : '', f.flash?.includes(-1) ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined ? 'aimed' : ''].join(' ');
   bFoes.forEach((fo, i) => {
     const u = byId('u' + i); if (!u) return;
     u.className = ['unit foe', fo.boss ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.flash?.includes(i) ? 'hit' : '', f.aim === i && f.lunge !== undefined ? 'aimed' : ''].join(' ');
@@ -904,6 +912,29 @@ function setPaused(p: boolean) {
   const b = screen.querySelector('[data-bact="pause"].pbtn'); if (b) b.textContent = p ? '▶ Play' : '❚❚ Pause';
 }
 
+/** Spell and reflect effects over the arena (src/fx.ts); nothing while skipping. */
+function fxBeam(sp: string, targets: number[]) {
+  const st = byId('a-stage'), hero = byId('u-1'); if (skip || !st || !hero) return;
+  spellBeam(st, hero, targets.map(i => byId('u' + i)).filter((u): u is HTMLElement => !!u), sp, Math.max(240, 620 / speed));
+}
+function fxRefl(target: number, all: number[] = []) {
+  const st = byId('a-stage'), hero = byId('u-1'); if (skip || !st || !hero) return;
+  const ms = Math.max(240, 560 / speed);
+  if (target === -2) { all.forEach(i => retaliate(st, hero, byId('u' + i), ms)); return; }
+  retaliate(st, hero, byId('u' + target), ms);
+}
+/** HD skin: the packs' 5-frame character effects (hearts, buffs, blood...) played once over a unit. */
+function fxStrip(i: number, key: string) {
+  const url = skinFx(key), u = byId(i === -1 ? 'u-1' : 'u' + i); if (skip || !url || !u) return;
+  const el = document.createElement('i'); el.className = 'hdfx'; el.style.backgroundImage = `url(${url})`;
+  // effect frames are 80x64 on the same grid as the character sheets, whose 52x52 crop (from 14,10) is the sprite
+  const spr = u.querySelector('.spr')!.getBoundingClientRect(), ur = u.getBoundingClientRect(), k = spr.width / 52, flip = i !== -1;
+  Object.assign(el.style, { width: `${80 * k}px`, height: `${64 * k}px`, left: `${spr.left - ur.left - (flip ? 80 - 66 : 14) * k}px`, top: `${spr.top - ur.top - 10 * k}px`, transform: flip ? 'scaleX(-1)' : '' });
+  const ms = Math.max(300, 700 / speed); el.style.animationDuration = `${ms}ms`;
+  u.appendChild(el); setTimeout(() => el.remove(), ms + 30);
+}
+function castGlow(sp?: string) { byId('u-1')?.style.setProperty('--cc', sp ? spellRamp(sp)[2] : '#b49bff'); }
+
 /** Animate one battle. Returns false if interrupted. */
 async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
   skip = false; gone = new Set(); screen.classList.toggle('paused', paused);
@@ -920,11 +951,22 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         show(ev, { intro: true, banner: [foes[0].boss ? foes[0].name : `Room ${ev.room}`, foes[0].boss ? 'bs' : 'y'] });
         await sleep(900); show(ev); await sleep(300); break;
       case 'cast':
-        if (ev.target < 0) { show(ev, { cast: true }); await sleep(260); break; }
+        if (ev.target < 0) { castGlow(ev.sp); fxStrip(-1, 'magic'); show(ev, { cast: true }); await sleep(260); break; }
       // fall through
       case 'hit': case 'crit': {
+        if (ev.refl && ev.actor === -1 && ev.target >= 0) { // thorns, mirror, spikes, martyr: the blow bounces back
+          sfx('block'); fxRefl(ev.target);
+          show(ev, { refl: true, flash: [ev.target], pops: [{ i: ev.target, text: `↩${ev.amt}`, c: 'rf' }] }); await sleep(360); show(ev); await sleep(100); break;
+        }
+        if (ev.sp && ev.actor === -1 && ev.target >= 0) { // a spell: the beam flies first, then it lands
+          sfx('spell'); castGlow(ev.sp); fxBeam(ev.sp, [ev.target]);
+          show(ev, { cast: true }); await sleep(170);
+          show(ev, { cast: true, flash: [ev.target], pops: [{ i: ev.target, text: `${ev.amt}`, c: 'p', col: spellRamp(ev.sp)[2] }] }); await sleep(300);
+          show(ev); await sleep(120); break;
+        }
         const crit = ev.kind === 'crit', spell = ev.kind === 'cast';
         const pop: Pop = { i: ev.target, text: `${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
+        if (ev.amt > 0 && ev.target !== ev.actor) fxStrip(ev.target, crit ? 'stars' : 'blood');
         const self = ev.actor === ev.target;
         sfx(crit ? 'crit' : spell ? 'spell' : ev.target === -1 ? 'hurt' : 'hit');
         const melee = !(self || (spell && ev.actor === -1));
@@ -935,30 +977,33 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
       case 'spell': {
         const idx = ev.foes.map((_, i) => i).filter(i => !gone.has(i));
         sfx(ev.el === 'react' ? 'react' : 'spell');
-        show(ev, { cast: ev.el !== 'react' && ev.el !== 'shock', flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
+        if (ev.refl) fxRefl(-2, idx);
+        else if (ev.sp) { castGlow(ev.sp); fxBeam(ev.sp, idx); show(ev, { cast: true }); await sleep(200); }
+        show(ev, { cast: !ev.refl && ev.el !== 'react' && ev.el !== 'shock', refl: ev.refl, flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
       }
       case 'status': {
         if (ev.add) addUnit(ev.add);
         const idx = ev.target === -2 ? ev.foes.map((_, i) => i).filter(i => !gone.has(i)) : [ev.target];
         sfx('status');
+        idx.forEach(i => fxStrip(i, ev.el === 'buff' || ev.el === 'gold' ? 'buff' : ev.el === 'poison' ? 'poison' : i === -1 ? 'buff' : 'debuff'));
         const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : ev.el === 'debuff' ? '▼' : '↑';
         show(ev, { pops: idx.map(i => ({ i, text: `${icon}${ev.amt || ''}`, c: 'st', col: elCol(ev.el) })) }); await sleep(230); break;
       }
       case 'dot':
         sfx('dot'); show(ev, { flash: [ev.target], pops: [{ i: ev.target, text: `${ev.amt}`, c: 'st', col: elCol(ev.el) }] }); await sleep(240); show(ev); await sleep(60); break;
       case 'react':
-        sfx('react'); show(ev, { flash: ev.amt ? [ev.target] : [], pops: [{ i: ev.target, text: ev.msg.split('!')[0].split(' on ')[0] + (ev.amt ? ` ${ev.amt}` : ''), c: 'st', col: elCol(ev.el), big: true }] }); await sleep(520); show(ev); await sleep(80); break;
+        sfx('react'); fxStrip(ev.target, 'magic'); show(ev, { flash: ev.amt ? [ev.target] : [], pops: [{ i: ev.target, text: ev.msg.split('!')[0].split(' on ')[0] + (ev.amt ? ` ${ev.amt}` : ''), c: 'st', col: elCol(ev.el), big: true }] }); await sleep(520); show(ev); await sleep(80); break;
       case 'gold':
         sfx('gold'); show(ev, { pops: [{ i: -1, text: `+${ev.amt} gold`, c: 'st', col: '#ffd84a' }] }); await sleep(260); break;
       case 'fheal':
-        sfx('heal'); show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
+        sfx('heal'); fxStrip(ev.target, 'heal'); show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
       case 'shield':
-        sfx('shield'); show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
+        sfx('shield'); fxStrip(-1, 'shield'); show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
       case 'miss': case 'block':
         sfx(ev.kind); show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, aim: ev.target, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
       case 'heal':
         if (!ev.msg) { show(ev); break; }
-        sfx('heal'); show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
+        sfx('heal'); fxStrip(-1, 'heal'); show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
       case 'revive':
         sfx('revive'); show(ev, { banner: ['Revived', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
       case 'kill':
@@ -1295,6 +1340,7 @@ document.querySelector('header')!.addEventListener('click', e => {
   if ((e.target as HTMLElement).closest('.logo')) { e.preventDefault(); goHome(); return; }
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
+  if (t.dataset.nav === 'skin') { setSkin(!skinOn()); return; }
   if (t.dataset.nav === 'info') { setInfo(document.body.classList.contains('notips')); return; }
   if (t.dataset.nav === 'almanac') { toggleAlmanac(); return; }
   token++; watching = null; rlOpen(false); infinite = false;

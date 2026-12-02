@@ -212,6 +212,8 @@ export interface Ev {
   amt: number;
   magic?: boolean;
   el?: string;      // colour hint: a status name, 'react', 'gold', 'buff', 'cast'
+  sp?: string;      // the spell being cast when this happened (animation only)
+  refl?: boolean;   // reflected damage: thorns, mirror, spikes, martyr (animation only)
   fs?: string[];    // per-foe status badges, e.g. 'burn3 wet2'
   hs?: string;      // hero badges, e.g. 'barrier12 poison2 atk+4'
   add?: Foe;        // a foe that joins the fight (summoned)
@@ -382,9 +384,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const orig = foes.map(f => ({ atk: f.atk, def: f.def, mag: f.mag, res: f.res, spd: f.spd }));
   const badges = () => S.map((r, i) => (foes[i].hp > 0 ? [r.frozen ? 'frozen' : '', r.blind ? 'blind' : '', ...STATUSES.map(k => (r[k] > 0 ? k + r[k] : '')), ...FSTATS.map(k => (weak[i][k] > 0 ? `${k}-${weak[i][k]}` : ''))].filter(Boolean).join(' ') : ''));
   let heroBadges = () => '';
+  let spellNow = '', reflNow = false; // animation tags for the next events
   const ev = record
     ? (kind: EvKind, msg: string, actor = -1, target = -1, amt = 0, magic = false, el?: string) => {
-      events.push({ kind, msg, room: n, hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, foes: foes.map(f => Math.max(0, f.hp)), actor, target, amt, magic, el, fs: badges(), hs: heroBadges() });
+      const e: Ev = { kind, msg, room: n, hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, foes: foes.map(f => Math.max(0, f.hp)), actor, target, amt, magic, el, fs: badges(), hs: heroBadges() };
+      if (spellNow) e.sp = spellNow;
+      if (reflNow) e.refl = true;
+      events.push(e);
     }
     : () => {};
   if (record) ev('room', foes[0].boss ? `Room ${n}. ${foes[0].name} the ${bossType(foes[0])} blocks your path!` : `Room ${n}. ${cap(list(foes.map(f => f.name)))} attack${foes.length > 1 ? '' : 's'}!`);
@@ -603,8 +609,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
           if (raw <= 0 || !ts.length) break;
           const mode = a.magic ? 'magic' : a.src === 'atk' ? 'phys' : 'true';
           const got = ts.map(i => harm(i, a.src === 'amt' ? refl(i, raw) : raw, mode));
+          const wasRefl = reflNow; if (a.src === 'amt') reflNow = true;
           if (ts.length > 1) ev('spell', `${who}: ${Math.max(...got)} to all.`, -1, -2, Math.max(...got), !!a.magic);
           else ev('cast', isPet ? `${who} ${the(foes[ts[0]])} for ${got[0]}.` : `${who} hits ${the(foes[ts[0]])} for ${got[0]}.`, -1, ts[0], got[0], !!a.magic);
+          reflNow = wasRefl;
           break;
         }
         case 'heal': heroHeal(Math.round(srcVal(a.src, amt) * a.x), `${who} heals you.`); break;
@@ -689,6 +697,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const castNow = (x: Spell) => {
     const def = SPELLS[x];
     casting++;
+    const prevSpell = spellNow; spellNow = x;
     let ti = lowest();
     if (def.acts) {
       const first = def.acts.find(a => a.k === 'dmg' || a.k === 'st') as { to?: Who } | undefined;
@@ -722,6 +731,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       }
     }
     casting--;
+    spellNow = prevSpell;
     reap();
     casts++;
     if (sp('prism') && alive()) { const k = (['burn', 'chill', 'shock'] as Status[])[(n - 1) % 3]; /* one element per room, so Prism alone never reacts */ const j = ti >= 0 && foes[ti].hp > 0 ? ti : lowest(); if (j >= 0) { apply(j, k, 2); ev('status', `Prism: ${STATUS_LABEL[k]} 2 on ${the(foes[j])}.`, -1, j, 2, false, k); } }
@@ -841,10 +851,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (f.fast) worn++;
     let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
-    if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
+    if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); reflNow = true; ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reflNow = false; reap(); }
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); soak(ab); dmg -= ab;
-      if (sp('bash') && f.hp > 0) { const d = harm(i, refl(i, ab), 'true'); ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reap(); }
+      if (sp('bash') && f.hp > 0) { const d = harm(i, refl(i, ab), 'true'); reflNow = true; ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reflNow = false; reap(); }
       if (dmg === 0) { ev('block', `Your barrier absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); trig('block', i); return 0; }
     }
     justSaved = false; lose(dmg);
@@ -955,7 +965,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
       const th = harm(i, refl(i, d * s.thorns), 'true');
-      ev('hit', `Reflect hits ${the(f)} for ${th}.`, -1, i, th);
+      reflNow = true; ev('hit', `Reflect hits ${the(f)} for ${th}.`, -1, i, th); reflNow = false;
     }
     reap();
     afterHit();

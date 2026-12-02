@@ -4,6 +4,7 @@
   "description": "",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "skin": "python3 scripts/skin.py",
     "typecheck": "tsc -p .",
     "balance": "esbuild scripts/balance.ts --bundle --platform=node --outfile=/tmp/bal.js --log-level=warning && node /tmp/bal.js",
     "calibrate": "esbuild scripts/calibrate.ts --bundle --platform=node --outfile=/tmp/cal.js --log-level=warning && node /tmp/cal.js",

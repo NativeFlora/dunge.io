@@ -210,7 +210,7 @@ img.char { filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)); }
 .foe.big .spr { width: clamp(110px, 22vw, 180px); } .foe.big .shadow { width: clamp(90px, 16vw, 140px); } .foe .pop { top: 34px; }
 .shadow { width: clamp(44px, 8vw, 72px); height: 8px; margin-top: -4px; border-radius: 50%; background: rgba(0,0,0,.5); }
 @keyframes bob { 50% { transform: translateY(-3px); } }
-.unit.cast .spr { filter: drop-shadow(0 0 10px #b49bff) drop-shadow(0 0 4px #fff); }
+.unit.cast .spr { filter: drop-shadow(0 0 10px var(--cc, #b49bff)) drop-shadow(0 0 4px #fff); }
 .unit.hit .spr { filter: brightness(2.4) saturate(0) drop-shadow(0 0 6px #f87171); animation: shake var(--t) linear; }
 @keyframes shake { 25% { translate: -3px 0; } 75% { translate: 3px 0; } }
 .unit.dying { opacity: .3; transform: scale(.85); } .unit.gone { opacity: 0; transform: scale(.6) translateY(10px); }
@@ -748,6 +748,33 @@ button, [data-act], [data-bact], [data-nav], [data-alm] { touch-action: manipula
 .warn-wrap { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(10,8,6,.72); }
 .warn { max-width: 460px; width: 100%; } .warn p { margin: 8px 0 14px; } .warn .btns { justify-content: center; }
 .card.next .retire { margin-top: 8px; width: 100%; }
+
+/* battle effects layer (src/fx.ts) */
+svg.fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; overflow: visible; shape-rendering: crispEdges; }
+svg.fx polyline { fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+.fx-beam { stroke-dasharray: 100 100; animation: fxbeam linear forwards; }
+@keyframes fxbeam { 0% { stroke-dashoffset: 100; opacity: 1; } 35% { stroke-dashoffset: 0; opacity: 1; } 70% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+.fx-trail { stroke-dasharray: 22 200; animation: fxtrail cubic-bezier(.4,0,.8,.6) forwards; }
+@keyframes fxtrail { 0% { stroke-dashoffset: 22; opacity: 1; } 45% { stroke-dashoffset: -78; opacity: 1; } 60% { opacity: 0; } 100% { stroke-dashoffset: -78; opacity: 0; } }
+.fx-spike { stroke-dasharray: 100 100; animation: fxbeam ease-out forwards; }
+.fx-px { animation: fxpx ease-out forwards; transform-box: fill-box; }
+@keyframes fxpx { from { transform: translate(0, 0); opacity: 1; } 70% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.fx-flash { animation: fxflash ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes fxflash { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }
+.unit.refl .spr { filter: drop-shadow(0 0 6px #ff5a6a) drop-shadow(0 0 2px #fff0e0); }
+.pop.rf { color: #ff8a7a; }
+
+/* HD skin (src/skin.ts): the packs' backdrop and figures. Their frames carry more air round the figure, so sprites draw larger. */
+body.hd .stage { background: #3a4a3a var(--hd-arena, var(--k-arena)) center bottom / cover no-repeat !important; }
+body.hd .unit .spr { width: clamp(80px, 15vw, 132px); }
+body.hd .foe .spr { width: clamp(72px, 13vw, 116px); }
+body.hd .foe.big .spr { width: clamp(130px, 26vw, 210px); }
+body.hd .side.f.n5 .spr, body.hd .side.f.n6 .spr { width: clamp(56px, 9vw, 84px); }
+body.hd .unit .shadow { margin-top: -6%; }
+.hdfx { position: absolute; pointer-events: none; z-index: 5;
+  background-size: 500% 100%; background-repeat: no-repeat; image-rendering: pixelated; animation: hdfx steps(4, jump-none) forwards; }
+@keyframes hdfx { from { background-position: 0 0; } to { background-position: 100% 0; } }
+#nav-skin.on { background: #8ac0d8; color: #0a2030; }
 </style>
 </head>
 <body>

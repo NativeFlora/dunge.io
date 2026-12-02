@@ -379,29 +379,29 @@ export interface MonsterType {
 }
 
 export const MONSTERS: MonsterType[] = [
-  { ch: 'r', name: 'rat', hp: 8, atk: 3, def: 0, mag: 0, res: 0, spd: 18, abil: ['swift'], minRoom: 1, art: ['', ' (\\_/)', '~( r )>'] },
-  { ch: 'k', name: 'kobold', hp: 12, atk: 4, def: 0, mag: 0, res: 1, spd: 10, abil: [], minRoom: 1, art: [' k ', '/|\\-', '/ \\'] },
-  { ch: 'b', name: 'bat', hp: 9, atk: 3, def: 0, mag: 0, res: 0, spd: 22, abil: ['swift'], minRoom: 1, art: ['/\\ /\\', '  b  ', ''] },
-  { ch: 'j', name: 'jackal', hp: 11, atk: 5, def: 0, mag: 0, res: 0, spd: 18, abil: [], minRoom: 2, art: ['    _j', '~(___)', ' // \\\\'] },
-  { ch: 'h', name: 'hobgoblin', hp: 18, atk: 6, def: 1, mag: 0, res: 1, spd: 8, abil: [], minRoom: 3, art: [' (h)', '-/|\\', ' / \\'] },
-  { ch: 'g', name: 'goblin shaman', hp: 12, atk: 3, def: 0, mag: 7, res: 3, spd: 10, abil: ['bolt', 'heal'], minRoom: 3, art: [' (g)~', '-/|\\', ' / \\'] },
-  { ch: 'S', name: 'snake', hp: 14, atk: 7, def: 1, mag: 0, res: 1, spd: 20, abil: ['poison'], minRoom: 4, art: ['   _S', '  ( )', '~~~~/'] },
-  { ch: 'o', name: 'orc', hp: 24, atk: 8, def: 2, mag: 0, res: 1, spd: 8, abil: ['enrage'], minRoom: 5, art: [' [o]', '-/#\\-', ' / \\'] },
-  { ch: 'Z', name: 'zombie', hp: 34, atk: 7, def: 2, mag: 0, res: 4, spd: 5, abil: ['poison'], minRoom: 7, art: [' (Z)', '--|--', ' / \\'] },
-  { ch: 'C', name: 'centaur', hp: 28, atk: 10, def: 2, mag: 4, res: 2, spd: 22, abil: ['swift'], minRoom: 10, art: ['    C/', '   /|', '~(___)', ' /| |\\'] },
-  { ch: 'T', name: 'troll', hp: 45, atk: 12, def: 3, mag: 0, res: 2, spd: 6, abil: ['regen'], minRoom: 13, art: [' (TT)', '/|##|\\', ' |  |', ' /  \\'] },
-  { ch: 'W', name: 'wraith', hp: 30, atk: 13, def: 4, mag: 12, res: 8, spd: 12, abil: ['ethereal', 'drain'], minRoom: 16, art: [' .W.', '(   )', ' \\~~/', '  ~~'] },
-  { ch: 'V', name: 'vampire', hp: 50, atk: 15, def: 4, mag: 10, res: 5, spd: 11, abil: ['drain'], minRoom: 20, art: [' /V\\', '/(V)\\', ' / \\'] },
+  { ch: 'r', name: 'rat', hp: 8, atk: 2, def: 0, mag: 0, res: 0, spd: 9, abil: ['swift'], minRoom: 1, art: ['', ' (\\_/)', '~( r )>'] },
+  { ch: 'k', name: 'kobold', hp: 12, atk: 4, def: 0, mag: 0, res: 1, spd: 6, abil: [], minRoom: 1, art: [' k ', '/|\\-', '/ \\'] },
+  { ch: 'b', name: 'bat', hp: 9, atk: 2, def: 0, mag: 0, res: 0, spd: 10, abil: ['swift'], minRoom: 1, art: ['/\\ /\\', '  b  ', ''] },
+  { ch: 'j', name: 'jackal', hp: 11, atk: 3, def: 0, mag: 0, res: 0, spd: 9, abil: [], minRoom: 2, art: ['    _j', '~(___)', ' // \\\\'] },
+  { ch: 'h', name: 'hobgoblin', hp: 18, atk: 6, def: 1, mag: 0, res: 1, spd: 5, abil: [], minRoom: 3, art: [' (h)', '-/|\\', ' / \\'] },
+  { ch: 'g', name: 'goblin shaman', hp: 12, atk: 3, def: 0, mag: 7, res: 3, spd: 6, abil: ['bolt', 'heal'], minRoom: 3, art: [' (g)~', '-/|\\', ' / \\'] },
+  { ch: 'S', name: 'snake', hp: 14, atk: 3, def: 1, mag: 0, res: 1, spd: 10, abil: ['poison'], minRoom: 4, art: ['   _S', '  ( )', '~~~~/'] },
+  { ch: 'o', name: 'orc', hp: 24, atk: 8, def: 2, mag: 0, res: 1, spd: 5, abil: ['enrage'], minRoom: 5, art: [' [o]', '-/#\\-', ' / \\'] },
+  { ch: 'Z', name: 'zombie', hp: 34, atk: 7, def: 2, mag: 0, res: 4, spd: 3, abil: ['poison'], minRoom: 7, art: [' (Z)', '--|--', ' / \\'] },
+  { ch: 'C', name: 'centaur', hp: 28, atk: 6, def: 2, mag: 4, res: 2, spd: 11, abil: ['swift'], minRoom: 10, art: ['    C/', '   /|', '~(___)', ' /| |\\'] },
+  { ch: 'T', name: 'troll', hp: 45, atk: 12, def: 3, mag: 0, res: 2, spd: 4, abil: ['regen'], minRoom: 13, art: [' (TT)', '/|##|\\', ' |  |', ' /  \\'] },
+  { ch: 'W', name: 'wraith', hp: 30, atk: 13, def: 4, mag: 12, res: 8, spd: 7, abil: ['ethereal', 'drain'], minRoom: 16, art: [' .W.', '(   )', ' \\~~/', '  ~~'] },
+  { ch: 'V', name: 'vampire', hp: 50, atk: 15, def: 4, mag: 10, res: 5, spd: 7, abil: ['drain'], minRoom: 20, art: [' /V\\', '/(V)\\', ' / \\'] },
 ];
 // Minions that only appear in themed dungeons (see THEMES).
 export const MINIONS: MonsterType[] = [
-  { ch: 's', name: 'skeleton', hp: 10, atk: 5, def: 1, mag: 0, res: 0, spd: 11, abil: [], minRoom: 1, art: [] },
-  { ch: 'n', name: 'goblin', hp: 9, atk: 4, def: 0, mag: 0, res: 0, spd: 14, abil: [], minRoom: 1, art: [] },
-  { ch: 'd', name: 'drake', hp: 30, atk: 10, def: 3, mag: 6, res: 3, spd: 12, abil: ['breath'], minRoom: 1, art: [] },
-  { ch: 'x', name: 'spider', hp: 7, atk: 4, def: 0, mag: 0, res: 0, spd: 20, abil: ['poison'], minRoom: 1, art: [] },
-  { ch: 'y', name: 'snowman', hp: 22, atk: 6, def: 3, mag: 4, res: 5, spd: 6, abil: ['harden'], minRoom: 1, art: [] },
-  { ch: 'f', name: 'sporeling', hp: 9, atk: 3, def: 0, mag: 3, res: 1, spd: 8, abil: ['poison', 'ethereal'], minRoom: 1, art: [] },
-  { ch: 'w', name: 'yeti', hp: 40, atk: 11, def: 2, mag: 0, res: 3, spd: 9, abil: ['enrage'], minRoom: 1, art: [] },
+  { ch: 's', name: 'skeleton', hp: 10, atk: 5, def: 1, mag: 0, res: 0, spd: 7, abil: [], minRoom: 1, art: [] },
+  { ch: 'n', name: 'goblin', hp: 9, atk: 3, def: 0, mag: 0, res: 0, spd: 8, abil: [], minRoom: 1, art: [] },
+  { ch: 'd', name: 'drake', hp: 30, atk: 10, def: 3, mag: 6, res: 3, spd: 7, abil: ['breath'], minRoom: 1, art: [] },
+  { ch: 'x', name: 'spider', hp: 7, atk: 2, def: 0, mag: 0, res: 0, spd: 10, abil: ['poison'], minRoom: 1, art: [] },
+  { ch: 'y', name: 'snowman', hp: 22, atk: 6, def: 3, mag: 4, res: 5, spd: 4, abil: ['harden'], minRoom: 1, art: [] },
+  { ch: 'f', name: 'sporeling', hp: 9, atk: 3, def: 0, mag: 3, res: 1, spd: 5, abil: ['poison', 'ethereal'], minRoom: 1, art: [] },
+  { ch: 'w', name: 'yeti', hp: 40, atk: 11, def: 2, mag: 0, res: 3, spd: 6, abil: ['enrage'], minRoom: 1, art: [] },
 ];
 /** Each boss sets the dungeon's roster: who you meet (weak -> strong), how many, and how hard each hits. */
 export const THEMES: Record<string, { foes: string[]; count: number; str: number; note: string }> = {
@@ -419,16 +419,16 @@ export const THEMES: Record<string, { foes: string[]; count: number; str: number
 
 
 export const BOSSES: MonsterType[] = [
-  { ch: 'G', name: 'goblin king', hp: 60, atk: 9, def: 2, mag: 8, res: 3, spd: 14, abil: ['heal', 'summon', 'rally'], minRoom: 5, art: [' vVv', ' (G)', '/|#|\\', ' | |', ' / \\'] },
-  { ch: 'O', name: 'ogre', hp: 90, atk: 13, def: 3, mag: 0, res: 1, spd: 7, abil: ['enrage', 'zap'], minRoom: 5, art: ['  ___', ' ( O )', '/|###|\\', ' |###|', ' /   \\'] },
-  { ch: 'X', name: 'xorn', hp: 110, atk: 16, def: 9, mag: 0, res: 6, spd: 5, abil: ['armored', 'harden', 'spikes'], minRoom: 5, art: [' /X X\\', '| XXX |', ' \\___/', ' /| |\\'] },
-  { ch: 'M', name: 'minotaur', hp: 100, atk: 15, def: 4, mag: 0, res: 2, spd: 16, abil: ['frenzy'], minRoom: 5, art: ['  \\_M_/', '  ( oo )', ' /|####|\\', '  |#  #|', '  /    \\'] },
-  { ch: 'L', name: 'lich', hp: 75, atk: 17, def: 3, mag: 20, res: 10, spd: 12, abil: ['bolt', 'drain', 'summon', 'cleanse'], minRoom: 5, art: ['  _L_', ' (x x)', '/|~~~|\\', ' |~~~|', ' /___\\'] },
-  { ch: 'D', name: 'dragon', hp: 140, atk: 19, def: 6, mag: 16, res: 6, spd: 20, abil: ['breath', 'scorch'], minRoom: 5, art: ['      __/D\\', ' /\\  /  __/', '/  \\/  (', '\\_/\\  __)', '   /_/ \\_'] },
-  { ch: 'K', name: 'deathknight', hp: 120, atk: 18, def: 8, mag: 6, res: 6, spd: 10, abil: ['armored', 'drain', 'summon'], minRoom: 5, art: [] },
-  { ch: 'B', name: 'spider broodmother', hp: 85, atk: 11, def: 3, mag: 0, res: 3, spd: 18, abil: ['summon', 'venom', 'poison'], minRoom: 5, art: [] },
-  { ch: 'I', name: 'ice king', hp: 95, atk: 9, def: 5, mag: 18, res: 9, spd: 12, abil: ['bolt', 'harden', 'cleanse'], minRoom: 5, art: [] },
-  { ch: 'F', name: 'fungus hive', hp: 150, atk: 8, def: 2, mag: 10, res: 4, spd: 4, abil: ['regen', 'summon', 'poison', 'spikes'], minRoom: 5, art: [] },
+  { ch: 'G', name: 'goblin king', hp: 60, atk: 9, def: 2, mag: 8, res: 3, spd: 9, abil: ['heal', 'summon', 'rally'], minRoom: 5, art: [' vVv', ' (G)', '/|#|\\', ' | |', ' / \\'] },
+  { ch: 'O', name: 'ogre', hp: 90, atk: 13, def: 3, mag: 0, res: 1, spd: 5, abil: ['enrage', 'zap'], minRoom: 5, art: ['  ___', ' ( O )', '/|###|\\', ' |###|', ' /   \\'] },
+  { ch: 'X', name: 'xorn', hp: 110, atk: 16, def: 9, mag: 0, res: 6, spd: 4, abil: ['armored', 'harden', 'spikes'], minRoom: 5, art: [' /X X\\', '| XXX |', ' \\___/', ' /| |\\'] },
+  { ch: 'M', name: 'minotaur', hp: 100, atk: 15, def: 4, mag: 0, res: 2, spd: 11, abil: ['frenzy'], minRoom: 5, art: ['  \\_M_/', '  ( oo )', ' /|####|\\', '  |#  #|', '  /    \\'] },
+  { ch: 'L', name: 'lich', hp: 75, atk: 17, def: 3, mag: 20, res: 10, spd: 8, abil: ['bolt', 'drain', 'summon', 'cleanse'], minRoom: 5, art: ['  _L_', ' (x x)', '/|~~~|\\', ' |~~~|', ' /___\\'] },
+  { ch: 'D', name: 'dragon', hp: 140, atk: 19, def: 6, mag: 16, res: 6, spd: 12, abil: ['breath', 'scorch'], minRoom: 5, art: ['      __/D\\', ' /\\  /  __/', '/  \\/  (', '\\_/\\  __)', '   /_/ \\_'] },
+  { ch: 'K', name: 'deathknight', hp: 120, atk: 18, def: 8, mag: 6, res: 6, spd: 7, abil: ['armored', 'drain', 'summon'], minRoom: 5, art: [] },
+  { ch: 'B', name: 'spider broodmother', hp: 85, atk: 11, def: 3, mag: 0, res: 3, spd: 11, abil: ['summon', 'venom', 'poison'], minRoom: 5, art: [] },
+  { ch: 'I', name: 'ice king', hp: 95, atk: 9, def: 5, mag: 18, res: 9, spd: 8, abil: ['bolt', 'harden', 'cleanse'], minRoom: 5, art: [] },
+  { ch: 'F', name: 'fungus hive', hp: 150, atk: 8, def: 2, mag: 10, res: 4, spd: 3, abil: ['regen', 'summon', 'poison', 'spikes'], minRoom: 5, art: [] },
 ];
 
 export const HERO_ART = ['\\ @', ' \\|\\', '  / \\'];

@@ -5,7 +5,7 @@ import {
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
 /** One knob on top of the calibrated curves: every room monster and boss is this much tougher and harder-hitting. */
-export const DIFF_SCALE = 1.1;
+export const DIFF_SCALE = 1;
 import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
 import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
@@ -48,7 +48,7 @@ export function day(date: string, diff?: number[]): Day {
   skills.sort((a, b) => price[a.id] - price[b.id]);
   const base: Stats = {
     ...BASE,
-    maxHp: rint(r, 36, 46), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 0, 2),
+    maxHp: rint(r, 50, 60), maxMp: rint(r, 10, 20), atk: rint(r, 5, 7), def: rint(r, 0, 2),
     mag: rint(r, 3, 7), res: rint(r, 0, 2), spd: rint(r, 8, 12),
     crit: rint(r, 0, 1), evade: rint(r, 0, 1),
   };
@@ -278,7 +278,7 @@ type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: nu
 export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const n = run.room + 1;
   const { stats: s, flags, fx, spec } = heroStats(run.day, run.owned);
-  // Allies: each pet is a body on the field with HP. Foes spread their blows across you and your standing allies.
+  // Allies: each pet is a body on the field with HP. Foes strike the weakest standing ally before they reach you.
   // A pet knocked out stops acting until the next room, where it comes back at full HP. Skeletons (Necromancer) don't come back.
   type Ally = { name: string; hp: number; maxHp: number; skel?: boolean };
   const allies: Ally[] = [], allyOf = new Map<HeroFx, Ally>();
@@ -287,7 +287,6 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     const a = { name: /^Your (\w+)/.exec(h.fx.say ?? '')?.[1] ?? 'pet', hp, maxHp: hp };
     allies.push(a); allyOf.set(h, a);
   }
-  let allyBlows = 0;
   if (run.pending || run.dead) throw new Error('fight: pick a reward first');
   const events: Ev[] = [];
   const foes = roomFoes(run.day, n);
@@ -882,12 +881,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); foeHex(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
     if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); return; }
     const ethereal = has(f, 'ethereal');
-    const up = allies.filter(a => a.hp > 0);
-    const k = up.length ? ++allyBlows % (up.length + 1) : 0; // blows go round you and each standing ally in turn
-    if (k > 0) {
-      const a = up[k - 1], d = Math.max(1, Math.round((ethereal ? f.mag : f.atk) * (has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 1.5 : 1)));
+    // Foes go for the unarmoured first: while any ally stands, blows land on the weakest one
+    const a = allies.filter(x => x.hp > 0).sort((x, y) => x.hp - y.hp)[0];
+    if (a) {
+      const d = Math.max(1, Math.round((ethereal ? f.mag : f.atk) * (has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 1.5 : 1)));
       a.hp -= d;
       ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} ${a.skel ? 'crumbles' : 'is knocked out until the next room'}.` : ''}`, i, -1, 0, ethereal);
+      if (a.hp <= 0 && !a.skel && cls === 'druid') { s.mag -= 1; ev('status', `Wild Pack: -1 MAG while your ${a.name} is down.`, -1, -1, -1, false, 'debuff'); }
       return;
     }
     if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }

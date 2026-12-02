@@ -1235,7 +1235,7 @@ function almanacHtml(page = almPage) {
     ['Execute', 'Foes below this share of their HP die at once.'],
     ['Reflect', 'A share of damage taken goes back to the attacker (max 6% of its HP per blow).'],
     ['Lifesteal', 'Heal a share of the weapon damage you deal.'],
-    ['Pets', 'Items and skills that act on their own each turn. Each pet is an ally with its own HP, and foes spread their blows across you and your allies. A pet knocked out stops acting, then comes back at full HP in the next room.'],
+    ['Pets', 'Items and skills that act on their own each turn. Each pet is an ally with its own HP. Foes go for the weakest standing ally before they reach you. A pet only works while it stands: knocked out, it stops acting, then comes back at full HP in the next room.'],
     ['Barrier', 'Soaks damage before HP. Gone after the battle. Poison, Bleed and other conditions slip past it, and a blow it fully soaks doesn\'t count as being hurt.'],
     ['Momentum', 'Kill fast: from round 3, every 2nd round another foe joins the fight (up to 3 more). Bosses call minions instead.'],
     ['Battle start', 'Happens before anyone acts. Its stat boosts last 5 turns.'],

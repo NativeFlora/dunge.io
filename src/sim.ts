@@ -109,6 +109,8 @@ export interface Foe {
   abil: Ability[]; boss: boolean; art: string[]; kind: string;
   /** Elite: tougher, and its hits leave this condition on you. */
   elite?: [HeroCond, number];
+  /** Its edge (see EDGE). */
+  edge?: Edge;
 }
 
 const BOSS_THREAT = 1250;
@@ -135,7 +137,8 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const sc = boss ? BOSS_SCALE : FOE_SCALE;
     f.hp = f.maxHp = Math.round(f.hp * sc); f.atk = Math.round(f.atk * sc); f.mag = Math.round(f.mag * sc);
     f.def = Math.round(f.def * sc); f.res = Math.round(f.res * sc); f.spd = Math.round(f.spd * FOE_SPD);
-    const e = EDGE[t.name], k = boss ? EDGE_BOSS : EDGE_ROOM;
+    const deep = n > DAILY_ROOMS, e = (deep ? INF_EDGE[t.name] : undefined) ?? EDGE[t.name], k = boss ? EDGE_BOSS : EDGE_ROOM;
+    f.edge = e; if (deep && INF_ABIL[t.name]) f.abil = [...f.abil, ...INF_ABIL[t.name]];
     if (e === 'atk') { f.atk = Math.round(f.atk * (1 + k)); f.mag = Math.round(f.mag * (1 + k)); }
     else if (e === 'def') { f.def = Math.round(f.def * (1 + 3 * k)) + Math.round(3 * k); f.res = Math.round(f.res * (1 + 3 * k)) + Math.round(3 * k); }
     else if (e === 'spd') f.spd = Math.round(f.spd * (1 + 1.5 * k));
@@ -296,16 +299,20 @@ export const isDmgSpell = (m: Mod) => !!m.flags?.some(f => { const x = f.startsW
 export const STARTER = 5;
 /** Each kind of foe's one edge: harder hits (ATK and MAG), thicker hide (DEF and RES), more speed, or a condition its blows
  *  leave on you, even ones your barrier or a ward blocks (an evade dodges it). Sized by EDGE_ROOM / EDGE_BOSS. */
-export const EDGE: Record<string, 'atk' | 'def' | 'spd' | HeroCond> = {
-  rat: 'spd', kobold: 'def', bat: 'bleed', jackal: 'atk', hobgoblin: 'def', 'goblin shaman': 'burn', snake: 'spd', orc: 'atk',
-  zombie: 'def', centaur: 'spd', troll: 'atk', wraith: 'chill', vampire: 'bleed',
-  skeleton: 'def', goblin: 'spd', drake: 'burn', spider: 'spd', snowman: 'def', sporeling: 'def', yeti: 'atk',
+/** Infinite mode (past room 5): more foes leave conditions. Edge swaps and extra abilities. */
+export const INF_EDGE: Record<string, Edge> = { bat: 'bleed', 'goblin shaman': 'burn', vampire: 'bleed', drake: 'burn' };
+export const INF_ABIL: Record<string, Ability[]> = { zombie: ['poison'] };
+export type Edge = 'atk' | 'def' | 'spd' | HeroCond;
+export const EDGE: Record<string, Edge> = {
+  rat: 'spd', kobold: 'def', bat: 'spd', jackal: 'atk', hobgoblin: 'def', 'goblin shaman': 'atk', snake: 'spd', orc: 'atk',
+  zombie: 'def', centaur: 'spd', troll: 'atk', wraith: 'chill', vampire: 'atk',
+  skeleton: 'def', goblin: 'spd', drake: 'def', spider: 'spd', snowman: 'def', sporeling: 'def', yeti: 'atk',
   'goblin king': 'atk', ogre: 'atk', xorn: 'spd', minotaur: 'spd', lich: 'atk', dragon: 'burn',
   deathknight: 'def', 'spider broodmother': 'spd', 'ice king': 'def', 'fungus hive': 'def',
 };
 /** Speedy room foes: this much of the usual hit and HP (fast but fragile). */
 export const SPEEDY_HIT = 0.4, SPEEDY_HP = 0.6;
-export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.1, BOSS_SCALE = 1, FOE_SPD = 1;
+export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.12, BOSS_SCALE = 1, FOE_SPD = 1;
 export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
@@ -809,7 +816,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
 
   const sting = (f: Foe) => { // a foe's edge condition: lands on blocked blows too, not on evades
-    const e = EDGE[f.kind]; if (!e || e === 'atk' || e === 'def' || e === 'spd') return;
+    const e = f.edge; if (!e || e === 'atk' || e === 'def' || e === 'spd') return;
     hex(e, e === 'mark' ? 1 : edgeStacks(f.boss ? EDGE_BOSS : EDGE_ROOM), f);
   };
   const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {

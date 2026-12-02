@@ -35,14 +35,11 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
 
 export function day(date: string, diff?: number[]): Day {
   const r = mulberry32(seedOf(date + ':day'));
-  const pile = shuffle(r, ITEMS), items = pile.slice(0, SHOP_SIZE.items);
-  // every shop stocks the basics: at least one weapon (ATK) and one piece of armour (DEF), swapped in from the shuffled pile
-  for (const need of [(m: Mod) => (m.stats?.atk ?? 0) >= 8 && !m.id.startsWith('w_'), (m: Mod) => (m.stats?.def ?? 0) >= 8 && !m.id.startsWith('w_')]) {
-    if (items.some(need)) continue;
-    const m = pile.slice(SHOP_SIZE.items).find(need), basic = (x: Mod) => (x.stats?.atk ?? 0) > 0 || (x.stats?.def ?? 0) > 0;
-    const j = items.map(basic).lastIndexOf(false);
-    if (m && j >= 0) items[j] = m;
-  }
+  // the first two slots are always a cheap weapon and a cheap armour: one of the STARTER cheapest of each
+  const cheapest = (ok: (m: Mod) => boolean) => ITEMS.filter(m => ok(m) && !m.id.startsWith('w_')).sort((a, b) => a.cost - b.cost || (a.id < b.id ? -1 : 1)).slice(0, STARTER);
+  const wpn0 = cheapest(m => (m.stats?.atk ?? 0) >= 5), arm0 = cheapest(m => (m.stats?.def ?? 0) >= 4);
+  const starters = [wpn0[Math.floor(r() * wpn0.length)], arm0[Math.floor(r() * arm0.length)]];
+  const items = shuffle(r, ITEMS.filter(m => !starters.includes(m))).slice(0, SHOP_SIZE.items - 2);
   items.sort((a, b) => a.cost - b.cost);
   const deck = shuffle(r, SKILLS), isSpell = (m: Mod) => !!m.flags?.some(f => f.startsWith('sp:'));
   const skills = deck.slice(0, SHOP_SIZE.skills);
@@ -53,13 +50,14 @@ export function day(date: string, diff?: number[]): Day {
   }
   skills.sort((a, b) => a.cost - b.cost);
   const price: Record<string, number> = {};
-  for (const m of [...items, ...skills]) price[m.id] = Math.max(1, Math.round(m.cost * (1 + PRICE_SWING * (2 * r() - 1))));
+  for (const m of [...starters, ...items, ...skills]) price[m.id] = Math.max(1, Math.round(m.cost * (1 + PRICE_SWING * (2 * r() - 1))));
   // weapons (ATK gear) are always priced in order of strength: more ATK costs strictly more
   const wpn = items.filter(m => (m.stats?.atk ?? 0) > 0);
   const byPower = [...wpn].sort((a, b) => (a.stats!.atk! - b.stats!.atk!) || (a.cost - b.cost));
   const ps = wpn.map(m => price[m.id]).sort((a, b) => a - b);
   byPower.forEach((m, i) => { const prev = i ? byPower[i - 1] : null; let p = ps[i]; if (prev) p = Math.max(p, price[prev.id] + (prev.stats!.atk! === m.stats!.atk! && prev.cost === m.cost ? 0 : 1)); price[m.id] = p; });
   items.sort((a, b) => price[a.id] - price[b.id]);
+  items.unshift(...starters);
   skills.sort((a, b) => price[a.id] - price[b.id]);
   const base: Stats = {
     ...BASE,
@@ -277,6 +275,8 @@ export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stat
 /** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
 const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
+/** The shop's first two slots draw from this many of the cheapest weapons (5+ ATK) and armours (4+ DEF). */
+export const STARTER = 5;
 /** Every starting shop stocks at least this many spells. */
 export const SHOP_SPELLS = 3;
 /** Allies. Pets: HP petHp + perRoom per room cleared. Skeletons: HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */

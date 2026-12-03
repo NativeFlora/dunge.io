@@ -539,7 +539,7 @@ function htmlTitle() {
   <section class="cta">
     <div class="purse">${img(coinSprite(), 'px sm')}<b>${run.gold}</b> gold <span class="sep"></span> ${img(starSprite(), 'px sm')}<b>${run.xp}</b> xp</div>
     ${readSave() ? `<div class="mute small">You have a run in progress (room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}). Starting a new one submits it as your score for today.</div>` : ''}
-    <div class="btns" style="margin-top:0">${readSave() ? '<button class="primary" data-act="resume">Continue delve</button>' : ''}<button class="${readSave() ? '' : 'primary'}" data-act="start">Enter as ${h(d.cls.name)}</button>${isRandom() ? `<button data-act="new">Back to today's delve</button>` : `<button data-act="random" data-tip="Preview a random day's dungeon. Unranked.">Random delve</button>`}</div>
+    <div class="btns" style="margin-top:0">${readSave() ? '<button class="primary" data-act="resume">Continue delve</button>' : ''}<button class="${readSave() ? '' : 'primary'}" data-act="start">Enter as ${h(d.cls.name)}</button><button data-act="menu">Back to menu</button></div>
     <div class="mute small">${isRandom() ? 'Random delves are practice and stay off the board.' : ranked ? 'Your first run today is ranked.' : 'Ranked run used today. This one is practice.'}${top && !isRandom() ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</div>
   </section>`;
 }
@@ -997,6 +997,7 @@ function castGlow(sp?: string) { byId('u-1')?.style.setProperty('--cc', sp ? spe
 /** Animate one battle. Returns false if interrupted. */
 async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
   skip = false; gone = new Set(); screen.classList.toggle('paused', paused);
+  if (speed > 2) { speed = 2; refreshCtl(); } // each fight starts at 2x at most
   shownKills = view.run.kills - events.filter(e => e.kind === 'kill').length;
   const log: string[] = [];
   const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
@@ -1310,18 +1311,21 @@ function act(a: string) {
 }
 /** Tooltip modes, cycled by the header button: 0 full (text in boxes, keywords link to the almanac), 1 the same text
  *  without links, 2 names only (no descriptions, no hover tips). */
+/** Settings live in a cookie; where cookies are blocked (sandboxed frames) localStorage stands in. */
+function getCookie(k: string): string | null { try { const m = document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]*)')); if (m) return decodeURIComponent(m[1]); } catch { /* blocked */ } return ls.get('cookie:' + k); }
+function setCookie(k: string, v: string) { try { document.cookie = `${k}=${encodeURIComponent(v)}; max-age=${60 * 60 * 24 * 400}; path=/; SameSite=Lax`; } catch { /* blocked */ } ls.set('cookie:' + k, v); }
 function setInfo(m: number) {
   tipMode = m;
   const cl = document.body.classList;
   cl.add('lite'); cl.toggle('notips', m === 2); cl.toggle('nolinks', m >= 1); cl.toggle('names', m === 2);
-  try { localStorage.setItem('dunge.tips', String(m)); } catch { /* private mode */ }
+  if (booted) setCookie('dunge_tips', String(m)); // only a choice the player made is remembered
   const b = document.getElementById('nav-info');
   if (b) { b.classList.toggle('on', m < 2); b.textContent = ['Tooltips: full', 'Tooltips: no links', 'Tooltips: names'][m]; }
   if (m === 2) cl.remove('tipsin');
   ui.querySelectorAll('.tipin').forEach(e => e.remove()); // rewritten by the next render, with or without links
   if (mode !== 'battle' && booted) render();
 }
-setInfo((() => { try { const v = localStorage.getItem('dunge.tips'); return v === '0' ? 2 : v === '1' || v === null ? 0 : Math.min(2, Math.max(0, +v || 0)); } catch { return 0; } })());
+setInfo((() => { const v = getCookie('dunge_tips'); return v === null ? 1 : Math.min(2, Math.max(0, +v || 0)); })()); // default: text without links
 
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
 function almanacHtml(page = almPage) {

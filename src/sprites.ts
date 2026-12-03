@@ -1,8 +1,6 @@
 import { NEW_SHAPES, NEW_SYMS } from './shapes';
-import { CHIBI_CLASS, CHIBI_MON, CHIBI_BOSS } from './chibi';
 import { NEW_ITEM_ART, NEW_SKILL_ART, MOD_ELEM, ELEM_COLOR } from './content';
 import { SKILLS, CLASSES, ITEMS, STATUS_INFO } from './data';
-import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
 import { kClass, kMonster, kItemTile, kSkillTile, SKILL_TILE, kSnap, kNpc } from './kenney';
 export { kNpc };
@@ -1299,18 +1297,10 @@ export function shapeSprite(shape: string, key: string): string {
   const url = kSnap(c).toDataURL(); cache.set(k, url); return url;
 }
 
-export function classSprite(id: string, color: string, unarmed = false): string {
-  const k = 'c:' + id + color + (unarmed ? ':u' : '');
-  if (cache.has(k)) return cache.get(k)!;
-  const spec = CLASS_FOLK[id] ?? CLASS_FOLK.rogue;
-  const url = kClass(id, unarmed) ?? folk({ ...spec, pal: { c: color, d: hexShade(color, -0.25), ...spec.pal } }).toDataURL();
-  cache.set(k, url); return url;
+/** Every class and monster has a pack sprite (kenney.ts caches them); unknown ids fall back to a stock one. */
+export function classSprite(id: string, _color?: string, unarmed = false): string {
+  return kClass(id, unarmed) ?? kClass('rogue', unarmed)!;
 }
-
 export function monsterSprite(name: string): string {
-  const k = 'm:' + name;
-  if (cache.has(k)) return cache.get(k)!;
-  const url = kMonster(name) ?? monsterFolk(name).toDataURL();
-  cache.set(k, url); return url;
+  return kMonster(name) ?? kMonster('rat')!;
 }
-const hexShade = (h: string, f: number) => { const [r, g, b] = hex(h), m = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 + f)))); return '#' + [m(r), m(g), m(b)].map(v => v.toString(16).padStart(2, '0')).join(''); };

@@ -129,7 +129,9 @@ function startMusic() {
 }
 function schedule() {
   if (!ctx || ctx.state !== 'running') return;
-  while (nextBar < ctx.currentTime + 1.2) { playBar(nextBar, bar++); nextBar += BAR; }
+  // muted (or at zero volume): keep the bar count moving so the music picks up in step, but build no notes
+  const silent = muted || (!touch && vol === 0);
+  while (nextBar < ctx.currentTime + 1.2) { if (!silent) playBar(nextBar, bar); bar++; nextBar += BAR; }
 }
 function playBar(t: number, n: number) {
   const ch = PROG[n % PROG.length], o = musicBus, c = ctx!;

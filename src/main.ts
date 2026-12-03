@@ -18,13 +18,17 @@ import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState,
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
 const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
-{ const r = document.documentElement.style; r.setProperty('--k-arena', `url(${kArena()})`); r.setProperty('--k-wall', `url(${kWall()})`); }
+// Not needed while the home field covers the page, so painted after the first frame (or on leaving home, if sooner).
+let backdrops = false;
+function paintBackdrops() { if (backdrops) return; backdrops = true; const r = document.documentElement.style; r.setProperty('--k-arena', `url(${kArena()})`); r.setProperty('--k-wall', `url(${kWall()})`); }
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
 const DATE = new URLSearchParams(location.search).get('date') ?? utcDate();
 
 // ---------- persistence ----------
 const mem: Record<string, string> = {};
+let boardRaw = "", boardParsed: Entry[] = [];
+let booted = false; // set once the boot code has run: until then nothing below the home field is drawn
 const ls = {
   get(k: string): string | null { try { return localStorage.getItem(k); } catch { return mem[k] ?? null; } },
   set(k: string, v: string) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} },
@@ -39,7 +43,7 @@ const store = {
     const n = HERO_NAMES[Math.floor(Math.random() * HERO_NAMES.length)]; ls.set('dungeio:name', n); return n;
   },
   set name(v: string) { ls.set('dungeio:name', v); },
-  board(): Entry[] { try { return JSON.parse(ls.get('dungeio:board:' + DATE) ?? '[]'); } catch { return []; } },
+  board(): Entry[] { const raw = ls.get('dungeio:board:' + DATE) ?? '[]'; if (raw !== boardRaw) { boardRaw = raw; try { boardParsed = JSON.parse(raw); } catch { boardParsed = []; } } return boardParsed; },
   save(e: Entry) { const b = this.board(); b.push(e); ls.set('dungeio:board:' + DATE, JSON.stringify(b)); },
 };
 
@@ -119,14 +123,28 @@ async function connect() {
 }
 /** Re-simulate an entry and keep it only if its claimed score is real. */
 /** Score at the end of the 5 daily rooms (or at death inside them). Infinite runs are re-simulated up to room 5. */
+const dailyMemo = new Map<string, number>();
 function withDaily(e: Entry): Entry {
   if (e.daily !== undefined) return e;
+  const mk = `${e.date}|${e.cls}|${e.at}|${e.score}|${e.choices.length}`, known = dailyMemo.get(mk);
+  if (known !== undefined) return { ...e, daily: known };
+  const out = dailyOf(e); dailyMemo.set(mk, out.daily!); return out;
+}
+/** Re-simulating an infinite run back to room 5 is a full replay, so withDaily remembers each answer. */
+function dailyOf(e: Entry): Entry {
   const cut = dailyCut(e.choices);
   if (e.rooms < DAILY_ROOMS || (e.rooms === DAILY_ROOMS && !e.dead && e.choices.length <= cut)) return { ...e, daily: e.score };
   const r = replay(e.date, e.cls, e.stages.slice(0, cut), e.choices.slice(0, cut), true);
   return { ...e, daily: typeof r === 'string' ? e.score : finalScore(r).total };
 }
+const verifiedMemo = new Map<string, Entry | null>();
+/** Each shared run is replayed once per page load, not on every board refresh. */
 function verified(e: any): Entry | null {
+  const k = JSON.stringify(e);
+  if (!verifiedMemo.has(k)) verifiedMemo.set(k, verify(e));
+  return verifiedMemo.get(k)!;
+}
+function verify(e: any): Entry | null {
   try {
     if (!e || e.date !== DATE || !Array.isArray(e.stages) || !Array.isArray(e.choices)) return null;
     const r = replay(DATE, String(e.cls), e.stages, e.choices, !e.dead);
@@ -294,8 +312,6 @@ function render() {
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   const hs = document.getElementById('hscore')!; const live = mode !== 'title' && !run.dead || mode === 'end';
   hs.innerHTML = mode === 'title' || mode === 'board' || mode === 'menu' ? '' : `<span class="hsl">score</span> <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
-  document.getElementById('nav-daily')!.classList.toggle('on', !isRandom());
-  document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
   inlineTips(ui);
@@ -415,7 +431,7 @@ const walkerSprite = () => { const c = CLASSES[Math.floor(Math.random() * CLASSE
 function drawHome() {
   const sc = homeScene(window.innerWidth, window.innerHeight);
   const me = myDaily(), top = boardEntries()[0];
-  homeEl.innerHTML = `<div class="hs-layer"><img class="hs-bg" src="${sc.url}" alt="" style="width:${sc.w * sc.scale}px;height:${sc.h * sc.scale}px"></div>
+  homeEl.innerHTML = `<div class="hs-layer"><canvas class="hs-bg" width="${sc.w}" height="${sc.h}" style="width:${sc.w * sc.scale}px;height:${sc.h * sc.scale}px"></canvas></div>
     <div class="home-sky" style="height:${Math.round(sc.sky * sc.scale * 0.8)}px">
       <h1 class="home-title">dunge<b>.</b>io</h1>
       <p class="home-sub">A new dungeon every day · ${DAILY_ROOMS} rooms · one boss · one ranked run</p>
@@ -425,6 +441,7 @@ function drawHome() {
       <button class="mbtn" data-home="menu">Menu</button>
       <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
     </div>`;
+  (homeEl.querySelector('.hs-bg') as HTMLCanvasElement).getContext('2d')!.putImageData(sc.img, 0, 0);
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);
 }
 /** Wait until a freshly drawn part of the page has its images decoded and has been painted once. */
@@ -448,6 +465,7 @@ let panning = false;
 /** Leave the field: show the game below, pan down to it, then drop the field from the page. */
 async function leaveHome(to: 'delve' | 'board' | 'new' | 'menu') {
   if (panning || homeEl.hidden) return; panning = true;
+  paintBackdrops();
   if (to === 'delve' && !readSave() && myDaily() && !isRandom()) to = 'menu'; // today's ranked run is done: Delve opens the menu
   if (to === 'board' || to === 'menu') { mode = to; render(); } else if (to === 'new' || !resumeSave()) preview(DATE);
   document.body.classList.remove('at-home'); // the game below only exists once you Delve
@@ -829,11 +847,13 @@ function addUnit(fo: Foe) {
 /** Too many foes for the room? Keep their size and overlap them like a crowd, staggered so names stay readable. */
 function fitArena(reset = false) {
   const stage = byId('a-stage'), side = stage?.querySelector<HTMLElement>('.side.f'); if (!stage || !side) return;
-  const box = stage.getBoundingClientRect(); if (!box.width) return;
   const units = [...side.querySelectorAll<HTMLElement>('.unit')];
   if (reset) { side.classList.remove('crowd'); units.forEach(u => (u.style.marginLeft = '')); }
+  // checked before any measuring: reading a box forces a layout, and this runs on every battle step
+  if (side.classList.contains('crowd') || units.length < 2) return;
+  const box = stage.getBoundingClientRect(); if (!box.width) return;
   const out = () => units.some(u => { if (u.classList.contains('gone')) return false; const r = u.getBoundingClientRect(); return r.top < box.top + 2 || r.bottom > box.bottom + 1 || r.left < box.left - 1 || r.right > box.right + 1; });
-  if (side.classList.contains('crowd') || units.length < 2 || !out()) return;
+  if (!out()) return;
   side.classList.add('crowd');
   const avail = side.getBoundingClientRect().width, widths = units.map(u => u.getBoundingClientRect().width);
   const total = widths.reduce((a, b) => a + b, 0);
@@ -1291,7 +1311,7 @@ function setInfo(m: number) {
   if (b) { b.classList.toggle('on', m < 2); b.textContent = ['Tooltips: full', 'Tooltips: no links', 'Tooltips: names'][m]; }
   if (m === 2) cl.remove('tipsin');
   ui.querySelectorAll('.tipin').forEach(e => e.remove()); // rewritten by the next render, with or without links
-  if (mode !== 'battle') render();
+  if (mode !== 'battle' && booted) render();
 }
 setInfo((() => { try { const v = localStorage.getItem('dunge.tips'); return v === '0' ? 2 : v === '1' || v === null ? 0 : Math.min(2, Math.max(0, +v || 0)); } catch { return 0; } })());
 
@@ -1410,9 +1430,7 @@ document.querySelector('header')!.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
   if (t.dataset.nav === 'info') { setInfo((tipMode + 1) % 3); return; }
-  if (t.dataset.nav === 'almanac') { toggleAlmanac(); return; }
-  token++; watching = null; rlOpen(false); infinite = false;
-  preview(t.dataset.nav === 'random' ? randomDate() : DATE); window.scrollTo(0, 0);
+  if (t.dataset.nav === 'almanac') toggleAlmanac();
 });
 ui.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
@@ -1505,6 +1523,8 @@ document.addEventListener('touchstart', e => {
 }, { passive: true });
 
 document.getElementById('date')!.textContent = DATE;
-render();
+// The game below the home field is drawn when you leave it (Delve, Menu), not at boot behind the field.
+booted = true;
 homeEl.hidden = false; document.body.classList.add("at-home"); drawHome();
+requestAnimationFrame(() => setTimeout(paintBackdrops, 0));
 setTimeout(connect, 0);

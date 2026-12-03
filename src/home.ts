@@ -6,6 +6,22 @@ import { KPAL } from './kenneydata';
 const P = KPAL;
 const rnd = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
+/** A pixel buffer with the two canvas calls the scene uses (opaque hex fills only). Drawing straight into memory and
+ *  putting it once is many times faster than one canvas fillRect per pixel. */
+class Pix {
+  buf: Uint32Array; private col = 0; private cache = new Map<string, number>();
+  constructor(public w: number, public h: number) { this.buf = new Uint32Array(w * h); }
+  set fillStyle(hex: string) {
+    let v = this.cache.get(hex);
+    if (v === undefined) { const n = parseInt(hex.slice(1, 7), 16); v = (0xff000000 | ((n & 0xff) << 16) | (n & 0xff00) | (n >>> 16)) >>> 0; this.cache.set(hex, v); }
+    this.col = v;
+  }
+  fillRect(x: number, y: number, w: number, h: number) {
+    const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y)), x1 = Math.min(this.w, Math.round(x + w)), y1 = Math.min(this.h, Math.round(y + h));
+    for (let yy = y0; yy < y1; yy++) this.buf.fill(this.col, yy * this.w + x0, yy * this.w + x1);
+  }
+}
+
 /** One drawn object: pixels collected here, then flushed with a 1px outline around the whole shape, like a sprite. */
 class Shape {
   px = new Map<number, string>();
@@ -15,18 +31,18 @@ class Shape {
     for (let y = Math.floor(-r / sy); y <= Math.ceil(r / sy); y++) for (let x = -Math.ceil(r); x <= Math.ceil(r); x++)
       if (x * x + (y * sy) ** 2 <= r * r + r * 0.6) this.set(cx + x, cy + y, col(Math.round(cx + x), Math.round(cy + y)));
   }
-  flush(c: CanvasRenderingContext2D, line: string | null = P.A, open = (_x: number, _y: number) => false) {
+  flush(c: Pix, line: string | null = P.A, open = (_x: number, _y: number) => false) {
+    const out = (x: number, y: number) => !this.px.has(y * 4096 + x) && !open(x, y);
     for (const [k, col] of this.px) {
-      const x = ((k % 4096) + 4096) % 4096 === k % 4096 ? k % 4096 : k % 4096, y = Math.floor(k / 4096), xx = k - y * 4096;
-      const edge = line && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !this.has(xx + dx, y + dy) && !open(xx + dx, y + dy));
-      c.fillStyle = edge ? line! : col; c.fillRect(xx, y, 1, 1); void x;
+      const y = Math.floor(k / 4096), x = k - y * 4096;
+      c.fillStyle = line && (out(x + 1, y) || out(x - 1, y) || out(x, y + 1) || out(x, y - 1)) ? line : col; c.fillRect(x, y, 1, 1);
     }
   }
 }
 
 /** The dungeon's door, as in the site logo: a studded plank door with a barred window in a dressed-stone arch,
  *  a torch on the wall to its left. (cx, base) is the door's bottom centre. Ported from scripts/logo.py. */
-function door(c: CanvasRenderingContext2D, cx: number, base: number) {
+function door(c: Pix, cx: number, base: number) {
   const ox = cx - 16, oy = base - 27, FLOOR = 27, L = 9, R = 22, top = 7, r = (R - L + 1) / 2, acy = top + r;
   const inside = (x: number, y: number, pad = 0) => !(x < L - pad || x > R + pad || y > FLOOR - 1) && (y >= acy || (x + 0.5 - 16) ** 2 + (y + 0.5 - acy) ** 2 <= (r + pad) ** 2);
   const g: Record<string, string> = {};
@@ -69,7 +85,7 @@ function door(c: CanvasRenderingContext2D, cx: number, base: number) {
   for (const [k, ch] of Object.entries(g)) { const [x, y] = k.split(',').map(Number); c.fillStyle = P[ch]; c.fillRect(ox + x, oy + y, 1, 1); }
 }
 
-export interface Scene { url: string; w: number; h: number; scale: number; way: [number, number][]; ground: number; sky: number }
+export interface Scene { img: ImageData; w: number; h: number; scale: number; way: [number, number][]; ground: number; sky: number }
 
 /** The scene: sky with long wispy clouds and pale far-off hills; brown peaks and one big mossy mountain; broadleaf
  *  trees and palms; boulders, bushes and flowers; a stone cliff with the dungeon door on the right; and a grass
@@ -85,8 +101,7 @@ function drawScene(vw: number, vh: number): Scene {
   const scale = Math.max(2, Math.round(Math.min(vh / 230, vw / 150)));
   const W = Math.ceil(vw / scale) + 1, H = Math.ceil(vh / scale) + 1;
   const ground = Math.round(H * 0.7), sky = Math.round(H * 0.42);
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const c = cv.getContext('2d')!;
+  const c = new Pix(W, H);
   const narrow = W < 200;
 
   // sky: flat bands, lighter toward the ground
@@ -271,7 +286,7 @@ function drawScene(vw: number, vh: number): Scene {
   }
 
   const way: [number, number][] = [[-10, ground], [doorX, ground]];
-  return { url: cv.toDataURL(), w: W, h: H, scale, way, ground, sky };
+  return { img: new ImageData(new Uint8ClampedArray(c.buf.buffer as ArrayBuffer), W, H), w: W, h: H, scale, way, ground, sky };
 }
 
 /** Keep a few adventurers (2-3 on screen) walking the path into the dungeon until the scene leaves the page. */
@@ -285,7 +300,7 @@ export function startWalkers(layer: HTMLElement, sc: Scene, sprite: () => string
   };
   const SPEED = 14; // art px per second
   const gap = () => (total / SPEED / 2.5) * (0.75 + Math.random() * 0.5); // ~2.5 on the path at once
-  type Walker = { el: HTMLImageElement; d: number };
+  type Walker = { el: HTMLImageElement; d: number; t?: string; z?: string; o?: string };
   const walkers: Walker[] = [];
   const add = (d: number) => {
     const el = document.createElement('img'); el.className = 'walker'; el.src = sprite(); el.alt = '';
@@ -302,9 +317,11 @@ export function startWalkers(layer: HTMLElement, sc: Scene, sprite: () => string
       const w = walkers[i]; w.d += SPEED * dt;
       if (w.d >= total) { w.el.remove(); walkers.splice(i, 1); continue; }
       const [x, y] = at(w.d), left = total - w.d, bob = Math.floor(w.d / 4) % 2;
-      w.el.style.transform = `translate(${Math.round(x * sc.scale)}px, ${Math.round((y - bob) * sc.scale)}px) translate(-50%, -88%)`;
-      w.el.style.zIndex = String(Math.round(y));
-      w.el.style.opacity = left < 14 ? String(Math.max(0, left / 14)) : '1';
+      // write only what changed: each style write costs a style recalc
+      const t = `translate(${Math.round(x * sc.scale)}px, ${Math.round((y - bob) * sc.scale)}px) translate(-50%, -88%)`, z = String(Math.round(y)), o = left < 14 ? (Math.max(0, left / 14)).toFixed(2) : '1';
+      if (t !== w.t) w.el.style.transform = w.t = t;
+      if (z !== w.z) w.el.style.zIndex = w.z = z;
+      if (o !== w.o) w.el.style.opacity = w.o = o;
     }
     requestAnimationFrame(frame);
   };

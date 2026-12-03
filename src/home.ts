@@ -74,7 +74,14 @@ export interface Scene { url: string; w: number; h: number; scale: number; way: 
 /** The scene: sky with long wispy clouds and pale far-off hills; brown peaks and one big mossy mountain; broadleaf
  *  trees and palms; boulders, bushes and flowers; a stone cliff with the dungeon door on the right; and a grass
  *  line over a cobbled cross-section of earth (the buttons sit in it). `ground` is the walking line. */
+const sceneCache = new Map<string, Scene>();
+/** The field is redrawn only when the window size changes (drawing it takes a noticeable moment on big screens). */
 export function homeScene(vw: number, vh: number): Scene {
+  const key = `${vw}x${vh}`;
+  if (!sceneCache.has(key)) sceneCache.set(key, drawScene(vw, vh));
+  return sceneCache.get(key)!;
+}
+function drawScene(vw: number, vh: number): Scene {
   const scale = Math.max(2, Math.round(Math.min(vh / 230, vw / 150)));
   const W = Math.ceil(vw / scale) + 1, H = Math.ceil(vh / scale) + 1;
   const ground = Math.round(H * 0.7), sky = Math.round(H * 0.42);

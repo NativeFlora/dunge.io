@@ -162,6 +162,7 @@ function boardEntries(): Entry[] {
   return all.filter(e => !(hidePractice && e.ranked === false)).filter(e => !showInfinite || e.rooms > DAILY_ROOMS || (e.rooms === DAILY_ROOMS && e.dead)).sort((a, b) => key(b) - key(a));
 }
 let showInfinite = false;
+let tipMode = 0;
 let hidePractice = ls.get('dungeio:hidePractice') === '1';
 /** Today's ranked run from this browser, if it's been played. */
 function myDaily(): Entry | null { const e = store.board().find(x => x.ranked); return e ? withDaily({ ...e, mine: true }) : null; }
@@ -239,7 +240,7 @@ const KW_COL: Record<string, string> = {};
   for (const r of REACTIONS) KW_COL[r[0]] = REACT_COLOR[r[0]] ?? '#feae34';
   Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#a8b6cc', MAG: '#d176d0', RES: '#5ab8e8', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#6a9cff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#ff6a55', Rest: '#43c08a', Revive: '#ff706d', Spell: '#b08cff' });
 }
-Object.assign(KW_COL, { Splash: '#c0cbdc', Lifesteal: '#ff5a6a', Overkill: '#ff6a55', Battered: '#a8b6cc', 'Battle start': '#feae34', XP: '#8ac0d8', Gold: '#e8b830' });
+Object.assign(KW_COL, { Splash: '#c0cbdc', Lifesteal: '#ff5a6a', Overkill: '#ff6a55', Battered: '#a8b6cc', 'Battle start': '#feae34', 'On kill': '#feae34', XP: '#8ac0d8', Gold: '#e8b830' });
 const KW_RE = new RegExp(`\\b(${Object.keys(KW_COL).sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
 /** Where a keyword is explained in the almanac: [page, entry]. Clicking a highlighted keyword opens it there. */
 const almSlug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -257,7 +258,7 @@ const KW_ALM: Record<string, [string, string]> = {};
     Battered: t('Battered'), 'Battle start': t('Battle start'), gold: t('Gold'), Gold: t('Gold'), XP: t('XP') });
 }
 /** Escape, then colour every keyword; the ones the almanac explains are links to their entry. */
-const paintText = (s: string) => h(s).replace(KW_RE, w => { const a = KW_ALM[w]; return `<span class="kw${a ? ' lk' : ''}" style="--kc:${KW_COL[w]}"${a ? ` data-k="${a[0]}:${a[1]}" role="link" tabindex="0"` : ''}>${w}</span>`; });
+const paintText = (s: string) => h(s).replace(KW_RE, w => { const a = tipMode === 0 ? KW_ALM[w] : undefined; /* links only in the full tooltip mode */ return `<span class="kw${a ? ' lk' : ''}" style="--kc:${KW_COL[w]}"${a ? ` data-k="${a[0]}:${a[1]}" role="link" tabindex="0"` : ''}>${w}</span>`; });
 const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
 const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
 const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
@@ -412,6 +413,11 @@ function drawHome() {
     </div>`;
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);
 }
+/** Wait until a freshly drawn part of the page has its images decoded and has been painted once. */
+async function settle(root: HTMLElement) {
+  await Promise.all([...root.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+}
 /** Smoothly scroll the window to y over ms, easing in and out. */
 function pan(y: number, ms = 1000) {
   return new Promise<void>(res => {
@@ -431,6 +437,7 @@ async function leaveHome(to: 'delve' | 'board' | 'new') {
   if (to === 'board') { mode = 'board'; render(); } else if (to === 'new' || !resumeSave()) preview(DATE);
   document.body.classList.remove('at-home'); // the game below only exists once you Delve
   sfx('room');
+  await settle(ui); // paint the page below before moving, so the pan doesn't stutter on its first frames
   await pan(homeEl.offsetHeight, 1100);
   homeEl.hidden = true; homeEl.innerHTML = '';
   window.scrollTo(0, 0); panning = false;
@@ -439,14 +446,17 @@ async function leaveHome(to: 'delve' | 'board' | 'new') {
 async function goHome() {
   if (panning) return;
   keepName(); token++; watching = null; rlOpen(false); infinite = false; paused = false; view = { run, name };
-  if (mode !== 'title' || isRandom()) preview(DATE);
-  if (!homeEl.hidden) { pan(0, 600); return; }
+  const reset = () => { if (mode !== 'title' || isRandom()) preview(DATE); };
+  if (!homeEl.hidden) { reset(); pan(0, 600); return; }
   panning = true;
-  window.scrollTo(0, 0);
+  // the screen you leave stays put while the field slides in above it; it resets to the delve start once out of sight
+  const y = window.scrollY;
   homeEl.hidden = false; drawHome();
-  window.scrollTo(0, homeEl.offsetHeight);
-  await pan(0, 1000); panning = false;
+  window.scrollTo(0, homeEl.offsetHeight + y);
+  await settle(homeEl);
+  await pan(0, 1000 + Math.min(400, y / 2)); panning = false;
   document.body.classList.add('at-home');
+  reset();
 }
 homeEl.addEventListener('click', e => { const t = (e.target as HTMLElement).closest('[data-home]') as HTMLElement | null; if (t) leaveHome(t.dataset.home as 'delve' | 'board' | 'new'); });
 let homeResize = 0;
@@ -1253,14 +1263,20 @@ function act(a: string) {
   else if (k === 'watchsel') { const b = boardEntries(); const e = (picked && b.find(x => x.at === picked!.at && x.score === picked!.score)) || myDaily() || b[0]; if (e) watch(e); }
   else if (k === 'board') { mode = 'board'; render(); window.scrollTo(0, 0); }
 }
-function setInfo(on: boolean) {
-  document.body.classList.add('lite'); document.body.classList.toggle('notips', !on);
-  try { localStorage.setItem('dunge.tips', on ? '1' : '0'); } catch { /* private mode */ }
-  const b = document.getElementById('nav-info'); if (b) { b.classList.toggle('on', on); b.textContent = on ? 'Tooltips: on' : 'Tooltips: off'; }
-  if (!on) document.body.classList.remove('tipsin');
-  if (typeof ui !== 'undefined' && mode !== 'battle') render();
+/** Tooltip modes, cycled by the header button: 0 full (text in boxes, keywords link to the almanac), 1 the same text
+ *  without links, 2 names only (no descriptions, no hover tips). */
+function setInfo(m: number) {
+  tipMode = m;
+  const cl = document.body.classList;
+  cl.add('lite'); cl.toggle('notips', m === 2); cl.toggle('nolinks', m >= 1); cl.toggle('names', m === 2);
+  try { localStorage.setItem('dunge.tips', String(m)); } catch { /* private mode */ }
+  const b = document.getElementById('nav-info');
+  if (b) { b.classList.toggle('on', m < 2); b.textContent = ['Tooltips: full', 'Tooltips: no links', 'Tooltips: names'][m]; }
+  if (m === 2) cl.remove('tipsin');
+  ui.querySelectorAll('.tipin').forEach(e => e.remove()); // rewritten by the next render, with or without links
+  if (mode !== 'battle') render();
 }
-setInfo((() => { try { return localStorage.getItem('dunge.tips') !== '0'; } catch { return true; } })());
+setInfo((() => { try { const v = localStorage.getItem('dunge.tips'); return v === '0' ? 2 : v === '1' || v === null ? 0 : Math.min(2, Math.max(0, +v || 0)); } catch { return 0; } })());
 
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
 function almanacHtml(page = almPage) {
@@ -1334,6 +1350,7 @@ function openAlmanacAt(page: string, slug: string) {
 }
 // highlighted keywords anywhere (boxes, tooltips, the almanac itself) open their almanac entry
 const kwOpen = (e: Event) => {
+  if (tipMode !== 0) return;
   const k = (e.target as HTMLElement).closest?.('.kw[data-k]') as HTMLElement | null; if (!k) return;
   if (e instanceof KeyboardEvent && e.key !== 'Enter' && e.key !== ' ') return;
   e.preventDefault(); e.stopPropagation();
@@ -1375,7 +1392,7 @@ document.querySelector('header')!.addEventListener('click', e => {
   if ((e.target as HTMLElement).closest('.logo')) { e.preventDefault(); goHome(); return; }
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
-  if (t.dataset.nav === 'info') { setInfo(document.body.classList.contains('notips')); return; }
+  if (t.dataset.nav === 'info') { setInfo((tipMode + 1) % 3); return; }
   if (t.dataset.nav === 'almanac') { toggleAlmanac(); return; }
   token++; watching = null; rlOpen(false); infinite = false;
   preview(t.dataset.nav === 'random' ? randomDate() : DATE); window.scrollTo(0, 0);

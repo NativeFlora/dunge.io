@@ -206,11 +206,24 @@ function htmlBoard() {
       <p class="mute small">Tap a name to see the run, or ▶ to watch it. Click the arena or press Space to pause.</p>
     </div>
   </section>
-  <section class="btns center"><button class="primary" data-act="home">Back</button></section>`;
+  <section class="btns center"><button class="primary" data-act="menu">Back</button></section>`;
+}
+/** The menu: where Delve leads once today's ranked run is done, and the Menu button under Delve at any time. */
+function htmlMenu() {
+  const me = myDaily(), sv = readSave();
+  const item = (act: string, label: string, note: string, off = false) =>
+    `<button class="menu-i${off ? ' off' : ''}" ${off ? 'disabled' : `data-act="${act}"`}><b>${label}</b><span>${note}</span></button>`;
+  return `<section class="menu-page">
+    <h1>Menu</h1>
+    ${item('daily', sv && !isRandom() ? 'Continue daily' : 'Daily', sv ? `Run in progress, room ${sv.choices.length - lifeStart(sv.choices) + 1}.` : me ? `Ranked run done: ${(me.daily ?? me.score).toLocaleString()}. Delve again for practice.` : `Today's dungeon. Your first run is ranked.`)}
+    ${item('board', 'Leaderboard', me ? "Today's ranked runs. Watch any of them." : 'Opens once your daily run is done.', !me)}
+    ${item('random', 'Random', 'A random day\'s dungeon. Unranked practice.')}
+    ${item('vs', 'Vs', 'Coming soon…', true)}
+  </section>`;
 }
 
 // ---------- state ----------
-type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'rise' | 'end' | 'board';
+type Mode = 'title' | 'shop' | 'npc' | 'battle' | 'choice' | 'victory' | 'rise' | 'end' | 'board' | 'menu';
 let mode: Mode = 'title';
 let run: Run = newRun(DATE);
 let name = store.name;
@@ -276,11 +289,11 @@ function render() {
   screen.style.display = pre ? '' : 'none';
   ui.style.display = pre ? 'none' : '';
   if (pre) return;
-  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, rise: htmlRise, end: htmlEnd, board: htmlBoard } as Record<string, () => string>)[mode]();
+  ui.innerHTML = ({ title: htmlTitle, shop: htmlShop, npc: htmlNpc, choice: htmlChoice, victory: htmlVictory, rise: htmlRise, end: htmlEnd, board: htmlBoard, menu: htmlMenu } as Record<string, () => string>)[mode]();
   ui.dataset.mode = mode;
   document.getElementById('date')!.textContent = isRandom() ? 'random delve' : DATE;
   const hs = document.getElementById('hscore')!; const live = mode !== 'title' && !run.dead || mode === 'end';
-  hs.innerHTML = mode === 'title' || mode === 'board' ? '' : `<span class="hsl">score</span> <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
+  hs.innerHTML = mode === 'title' || mode === 'board' || mode === 'menu' ? '' : `<span class="hsl">score</span> <b>${finalScore(run).total.toLocaleString()}</b>`; hs.style.display = live || mode !== 'title' ? '' : 'none';
   document.getElementById('nav-daily')!.classList.toggle('on', !isRandom());
   document.getElementById('nav-random')!.classList.toggle('on', isRandom());
   if (mode === 'title') { const n = document.getElementById('name') as HTMLInputElement; n.value = name; }
@@ -408,7 +421,8 @@ function drawHome() {
       <p class="home-sub">A new dungeon every day · ${DAILY_ROOMS} rooms · one boss · one ranked run</p>
     </div>
     <div class="home-earth" style="top:${Math.round((sc.ground + 8) * sc.scale)}px">
-      <div class="home-btns">${readSave() ? `<button class="delve" data-home="delve">Continue delve</button><button class="lbtn" data-home="new" data-tip="Start over. Your saved run is submitted as today's score.">New delve</button>` : '<button class="delve" data-home="delve">Delve</button>'}${me ? '<button class="lbtn" data-home="board">Leaderboard</button>' : ''}</div>
+      <div class="home-btns">${readSave() ? `<button class="delve" data-home="delve">Continue delve</button><button class="lbtn" data-home="new" data-tip="Start over. Your saved run is submitted as today's score.">New delve</button>` : '<button class="delve" data-home="delve">Delve</button>'}</div>
+      <button class="mbtn" data-home="menu">Menu</button>
       <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
     </div>`;
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);
@@ -432,9 +446,10 @@ function pan(y: number, ms = 1000) {
 }
 let panning = false;
 /** Leave the field: show the game below, pan down to it, then drop the field from the page. */
-async function leaveHome(to: 'delve' | 'board' | 'new') {
+async function leaveHome(to: 'delve' | 'board' | 'new' | 'menu') {
   if (panning || homeEl.hidden) return; panning = true;
-  if (to === 'board') { mode = 'board'; render(); } else if (to === 'new' || !resumeSave()) preview(DATE);
+  if (to === 'delve' && !readSave() && myDaily() && !isRandom()) to = 'menu'; // today's ranked run is done: Delve opens the menu
+  if (to === 'board' || to === 'menu') { mode = to; render(); } else if (to === 'new' || !resumeSave()) preview(DATE);
   document.body.classList.remove('at-home'); // the game below only exists once you Delve
   sfx('room');
   await settle(ui); // paint the page below before moving, so the pan doesn't stutter on its first frames
@@ -458,7 +473,7 @@ async function goHome() {
   document.body.classList.add('at-home');
   reset();
 }
-homeEl.addEventListener('click', e => { const t = (e.target as HTMLElement).closest('[data-home]') as HTMLElement | null; if (t) leaveHome(t.dataset.home as 'delve' | 'board' | 'new'); });
+homeEl.addEventListener('click', e => { const t = (e.target as HTMLElement).closest('[data-home]') as HTMLElement | null; if (t) leaveHome(t.dataset.home as 'delve' | 'board' | 'new' | 'menu'); });
 let homeResize = 0;
 window.addEventListener('resize', () => { if (homeEl.hidden || panning) return; clearTimeout(homeResize); homeResize = window.setTimeout(drawHome, 200); });
 
@@ -1220,7 +1235,7 @@ function htmlEnd() {
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
     `}</div>
   </section>
-  <section class="btns center"><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><span id="copied" class="mute small"></span></section>`;
+  <section class="btns center"><button class="primary" data-act="menu">Menu</button><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><span id="copied" class="mute small"></span></section>`;
 }
 function shareText() {
   const b = lifeStart(run.choices), ch = run.choices.slice(b);
@@ -1254,6 +1269,8 @@ function act(a: string) {
   else if (k === 'hideprac') { hidePractice = !hidePractice; ls.set('dungeio:hidePractice', hidePractice ? '1' : '0'); render(); }
   else if (k === 'new') preview(DATE);
   else if (k === 'home') goHome();
+  else if (k === 'menu') { token++; watching = null; rlOpen(false); infinite = false; mode = 'menu'; render(); window.scrollTo(0, 0); }
+  else if (k === 'daily') { if (!resumeSave()) preview(DATE); window.scrollTo(0, 0); }
   else if (k === 'random') preview(randomDate());
   else if (k === 'copy') copyShare();
   else if (k === 'watch') { const top = boardEntries()[0]; if (top) watch(top); }

@@ -1165,7 +1165,7 @@ function htmlRise() {
   <section class="hero-band lose"><h1>Slain by ${h(run.killer)}</h1>
   <p class="lede">${h(name)} fell in room ${run.room + 1}. The phylactery still pulses.</p></section>
   <section class="card center">
-    <p>Rise again at Mumble's shop with everything you carry: ${run.owned.items.length + run.owned.skills.length} items and skills, level ${levelOf(run)}, <b>${run.gold}</b> gold and <b>${run.xp}</b> xp (no new gold or xp). Rooms start over from room 1, and only the new life scores.</p>
+    <p>Rise again at Mumble's shop with everything you carry, one level higher: ${run.owned.items.length + run.owned.skills.length} items and skills, level ${levelOf(run)} → ${Math.min(MAX_LEVEL, levelOf(run) + 1)}, <b>${run.gold}</b> gold and <b>${run.xp}</b> xp (no new gold or xp). Rooms start over from room 1, and only the new life scores.</p>
     <p>Stay dead and you bank <b>${finalScore(run).total.toLocaleString()}</b>.</p>
     <div class="btns"><button class="primary" data-act="rise">Rise again</button><button data-act="fin">Stay dead</button></div>
   </section>`;

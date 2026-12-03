@@ -4,7 +4,6 @@ import { NEW_ITEM_ART, NEW_SKILL_ART, MOD_ELEM, ELEM_COLOR } from './content';
 import { SKILLS, CLASSES, ITEMS, STATUS_INFO } from './data';
 import { folk, CLASS_FOLK, monsterFolk } from './folk';
 import { SPELL_MASKS, SPELL_ICON, RAMP } from './spellart';
-import { BRIGHT_CLASS, BRIGHT_MON } from './bright';
 import { kClass, kMonster, kItemTile, kSkillTile, SKILL_TILE, kSnap, kNpc } from './kenney';
 export { kNpc };
 // Pixel sprites with voxel-style shading (outline, lit top edge, shaded bottom edge, 1px extrusion).
@@ -1300,22 +1299,7 @@ export function shapeSprite(shape: string, key: string): string {
   const url = kSnap(c).toDataURL(); cache.set(k, url); return url;
 }
 
-/** Art style for heroes and monsters: the bright 32px pxl skin (art/bright) or the classic pack look. */
-let bright = true;
-export const isBright = () => bright;
-/** Switch the skin and return a map from each old sprite URL on screen to its new one. */
-export function setBright(on: boolean): Map<string, string> {
-  const swap = new Map<string, string>();
-  const pairs: [string, string][] = [];
-  for (const id in BRIGHT_CLASS) pairs.push(['c', id]); for (const n in BRIGHT_MON) pairs.push(['m', n]);
-  const before = pairs.map(([t, n]) => t === 'c' ? classSprite(n, CLASS_COLOR[n] ?? '#888') : monsterSprite(n));
-  bright = on;
-  pairs.forEach(([t, n], i) => swap.set(before[i], t === 'c' ? classSprite(n, CLASS_COLOR[n] ?? '#888') : monsterSprite(n)));
-  return swap;
-}
-const CLASS_COLOR: Record<string, string> = Object.fromEntries(CLASSES.map(c => [c.id, c.color]));
 export function classSprite(id: string, color: string, unarmed = false): string {
-  if (bright && BRIGHT_CLASS[id]) return BRIGHT_CLASS[id];
   const k = 'c:' + id + color + (unarmed ? ':u' : '');
   if (cache.has(k)) return cache.get(k)!;
   const spec = CLASS_FOLK[id] ?? CLASS_FOLK.rogue;
@@ -1324,7 +1308,6 @@ export function classSprite(id: string, color: string, unarmed = false): string 
 }
 
 export function monsterSprite(name: string): string {
-  if (bright && BRIGHT_MON[name]) return BRIGHT_MON[name];
   const k = 'm:' + name;
   if (cache.has(k)) return cache.get(k)!;
   const url = kMonster(name) ?? monsterFolk(name).toDataURL();

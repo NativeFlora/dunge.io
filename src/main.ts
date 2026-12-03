@@ -7,7 +7,7 @@ import {
 import { hashStr, utcDate } from './rng';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
-import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
+import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc, setBright, isBright } from './sprites';
 import { BOONS, boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 
@@ -1276,6 +1276,15 @@ function setInfo(m: number) {
   ui.querySelectorAll('.tipin').forEach(e => e.remove()); // rewritten by the next render, with or without links
   if (mode !== 'battle') render();
 }
+/** Art skin, toggled by the header button: bright (the 32px pxl heroes and monsters) or classic. Swaps sprites in place. */
+function setArt(on: boolean) {
+  const swap = setBright(on);
+  try { localStorage.setItem('dunge.art', on ? 'bright' : 'classic'); } catch { /* private mode */ }
+  const b = document.getElementById('nav-art');
+  if (b) { b.classList.toggle('on', on); b.textContent = on ? 'Bright' : 'Classic'; }
+  document.querySelectorAll('img').forEach(im => { const n = swap.get(im.getAttribute('src') ?? ''); if (n) im.src = n; });
+}
+setArt((() => { try { return localStorage.getItem('dunge.art') !== 'classic'; } catch { return true; } })());
 setInfo((() => { try { const v = localStorage.getItem('dunge.tips'); return v === '0' ? 2 : v === '1' || v === null ? 0 : Math.min(2, Math.max(0, +v || 0)); } catch { return 0; } })());
 
 // ---------- almanac: definitions of conditions, reactions, combos and terms ----------
@@ -1393,6 +1402,7 @@ document.querySelector('header')!.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-nav]') as HTMLElement | null;
   if (!t) return;
   if (t.dataset.nav === 'info') { setInfo((tipMode + 1) % 3); return; }
+  if (t.dataset.nav === 'art') { setArt(!isBright()); return; }
   if (t.dataset.nav === 'almanac') { toggleAlmanac(); return; }
   token++; watching = null; rlOpen(false); infinite = false;
   preview(t.dataset.nav === 'random' ? randomDate() : DATE); window.scrollTo(0, 0);

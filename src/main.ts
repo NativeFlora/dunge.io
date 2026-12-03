@@ -20,7 +20,14 @@ const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k ===
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
 // Not needed while the home field covers the page, so painted after the first frame (or on leaving home, if sooner).
 let backdrops = false;
-function paintBackdrops() { if (backdrops) return; backdrops = true; const r = document.documentElement.style; r.setProperty('--k-arena', `url(${kArena()})`); r.setProperty('--k-wall', `url(${kWall()})`); }
+let backdropsReady: Promise<unknown> = Promise.resolve();
+/** Paint the pack backdrops and decode them, so the first frame that shows them doesn't have to. */
+function paintBackdrops() {
+  if (backdrops) return; backdrops = true;
+  const urls = [kArena(), kWall()], r = document.documentElement.style;
+  r.setProperty('--k-arena', `url(${urls[0]})`); r.setProperty('--k-wall', `url(${urls[1]})`);
+  backdropsReady = Promise.all(urls.map(u => { const i = new Image(); i.src = u; return i.decode().catch(() => {}); }));
+}
 const screen = document.getElementById('screen') as HTMLDivElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
 const DATE = new URLSearchParams(location.search).get('date') ?? utcDate();
@@ -446,7 +453,8 @@ function drawHome() {
 }
 /** Wait until a freshly drawn part of the page has its images decoded and has been painted once. */
 async function settle(root: HTMLElement) {
-  await Promise.all([...root.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+  void root.offsetHeight; // lay the new page out now, not on the pan's first frame
+  await Promise.all([backdropsReady, ...[...root.querySelectorAll('img')].map(i => i.decode().catch(() => {}))]);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 }
 /** Smoothly scroll the window to y over ms, easing in and out. */

@@ -210,7 +210,7 @@ img.char { filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)); }
 .foe.big .spr { width: clamp(110px, 22vw, 180px); } .foe.big .shadow { width: clamp(90px, 16vw, 140px); } .foe .pop { top: 34px; }
 .shadow { width: clamp(44px, 8vw, 72px); height: 8px; margin-top: -4px; border-radius: 50%; background: rgba(0,0,0,.5); }
 @keyframes bob { 50% { transform: translateY(-3px); } }
-.unit.cast .spr { filter: drop-shadow(0 0 10px #b49bff) drop-shadow(0 0 4px #fff); }
+.unit.cast .spr { filter: drop-shadow(0 0 10px var(--cc, #b49bff)) drop-shadow(0 0 4px #fff); }
 .unit.hit .spr { filter: brightness(2.4) saturate(0) drop-shadow(0 0 6px #f87171); animation: shake var(--t) linear; }
 @keyframes shake { 25% { translate: -3px 0; } 75% { translate: 3px 0; } }
 .unit.dying { opacity: .3; transform: scale(.85); } .unit.gone { opacity: 0; transform: scale(.6) translateY(10px); }
@@ -670,6 +670,8 @@ body.replaying #screen{margin:0;max-width:none}
 /* on the field there is nothing below to scroll to: only Delve goes down */
 body.at-home{overflow:hidden}
 body.at-home > header, body.at-home > main, body.at-home > footer{display:none !important}
+/* the page below the field is always at least a screen tall, so a pan to a short page (the menu) can reach its end */
+body > main{min-height:100vh;min-height:100svh;box-sizing:border-box}
 #home .hs-layer{position:absolute;inset:0;z-index:0}
 #home .hs-bg{position:absolute;left:0;top:0;image-rendering:pixelated;max-width:none}
 #home .walker{position:absolute;left:0;top:0;image-rendering:pixelated;pointer-events:none;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35))}
@@ -691,10 +693,22 @@ body.at-home > header, body.at-home > main, body.at-home > footer{display:none !
 #home button.delve:active{transform:translate(3px,3px);box-shadow:inset 4px 4px 0 #52607c,inset -4px -4px 0 #c0cbdc,2px 2px 0 #000 !important}
 .home-note{margin:0;font-size:14px;color:#fff6dc;text-shadow:2px 2px 0 #3f2631;background:rgba(40,20,14,.6);padding:4px 10px;max-width:560px}
 .home-note b{color:#fee761}
-.logo{cursor:pointer;display:inline-flex;align-items:center;gap:10px}
+.logo{cursor:pointer;display:inline-flex;align-items:center;gap:10px;padding:4px 12px 4px 6px;border:2px solid rgba(255,246,220,.35);box-shadow:2px 2px 0 rgba(0,0,0,.35);background:rgba(0,0,0,.12)}
+.logo:hover{border-color:rgba(255,246,220,.7);background:rgba(0,0,0,.22)}
 .logo-ic{width:36px;height:36px;image-rendering:pixelated;filter:drop-shadow(2px 2px 0 rgba(0,0,0,.35))}
-@media (max-width:600px){.logo-ic{width:26px;height:26px}.logo{gap:6px}}
+@media (max-width:600px){.logo-ic{width:26px;height:26px}.logo{gap:6px;padding:2px 8px 2px 4px}}
 body.lite .home-cta p.lede, body.lite .home-cta p.mute{display:block !important}
+
+
+/* menu: Daily, Leaderboard, Random, Vs */
+.menu-page{max-width:460px;margin:24px auto 0;display:grid;gap:14px}
+.menu-page h1{text-align:center;margin:0 0 6px}
+.menu-i{display:grid !important;gap:6px;text-align:left;padding:16px 20px !important;min-height:0 !important;width:100%}
+.menu-i b{font:700 clamp(20px,4vw,26px)/1 Silkscreen,monospace;letter-spacing:3px}
+.menu-i span{font-size:13px;opacity:.85;text-transform:none;letter-spacing:0}
+.menu-i.off{opacity:.45;filter:grayscale(1);cursor:not-allowed}
+#home button.mbtn{font:700 13px/1 Silkscreen,monospace !important;letter-spacing:3px;padding:8px 18px !important;min-height:0 !important;color:#fff6dc !important;background:rgba(28,24,38,.7) !important;border:3px solid #000 !important;border-radius:0 !important;box-shadow:3px 3px 0 #000 !important}
+#home button.mbtn:hover{background:rgba(60,50,80,.85) !important}
 
 /* almanac reactions: one tidy card each */
 .rx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:8px}
@@ -748,11 +762,34 @@ button, [data-act], [data-bact], [data-nav], [data-alm] { touch-action: manipula
 .warn-wrap { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(10,8,6,.72); }
 .warn { max-width: 460px; width: 100%; } .warn p { margin: 8px 0 14px; } .warn .btns { justify-content: center; }
 .card.next .retire { margin-top: 8px; width: 100%; }
+
+/* battle effects layer (src/fx.ts) */
+svg.fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; overflow: visible; shape-rendering: crispEdges; }
+svg.fx polyline { fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+.fx-beam { stroke-dasharray: 100 100; animation: fxbeam linear forwards; }
+@keyframes fxbeam { 0% { stroke-dashoffset: 100; opacity: 1; } 35% { stroke-dashoffset: 0; opacity: 1; } 70% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+.fx-trail { stroke-dasharray: 22 200; animation: fxtrail cubic-bezier(.4,0,.8,.6) forwards; }
+@keyframes fxtrail { 0% { stroke-dashoffset: 22; opacity: 1; } 45% { stroke-dashoffset: -78; opacity: 1; } 60% { opacity: 0; } 100% { stroke-dashoffset: -78; opacity: 0; } }
+.fx-spike { stroke-dasharray: 100 100; animation: fxbeam ease-out forwards; }
+.fx-px { animation: fxpx ease-out forwards; transform-box: fill-box; }
+@keyframes fxpx { from { transform: translate(0, 0); opacity: 1; } 70% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.fx-flash { animation: fxflash ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes fxflash { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }
+.unit.refl .spr { filter: drop-shadow(0 0 6px #ff5a6a) drop-shadow(0 0 2px #fff0e0); }
+.pop.rf { color: #ff8a7a; }
+
+
+/* keywords that open their almanac entry */
+.kw.lk { cursor: pointer; text-decoration: underline dotted color-mix(in srgb, var(--kc) 70%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+body.names .d-desc, body.names .combos, body.names .offer .small, body.names .choice p, body.names .choice small, body.names .clscard .ab + .mute, body.names .alm-cta { display: none !important; }
+.kw.lk:hover, .kw.lk:focus-visible { text-decoration-style: solid; outline: none; filter: brightness(1.25); }
+.alm-row.flash, .rx.flash { animation: almflash 1.4s ease-out; }
+@keyframes almflash { 0%, 30% { background: color-mix(in srgb, var(--gold) 35%, transparent); box-shadow: 0 0 0 2px var(--gold); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }
 </style>
 </head>
 <body>
 <section id="home" hidden></section>
-<header><a class="logo" href="#"><img class="logo-ic" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD6ElEQVR4nMWXf0hbVxTHPwlJyzYYQtoSp+Bwm4xhmlm0NRa0ULuVGUQFJ5LR/bEGVvpHBm3APxqCZtA/skILCwwig7WEtBOqrBnoOpgTatKl0B+W4TaR2joUV2Gsla7KdH887917L+/FZ5H1+9c999zz473zPefdZwNoqqpZ4zngx19v2mwieG9qQKPM35qk7u03DQ23QhcNdAJgNwr+f0DEdIjMjGC2L3SZeAQAfzi2KTs1HADdHYcASF++Ktd6qHUBXz0AqWzOUDaz0yMTjygJTE0/kJuvTF3Alr7NWreXMfsBjYEI5A/HyMQjjP80IXX+cEzq9SVV+9fDIRaNq6PkcbNwKsmuY/8AXhpXRxmzH5CEOX4uKQ1T2ZxMQOyLPXHeCrckB/K4AZTgPg9nMoqciRcGT4SCJIy8rZ85fi5JIhQkGujEH44V5YQD4MTueUX6/QvwebC5v+SEqw7KPiaz7nBmdp6KcjeJUJDh/nbGv1bqPXLzIb2n/UyO3uGTUFCeTWVzBHz1mvrr+ZCJR7A1VdWs9aYGaFwdVV7/+bcAWDjyM10zywVPvm+nk+t/rBR9reryJEJBWQr9jIgGOpU5ILDr0yBkJyA7wYX3IxqniVCQsx+8JuWyg13MOV24GlqYc7ooO9gFwL6dTklGKyjgQPJsCQClKxHZ3/rgADfGvi+QS9fXw/3tHD6qlMMfjkkuiFgFCajnQFvJX7xbs4O+76Ci3E3DXo8x4SygYa9Hro1mgeEc0DtQ97oapSuLACyOfyufXA+1rVkMh1rIXsvx+vra1dBC+vJVQyOzLgBIj9yX52Zm501S0yWgrsvUG+8w9VhZV5QrvJhzuojP1dLW2szQpR5m09toa+3j1Mkeahs7uLLUzMXpZSKV2voKe32MggREfcTHRaKrDYDqunr+fvKYi5eGTNd38zmoLDF90u6OQ4ZzQMMB9egU4xSUOosuSI/cp/e0v7AElSV4q+/hrYanBgmIGHou2A3OPhO81ffA56HnjJ3tD7+xbFf0PmCFRGrcTj4ytRcxLN8HMvGIhkQbBr/76n8l2NEKDGrsLc+BYt9uK0koHCnUmfm1xAHRhr/V9TD058t8lN7GYksfx35YZnZ3B1eW3iM2bXwR3QgFHDDiw1a0oaU5oEYmHpEkstqGeqhJaGkO6LEZEm5kbzYHirahGT7/ZQ97yGnkZu5oZBjU2ORvTZK9VnhrtjVV1awN97cbBjp8dFBzI3oWiCucmX8HwKMHC3LzydJTXnhpOwAD0f18tclhpMdAdL+pf9B9jo3w4YvDGlnvQI+N9HrIn9PzJ2stG20Fjnx2Q0kAnu/v+b+PTBvejDZooQAAAABJRU5ErkJggg==" alt="">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><span class="snd"><button id="snd-mute" aria-label="Mute">♪ On</button><input id="snd-vol" type="range" min="0" max="100" step="1" aria-label="Volume"></span><nav class="nav"><button id="nav-alm" data-nav="almanac">Almanac</button><button id="nav-info" data-nav="info">Tooltips: on</button><button id="nav-daily" data-nav="daily">Daily</button><button id="nav-random" data-nav="random">Random</button></nav></header>
+<header><a class="logo" href="#"><img class="logo-ic" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD6ElEQVR4nMWXf0hbVxTHPwlJyzYYQtoSp+Bwm4xhmlm0NRa0ULuVGUQFJ5LR/bEGVvpHBm3APxqCZtA/skILCwwig7WEtBOqrBnoOpgTatKl0B+W4TaR2joUV2Gsla7KdH887917L+/FZ5H1+9c999zz473zPefdZwNoqqpZ4zngx19v2mwieG9qQKPM35qk7u03DQ23QhcNdAJgNwr+f0DEdIjMjGC2L3SZeAQAfzi2KTs1HADdHYcASF++Ktd6qHUBXz0AqWzOUDaz0yMTjygJTE0/kJuvTF3Alr7NWreXMfsBjYEI5A/HyMQjjP80IXX+cEzq9SVV+9fDIRaNq6PkcbNwKsmuY/8AXhpXRxmzH5CEOX4uKQ1T2ZxMQOyLPXHeCrckB/K4AZTgPg9nMoqciRcGT4SCJIy8rZ85fi5JIhQkGujEH44V5YQD4MTueUX6/QvwebC5v+SEqw7KPiaz7nBmdp6KcjeJUJDh/nbGv1bqPXLzIb2n/UyO3uGTUFCeTWVzBHz1mvrr+ZCJR7A1VdWs9aYGaFwdVV7/+bcAWDjyM10zywVPvm+nk+t/rBR9reryJEJBWQr9jIgGOpU5ILDr0yBkJyA7wYX3IxqniVCQsx+8JuWyg13MOV24GlqYc7ooO9gFwL6dTklGKyjgQPJsCQClKxHZ3/rgADfGvi+QS9fXw/3tHD6qlMMfjkkuiFgFCajnQFvJX7xbs4O+76Ci3E3DXo8x4SygYa9Hro1mgeEc0DtQ97oapSuLACyOfyufXA+1rVkMh1rIXsvx+vra1dBC+vJVQyOzLgBIj9yX52Zm501S0yWgrsvUG+8w9VhZV5QrvJhzuojP1dLW2szQpR5m09toa+3j1Mkeahs7uLLUzMXpZSKV2voKe32MggREfcTHRaKrDYDqunr+fvKYi5eGTNd38zmoLDF90u6OQ4ZzQMMB9egU4xSUOosuSI/cp/e0v7AElSV4q+/hrYanBgmIGHou2A3OPhO81ffA56HnjJ3tD7+xbFf0PmCFRGrcTj4ytRcxLN8HMvGIhkQbBr/76n8l2NEKDGrsLc+BYt9uK0koHCnUmfm1xAHRhr/V9TD058t8lN7GYksfx35YZnZ3B1eW3iM2bXwR3QgFHDDiw1a0oaU5oEYmHpEkstqGeqhJaGkO6LEZEm5kbzYHirahGT7/ZQ97yGnkZu5oZBjU2ORvTZK9VnhrtjVV1awN97cbBjp8dFBzI3oWiCucmX8HwKMHC3LzydJTXnhpOwAD0f18tclhpMdAdL+pf9B9jo3w4YvDGlnvQI+N9HrIn9PzJ2stG20Fjnx2Q0kAnu/v+b+PTBvejDZooQAAAABJRU5ErkJggg==" alt="">dunge<b>.</b>io</a><span class="pill" id="date"></span><span class="sp"></span><span class="hscore" id="hscore"></span><span class="snd"><button id="snd-mute" aria-label="Mute">♪ On</button><input id="snd-vol" type="range" min="0" max="100" step="1" aria-label="Volume"></span><nav class="nav"><button id="nav-alm" data-nav="almanac">Almanac</button><button id="nav-info" data-nav="info">Tooltips: on</button></nav></header>
 <main><div id="ui"></div><div id="playwrap"><div id="screen" class="arena" style="display:none"></div><aside id="rlog" hidden><div class="rl-head"><b>Run log</b><span class="sp"></span><button id="rl-jump" class="rl-jump">Jump to current ▾</button></div><div class="rl-body" id="rl-body"></div></aside></div></main>
 <footer>A new dungeon every day at 00:00 UTC.</footer>
 <script>/*BUNDLE*/</script>

@@ -212,12 +212,14 @@ export interface Ev {
   amt: number;
   magic?: boolean;
   el?: string;      // colour hint: a status name, 'react', 'gold', 'buff', 'cast'
+  sp?: string;      // the spell being cast when this happened (animation only)
+  refl?: boolean;   // reflected damage: thorns, mirror, spikes, martyr (animation only)
   fs?: string[];    // per-foe status badges, e.g. 'burn3 wet2'
   hs?: string;      // hero badges, e.g. 'barrier12 poison2 atk+4'
   add?: Foe;        // a foe that joins the fight (summoned)
 }
 
-export type Choice = 'loot' | 'purse' | 'heal' | 'all' | 'skip'; // 'all' after a boss; 'skip' kept for old replays
+export type Choice = 'loot' | 'purse' | 'heal' | 'all' | 'skip' | 'rise'; // 'all' after a boss; 'skip' kept for old replays; 'rise': the Lich died here and rose again
 
 export interface Points { rooms: number; boss: number; kills: number; hurt: number }
 
@@ -253,6 +255,25 @@ export function newRun(date: string, cls?: string, d0 = day(date)): Run {
   };
 }
 
+/** The stop the hero stands at: its purchases are recorded here (a risen Lich's stages run on past its room count). */
+export const stageOf = (run: Run) => run.stages[run.stages.length - 1];
+/** Where the current life's choices start: after the Lich's rise, if any. */
+export const lifeStart = (choices: Choice[]) => choices.lastIndexOf('rise') + 1;
+/** Stages/choices up to the end of the final life's daily rooms (for the daily board). */
+export const dailyCut = (choices: Choice[]) => lifeStart(choices) + DAILY_ROOMS;
+/** Lich's Phylactery: once per run, death in the daily rooms can be undone by starting over. */
+export const canRise = (run: Run) => run.cls === 'lich' && run.dead && run.room < DAILY_ROOMS && !run.choices.includes('rise');
+/** Rise again at the starting shop: gear, levels and unspent gold and xp are kept, no new gold or xp.
+ *  Only the new life scores. */
+export function rise(run: Run): boolean {
+  if (!canRise(run)) return false;
+  run.choices.push('rise');
+  run.stages.push({ items: [], skills: [] });
+  Object.assign(run, { room: 0, dead: false, killer: '', lost: 0, mpLost: 0, pending: false, offers: [], used: [], lvPending: 0, restBar: undefined,
+    potionsUsed: 0, revivesUsed: 0, kills: 0, attacks: 0, pts: { rooms: 0, boss: 0, kills: 0, hurt: 0 } });
+  return true;
+}
+
 const kindOf = (id: string): 'items' | 'skills' => (ITEMS.some(m => m.id === id) ? 'items' : 'skills');
 
 /** What buying this costs right now: the class's free pick makes the first item (Merchant) or skill (Scholar) free. */
@@ -269,13 +290,13 @@ export function buy(run: Run, id: string): boolean {
   run[wallet] -= cost;
   if (cost === 0 && run.day.price[id] > 0) run.freeId = id;
   run.owned[k].push(id);
-  run.stages[run.room][k].push(id);
+  stageOf(run)[k].push(id);
   return true;
 }
 
 export function sell(run: Run, id: string): boolean {
   const k = kindOf(id), m = modById(id);
-  const stage = run.stages[run.room][k];
+  const stage = stageOf(run)[k];
   if (run.room > 0 || !stage.includes(id) || run.pending) return false;
   const { stats } = heroStats(run.day, run.owned);
   if ((m.stats?.potions ?? 0) > stats.potions - run.potionsUsed || (m.stats?.revives ?? 0) > stats.revives - run.revivesUsed) return false;
@@ -328,6 +349,8 @@ export const ALLY = { skelHp: 4, skelHit: 1, skelMax: 3 };
  *  round longer between actions for every full 10 slower. Within 10, one for one. */
 export const paceOf = (a: number, b: number) => (a >= b ? 1 + Math.floor((a - b) / 10) : 1 / (1 + Math.floor((b - a) / 10)));
 const has = (f: Foe, a: Ability) => f.abil.includes(a);
+/** Paladin's Smite: MP per weapon hit (per level) for +1x MAG magic damage. */
+export const SMITE_MP = 3;
 
 const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark', 'confuse', 'tracked'];
 const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 9, mark: 10, confuse: 5, tracked: 1 };
@@ -336,6 +359,7 @@ type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: nu
 export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const n = run.room + 1;
   const { stats: s, flags, fx, spec } = heroStats(run.day, run.owned);
+  const smiteCost = SMITE_MP * levelOf(run);
   // Allies with HP: the Necromancer's skeletons. Foes strike the weakest standing one before they reach you; they don't come back.
   type Ally = { name: string; hp: number; maxHp: number; skel?: boolean };
   const allies: Ally[] = [];
@@ -382,9 +406,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const orig = foes.map(f => ({ atk: f.atk, def: f.def, mag: f.mag, res: f.res, spd: f.spd }));
   const badges = () => S.map((r, i) => (foes[i].hp > 0 ? [r.frozen ? 'frozen' : '', r.blind ? 'blind' : '', ...STATUSES.map(k => (r[k] > 0 ? k + r[k] : '')), ...FSTATS.map(k => (weak[i][k] > 0 ? `${k}-${weak[i][k]}` : ''))].filter(Boolean).join(' ') : ''));
   let heroBadges = () => '';
+  let spellNow = '', reflNow = false; // animation tags for the next events
   const ev = record
     ? (kind: EvKind, msg: string, actor = -1, target = -1, amt = 0, magic = false, el?: string) => {
-      events.push({ kind, msg, room: n, hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, foes: foes.map(f => Math.max(0, f.hp)), actor, target, amt, magic, el, fs: badges(), hs: heroBadges() });
+      const e: Ev = { kind, msg, room: n, hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, foes: foes.map(f => Math.max(0, f.hp)), actor, target, amt, magic, el, fs: badges(), hs: heroBadges() };
+      if (spellNow) e.sp = spellNow;
+      if (reflNow) e.refl = true;
+      events.push(e);
     }
     : () => {};
   if (record) ev('room', foes[0].boss ? `Room ${n}. ${foes[0].name} the ${bossType(foes[0])} blocks your path!` : `Room ${n}. ${cap(list(foes.map(f => f.name)))} attack${foes.length > 1 ? '' : 's'}!`);
@@ -603,8 +631,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
           if (raw <= 0 || !ts.length) break;
           const mode = a.magic ? 'magic' : a.src === 'atk' ? 'phys' : 'true';
           const got = ts.map(i => harm(i, a.src === 'amt' ? refl(i, raw) : raw, mode));
+          const wasRefl = reflNow; if (a.src === 'amt') reflNow = true;
           if (ts.length > 1) ev('spell', `${who}: ${Math.max(...got)} to all.`, -1, -2, Math.max(...got), !!a.magic);
           else ev('cast', isPet ? `${who} ${the(foes[ts[0]])} for ${got[0]}.` : `${who} hits ${the(foes[ts[0]])} for ${got[0]}.`, -1, ts[0], got[0], !!a.magic);
+          reflNow = wasRefl;
           break;
         }
         case 'heal': heroHeal(Math.round(srcVal(a.src, amt) * a.x), `${who} heals you.`); break;
@@ -672,7 +702,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const rotation = rotationOf(run.day, run.owned);
   let spellIx = 0, casts = 0;
   const cost = (x: Spell) => spellMp(SPELLS[x].mp, cls === 'mage');
-  const magicHit = (i: number, mult: number) => { const d = harm(i, s.mag * mult * SPELL_POWER, 'magic'); if (cls === 'lich' && d > 0) heroHeal(d * 0.35, 'Your phylactery drinks it in.'); return d; };
+  const magicHit = (i: number, mult: number) => harm(i, s.mag * mult * SPELL_POWER, 'magic');
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
@@ -689,6 +719,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const castNow = (x: Spell) => {
     const def = SPELLS[x];
     casting++;
+    const prevSpell = spellNow; spellNow = x;
     let ti = lowest();
     if (def.acts) {
       const first = def.acts.find(a => a.k === 'dmg' || a.k === 'st') as { to?: Who } | undefined;
@@ -722,6 +753,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       }
     }
     casting--;
+    spellNow = prevSpell;
     reap();
     casts++;
     if (sp('prism') && alive()) { const k = (['burn', 'chill', 'shock'] as Status[])[(n - 1) % 3]; /* one element per room, so Prism alone never reacts */ const j = ti >= 0 && foes[ti].hp > 0 ? ti : lowest(); if (j >= 0) { apply(j, k, 2); ev('status', `Prism: ${STATUS_LABEL[k]} 2 on ${the(foes[j])}.`, -1, j, 2, false, k); } }
@@ -782,6 +814,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       if (any) ev('spell', `Splash! (${spl} to others)`, -1, -2, spl);
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'Lifesteal heals you.');
+    if (cls === 'paladin' && foes[ti].hp > 0 && mp >= smiteCost) { mp -= smiteCost; const d = harm(ti, s.mag, 'magic'); ev('cast', `Smite hits ${the(foes[ti])} for ${d}.`, -1, ti, d, true); } // Smite: MP for MAG on every hit
     if (cls === 'jester' && foes[ti].hp > 0) { const k = (['wet', 'oil', 'shock'] as Status[])[(n - 1) % 3]; apply(ti, k, 2); } // Mayhem: one trick per room
     trig('hit', ti, dmg);
     if (crit) trig('crit', ti, dmg);
@@ -841,10 +874,10 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (f.fast) worn++;
     let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.res++; }
-    if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reap(); }
+    if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); reflNow = true; ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reflNow = false; reap(); }
     if (barrier > 0) {
       const ab = Math.min(barrier, dmg); soak(ab); dmg -= ab;
-      if (sp('bash') && f.hp > 0) { const d = harm(i, refl(i, ab), 'true'); ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reap(); }
+      if (sp('bash') && f.hp > 0) { const d = harm(i, refl(i, ab), 'true'); reflNow = true; ev('cast', `Your spikes bite ${the(f)} for ${d}.`, -1, i, d); reflNow = false; reap(); }
       if (dmg === 0) { ev('block', `Your barrier absorbs ${the(f)}'s ${magic ? 'spell' : 'blow'}.`, i, -1, 0, magic); trig('block', i); return 0; }
     }
     justSaved = false; lose(dmg);
@@ -863,7 +896,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
     if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
     if (hp <= 0 && run.revivesUsed < s.revives) {
-      run.revivesUsed++; hp = s.maxHp * (cls === 'lich' && run.revivesUsed === 1 ? 1 : 0.5); poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
+      run.revivesUsed++; hp = s.maxHp * 0.5; poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
       ev('revive', 'A holy light restores you!', -1, -1, Math.round(hp));
     }
   }
@@ -941,13 +974,13 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (a) {
       const d = Math.max(1, Math.round((ethereal ? f.mag : f.atk) * (has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 1.5 : 1)));
       a.hp -= d;
-      ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} crumbles.` : ''}`, i, -1, 0, ethereal);
+      ev('block', `${cap(the(f))} hits your ${a.name} for ${d}.${a.hp <= 0 ? ` Your ${a.name} crumbles.` : ''}`, i, -1, 0, ethereal || has(f, 'arcane'));
       return;
     }
     if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
-    const d = hurt(f, i, atk, ethereal, has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
+    const d = hurt(f, i, atk, ethereal || has(f, 'arcane'), has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
     sting(f);
     // any blow that reaches your HP, even for 1, leaves its conditions; barrier, evades and wards stop them
     if (d > 0 && has(f, 'poison')) poison = Math.min(10, poison + 2);
@@ -955,7 +988,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     if (d > 0 && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5));
     if (d > 0 && s.thorns > 0 && f.hp > 0) {
       const th = harm(i, refl(i, d * s.thorns), 'true');
-      ev('hit', `Reflect hits ${the(f)} for ${th}.`, -1, i, th);
+      reflNow = true; ev('hit', `Reflect hits ${the(f)} for ${th}.`, -1, i, th); reflNow = false;
     }
     reap();
     afterHit();
@@ -978,21 +1011,21 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
 
   // Rounds. You act once a round. Each foe is compared with you alone: for every full 10 SPD it has over you it acts once
   // more per round (8 vs 28: three times), and for every full 10 you have over it, it waits a round longer (28 vs 8: every
-  // third round). Within 10 of each other you go one for one. Chill slows both sides; Frost Nova and pets can push a foe's
+  // third round). Within 10 of each other you go one for one. Chill takes 1 SPD per stack on both sides; Frost Nova and pets can push a foe's
   // next action back. Inside a round, everyone's actions are spread evenly and the faster side moves first.
   const first = flags.has('firstStrike');
   let hg = first ? 100 : 0; // Always act first: a free opening action
   let rounds = 0;
   while (hp > 0 && alive() > 0 && rounds++ < MAX_TICKS) {
-    const me = s.spd * (1 - 0.08 * H.chill);
+    const me = s.spd - H.chill; // Chill: -1 SPD per stack
     hg += 100;
     const q: { who: number; t: number; spd: number }[] = [];
     const nh = Math.floor(hg / 100);
     for (let j = 0; j < nh; j++) q.push({ who: -1, t: j / nh, spd: first ? Infinity : me });
     foes.forEach((f, i) => {
       if (f.hp <= 0) return;
-      const fs = f.spd * (1 - 0.1 * S[i].chill);
-      fg[i] += 100 * (S[i].chill > 0 ? Math.min(1, paceOf(fs, me)) : paceOf(fs, me)); // a Chilled foe acts at most once per your turn
+      const fs = f.spd - S[i].chill;
+      fg[i] += 100 * paceOf(fs, me);
       const nf = Math.floor(fg[i] / 100 + 1e-6); // slow foes gain 1/2, 1/3... of an action a round
       for (let j = 0; j < nf; j++) q.push({ who: i, t: j / nf, spd: fs });
     });
@@ -1075,7 +1108,7 @@ export function levelUp(run: Run, record = true): boolean {
   if (!canLevel(run) || run.xp < c) return false;
   run.xp -= c;
   (run.owned.boons ??= []).push(`lv${levelOf(run) + 1}`);
-  if (record) { if (run.pending) run.lvPending = (run.lvPending ?? 0) + 1; else { const st = run.stages[run.room]; st.lv = (st.lv ?? 0) + 1; } }
+  if (record) { if (run.pending) run.lvPending = (run.lvPending ?? 0) + 1; else { const st = stageOf(run); st.lv = (st.lv ?? 0) + 1; } }
   return true;
 }
 export function npcView(run: Run) {
@@ -1111,7 +1144,7 @@ export function npcBuy(run: Run, key: string): boolean {
   run.gold += (o.gain?.gold ?? 0) - o.gold;
   run.xp += (o.gain?.xp ?? 0) - o.xp;
   run.used.push(key);
-  (run.stages[run.room].npc ??= []).push(key);
+  (stageOf(run).npc ??= []).push(key);
   const s = heroStats(run.day, run.owned).stats;
   run.lost = Math.max(0, Math.min(run.lost, s.maxHp - 1));
   run.mpLost = Math.max(0, Math.min(run.mpLost, s.maxMp));
@@ -1139,13 +1172,13 @@ export function replay(date: string, cls: string, stages: Build[], choices: Choi
   if (run.cls !== cls) return 'bad class';
   if (!run.day.classes.some(c => c.id === cls)) return 'class not offered today';
   for (let i = 0; i < stages.length; i++) {
-    if (i === 0) { for (const id of [...stages[0].items, ...stages[0].skills]) if (!buy(run, id)) return `illegal purchase ${id}`; }
-    else for (const key of stages[i].npc ?? []) if (!npcBuy(run, key)) return `illegal npc action ${key} before room ${i + 1}`;
-    for (let k = 0; k < (stages[i].lv ?? 0); k++) if (!levelUp(run)) return `illegal level up before room ${i + 1}`;
+    if (run.room === 0) { for (const id of [...stages[i].items, ...stages[i].skills]) if (!buy(run, id)) return `illegal purchase ${id}`; }
+    else for (const key of stages[i].npc ?? []) if (!npcBuy(run, key)) return `illegal npc action ${key} before room ${run.room + 1}`;
+    for (let k = 0; k < (stages[i].lv ?? 0); k++) if (!levelUp(run)) return `illegal level up before room ${run.room + 1}`;
     if (i === choices.length && finished) break;
     fight(run, false);
-    if (run.dead) break;
-    if (i < choices.length) choose(run, choices[i]); else return 'missing reward choice';
+    if (run.dead) { if (choices[i] === 'rise' && rise(run)) continue; break; }
+    if (i < choices.length && choices[i] !== 'rise') choose(run, choices[i]); else return 'missing reward choice';
   }
   return run;
 }
@@ -1157,13 +1190,13 @@ export function resume(s: Save): Run | string {
   const run = newRun(s.date, s.cls);
   if (run.cls !== s.cls) return 'bad class';
   for (let i = 0; i < s.stages.length; i++) {
-    if (i === 0) { for (const id of [...s.stages[0].items, ...s.stages[0].skills]) if (!buy(run, id)) return `illegal purchase ${id}`; }
+    if (run.room === 0) { for (const id of [...s.stages[i].items, ...s.stages[i].skills]) if (!buy(run, id)) return `illegal purchase ${id}`; }
     else for (const key of s.stages[i].npc ?? []) if (!npcBuy(run, key)) return `illegal npc action ${key}`;
     for (let k = 0; k < (s.stages[i].lv ?? 0); k++) if (!levelUp(run, false)) return 'illegal level up';
     run.stages[i].lv = s.stages[i].lv;
     if (i === s.choices.length && !s.pending) break; // standing at this stop, before its fight
     fight(run, false);
-    if (run.dead) return 'dead';
+    if (run.dead) { if (s.choices[i] === 'rise' && rise(run)) continue; return 'dead'; }
     if (i < s.choices.length) choose(run, s.choices[i]); else break; // on the reward screen
   }
   for (let k = 0; k < (s.lvPending ?? 0); k++) if (!levelUp(run)) return 'illegal level up';
@@ -1200,7 +1233,8 @@ export function randomPlay(date: string, r: Rng, d = day(date)): Run {
   randomShopper(run, r);
   while (!run.dead && run.room < DAILY_ROOMS) {
     fight(run, false);
-    if (!run.dead) { choose(run, randomChoice(r)); if (run.room < DAILY_ROOMS) randomNpc(run, r); }
+    if (run.dead && rise(run)) randomShopper(run, r);
+    else if (!run.dead) { choose(run, randomChoice(r)); if (run.room < DAILY_ROOMS) randomNpc(run, r); }
   }
   return run;
 }

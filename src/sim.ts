@@ -263,7 +263,7 @@ export const lifeStart = (choices: Choice[]) => choices.lastIndexOf('rise') + 1;
 export const dailyCut = (choices: Choice[]) => lifeStart(choices) + DAILY_ROOMS;
 /** Lich's Phylactery: once per run, death in the daily rooms can be undone by starting over. */
 export const canRise = (run: Run) => run.cls === 'lich' && run.dead && run.room < DAILY_ROOMS && !run.choices.includes('rise');
-/** Rise again at the starting shop one level higher: gear, levels and unspent gold and xp are kept, no new gold or xp.
+/** Rise again at the starting shop: gear, levels and unspent gold and xp are kept, no new gold or xp.
  *  Only the new life scores. */
 export function rise(run: Run): boolean {
   if (!canRise(run)) return false;
@@ -271,7 +271,6 @@ export function rise(run: Run): boolean {
   run.stages.push({ items: [], skills: [] });
   Object.assign(run, { room: 0, dead: false, killer: '', lost: 0, mpLost: 0, pending: false, offers: [], used: [], lvPending: 0, restBar: undefined,
     potionsUsed: 0, revivesUsed: 0, kills: 0, attacks: 0, pts: { rooms: 0, boss: 0, kills: 0, hurt: 0 } });
-  if (levelOf(run) < MAX_LEVEL) (run.owned.boons ??= []).push(`lv${levelOf(run) + 1}`); // the phylactery's gift: one free level
   return true;
 }
 

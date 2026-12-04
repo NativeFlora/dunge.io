@@ -215,8 +215,8 @@ function htmlBoard() {
   const mine = !!sel && !!me && sel.at === me.at && sel.score === me.score;
   const cls = sel ? CLASSES.find(c => c.id === sel.cls) : undefined;
   return `
-  <section class="hero-band"><h1>Leaderboard</h1><p class="lede">${DATE} · ${sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${sharedState === 'loading' ? ' (loading…)' : ''}</p></section>
-  <section class="cols">
+  <section class="hero-band"><h1>Results</h1><p class="lede">${DATE} · ${!me ? 'the board opens once your daily run is done' : sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${me && sharedState === 'loading' ? ' (loading…)' : ''}</p></section>
+  ${me ? `<section class="cols">
     <div class="card"><h2>${mine ? 'Your daily run' : sel ? 'Selected run' : 'Your daily run'}</h2>${sel && pl ? `
       <div class="hero-row">${img(classSprite(sel.cls, cls?.color ?? "#888"), 'px big char')}<div><b>${h(sel.name)}</b> <span class="mute">${h(cls?.name ?? '')}</span>${sel.ranked === false ? ' <span class="mute small">(practice)</span>' : ''}
         <div class="mute runline">${sel.rooms >= DAILY_ROOMS && !(sel.dead && sel.rooms === DAILY_ROOMS) ? `Cleared room ${DAILY_ROOMS}` : `Died in room ${Math.min(sel.rooms, DAILY_ROOMS - 1) + 1}`}${sel.rooms > DAILY_ROOMS ? `, then reached room ${sel.rooms + (sel.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
@@ -230,9 +230,68 @@ function htmlBoard() {
       <div class="board-scroll">${boardRows(board, 100, me ?? undefined)}</div>
       <p class="mute small">Tap a name to see the run, or ▶ to watch it. Click the arena or press Space to pause.</p>
     </div>
-  </section>
+  </section>` : ''}
+  <section class="cols">${htmlReplays(me ? sel : null)}</section>
   <section class="btns center"><button class="primary" data-act="menu">Back</button></section>`;
 }
+// ---------- replay files: a run's day, class, name, purchases and choices, as text anyone can load to watch ----------
+const REPLAY_TAG = 'DUNGEIO-REPLAY-1:';
+function encodeReplay(e: Entry): string {
+  const bytes = new TextEncoder().encode(JSON.stringify({ d: e.date, c: e.cls, n: e.name, s: e.stages, ch: e.choices, x: e.dead ? 1 : 0 }));
+  let bin = ''; bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return REPLAY_TAG + btoa(bin);
+}
+const decoded = new Map<string, Entry | string>();
+/** Read a replay file back and re-run it through the sim: the score shown is what the run really scores. */
+function decodeReplay(text: string): Entry | string {
+  const t = text.trim();
+  if (decoded.has(t)) return decoded.get(t)!;
+  let out: Entry | string;
+  try {
+    if (!t.startsWith(REPLAY_TAG)) throw new Error('tag');
+    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.slice(REPLAY_TAG.length)), c => c.charCodeAt(0))));
+    const r = replay(String(o.d), String(o.c), o.s, o.ch, !o.x);
+    out = typeof r === 'string' ? `That replay doesn't check out (${r}).`
+      : { name: String(o.n ?? '?').slice(0, 24), date: String(o.d), cls: String(o.c), score: finalScore(r).total, rooms: r.room, dead: r.dead, killer: r.killer, stages: o.s, choices: o.ch, at: 0, ranked: false };
+  } catch { out = "That isn't a dunge.io replay file."; }
+  decoded.set(t, out);
+  return out;
+}
+function downloadReplay(e: Entry) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([encodeReplay(e)], { type: 'text/plain' }));
+  a.download = `dungeio-${e.date}-${e.name.replace(/[^\w-]+/g, '_')}-${e.score}.txt`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+/** Replays saved in this browser (encoded text, newest first). */
+const library = {
+  all(): string[] { try { const v = JSON.parse(ls.get('dungeio:replays') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } },
+  add(text: string) { const t = text.trim(); ls.set('dungeio:replays', JSON.stringify([t, ...this.all().filter(x => x !== t)].slice(0, 40))); },
+  drop(i: number) { const a = this.all(); a.splice(i, 1); ls.set('dungeio:replays', JSON.stringify(a)); },
+  entries(): Entry[] { return this.all().map(t => decodeReplay(t)).filter((e): e is Entry => typeof e !== 'string'); },
+};
+let replayMsg = '';
+function htmlReplays(sel: Entry | null) {
+  const lib = library.entries();
+  const rows = lib.map((e, i) => { const cls = CLASSES.find(c => c.id === e.cls);
+    return `<li><span class="btag"><span class="bname">${h(e.name)}<em>${h(cls?.name ?? '')}</em></span><span class="mute">${h(e.date)} · ${e.dead ? `died in room ${e.rooms + 1}` : `cleared room ${e.rooms}`}</span></span><b>${e.score.toLocaleString()}</b><span class="libbtns"><button class="watchbtn" data-act="libw:${i}" data-tip="Watch this replay">▶</button><button class="watchbtn" data-act="libd:${i}" data-tip="Download this replay">⬇</button><button class="watchbtn" data-act="libx:${i}" data-tip="Remove from this browser">✕</button></span></li>`; }).join('');
+  return `<div class="card"><h2>Replays</h2>
+    <p class="mute small">A replay is a small text file holding a run's day, class and choices. Anyone can load it here to watch the run.</p>
+    <div class="btns">${sel ? `<button data-act="dlsel">Download ${h(sel.name)}'s run</button><button data-act="savesel">Save it here</button>` : ''}<button class="primary" data-act="upload">Load a replay file</button></div>
+    <input type="file" id="rfile" accept=".txt,text/plain" hidden>
+    <p class="mute small" id="rmsg">${h(replayMsg)}</p>
+    <h3>Saved in this browser</h3>
+    <ol class="board">${rows || '<li class="empty"><span class="mute">No saved replays yet.</span></li>'}</ol>
+  </div>`;
+}
+async function loadReplayFile(f: File) {
+  const text = await f.text(), e = decodeReplay(text);
+  if (typeof e === 'string') { replayMsg = e; render(); return; }
+  library.add(text); replayMsg = `Loaded ${e.name}'s run.`;
+  watch(e);
+}
+
 /** The menu: where Delve leads once today's ranked run is done, and the Menu button under Delve at any time. */
 function htmlMenu() {
   const me = myDaily(), sv = readSave();
@@ -241,7 +300,7 @@ function htmlMenu() {
   return `<section class="menu-page">
     <h1>Menu</h1>
     ${item('daily', sv && !isRandom() ? 'Continue daily' : 'Daily', sv ? `Run in progress, room ${sv.choices.length - lifeStart(sv.choices) + 1}.` : me ? `Ranked run done: ${(me.daily ?? me.score).toLocaleString()}. Delve again for practice.` : `Today's dungeon. Your first run is ranked.`)}
-    ${item('board', 'Leaderboard', me ? "Today's ranked runs. Watch any of them." : 'Opens once your daily run is done.', !me)}
+    ${item('board', 'Results', me ? "Today's board and your replays: save, load and watch runs." : 'Your replays: save, load and watch runs. The board opens once your daily run is done.')}
     ${item('random', 'Random', 'A random day\'s dungeon. Unranked practice.')}
     ${item('vs', 'Vs', 'Coming soon…', true)}
   </section>`;
@@ -437,7 +496,7 @@ const homeEl = document.getElementById('home')!;
 const walkerSprite = () => { const c = CLASSES[Math.floor(Math.random() * CLASSES.length)]; return classSprite(c.id, c.color); };
 function drawHome() {
   const sc = homeScene(window.innerWidth, window.innerHeight);
-  const me = myDaily(), top = boardEntries()[0];
+  const me = myDaily();
   homeEl.innerHTML = `<div class="hs-layer"><canvas class="hs-bg" width="${sc.w}" height="${sc.h}" style="width:${sc.w * sc.scale}px;height:${sc.h * sc.scale}px"></canvas></div>
     <div class="home-sky" style="height:${Math.round(sc.sky * sc.scale * 0.8)}px">
       <h1 class="home-title">dunge<b>.</b>io</h1>
@@ -446,7 +505,7 @@ function drawHome() {
     <div class="home-earth" style="top:${Math.round((sc.ground + 8) * sc.scale)}px">
       <div class="home-btns">${readSave() ? `<button class="delve" data-home="delve">Continue delve</button><button class="lbtn" data-home="new" data-tip="Start over. Your saved run is submitted as today's score.">New delve</button>` : '<button class="delve" data-home="delve">Delve</button>'}</div>
       <button class="mbtn" data-home="menu">Menu</button>
-      <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
+      <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}. Starting a new delve submits it as today's score. ` : ''}${me ? "Today's ranked run is done. Delve again for practice." : 'Your first run today is ranked.'}</p>
     </div>`;
   (homeEl.querySelector('.hs-bg') as HTMLCanvasElement).getContext('2d')!.putImageData(sc.img, 0, 0);
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);
@@ -1159,10 +1218,10 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
 }
 async function watch(e: Entry) {
   const my = ++token;
-  backTo = mode === 'board' ? 'board' : 'end'; paused = false;
+  if (mode !== 'battle') backTo = mode === 'board' ? 'board' : 'end'; paused = false;
   speed = 1; watching = e; mode = 'battle'; rlOpen(true); render(); window.scrollTo(0, 0);
   rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
-  const r = newRun(DATE, e.cls);
+  const r = newRun(e.date || DATE, e.cls);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
     const lv = e.stages[i].lv ?? 0;
@@ -1196,8 +1255,9 @@ async function watch(e: Entry) {
   skip = false;
   interlude([[r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
     [`Final score ${f.total.toLocaleString()}`, 'y']]);
-  await sleep(2000);
-  if (my === token) stopWatching();
+  // the replay stays on its last screen until you leave it
+  const ctl = screen.querySelector('.ctl');
+  if (ctl) ctl.innerHTML = '<button data-bact="again">Watch again</button><button data-bact="dl">Download replay</button><span class="sp"></span><button class="primary" data-bact="stop">Back</button>';
 }
 function stopWatching() {
   speed = 1; rlOpen(false); token++; watching = null; paused = false; view = { run, name }; mode = backTo; render(); }
@@ -1264,13 +1324,19 @@ function htmlEnd() {
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
     `}</div>
   </section>
-  <section class="btns center"><button class="primary" data-act="menu">Menu</button><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><span id="copied" class="mute small"></span></section>`;
+  <section class="btns center"><button class="primary" data-act="menu">Menu</button><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><button data-act="dlrun">Download replay</button><span id="copied" class="mute small"></span></section>`;
 }
 function shareText() {
   const b = lifeStart(run.choices), ch = run.choices.slice(b);
   const path = (b ? '⚱️' : '') + Array.from({ length: Math.max(run.room + (run.dead ? 1 : 0), DAILY_ROOMS) }, (_, i) =>
     i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : ch[i] === 'loot' ? '📜' : ch[i] === 'purse' ? '🪙' : ch[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
-  return `dunge.io ${isRandom() ? 'random delve' : DATE}\n${lastFinal.total.toLocaleString()} pts · ${run.room} rooms\n${path}`;
+  const link = location.protocol.startsWith('http') ? location.origin + location.pathname + (isRandom() ? `?date=${run.day.date}` : '') : 'dunge.io';
+  const cleared = Math.max(0, run.room);
+  return `dunge.io · ${isRandom() ? `random delve (${run.day.date})` : DATE}\n${name} the ${run.day.cls.name}: ${cleared} room${cleared === 1 ? '' : 's'} cleared · ${lastFinal.total.toLocaleString()} pts\n${path}\n${link}`;
+}
+/** The finished run as a board entry, for its replay file (random delves aren't on the board). */
+function runEntry(): Entry {
+  return { name, date: run.day.date, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked: false };
 }
 function copyShare() {
   const out = document.getElementById('copied');
@@ -1307,7 +1373,14 @@ function act(a: string) {
   else if (k === 'watchme') { const e = myDaily(); if (e) watch(e); }
   else if (k === 'sel') { const e = boardEntries()[+v]; if (e) { picked = e; const was = mode; mode = 'board'; render(); if (was !== 'board') window.scrollTo(0, 0); } }
   else if (k === 'watchsel') { const b = boardEntries(); const e = (picked && b.find(x => x.at === picked!.at && x.score === picked!.score)) || myDaily() || b[0]; if (e) watch(e); }
-  else if (k === 'board') { mode = 'board'; render(); window.scrollTo(0, 0); }
+  else if (k === 'board') { replayMsg = ''; mode = 'board'; render(); window.scrollTo(0, 0); }
+  else if (k === 'upload') (document.getElementById('rfile') as HTMLInputElement | null)?.click();
+  else if (k === 'dlsel' || k === 'savesel') { const b = boardEntries(); const e = (picked && b.find(x => x.at === picked!.at && x.score === picked!.score)) || myDaily() || b[0];
+    if (e) { if (k === 'dlsel') downloadReplay(e); else { library.add(encodeReplay(e)); replayMsg = `Saved ${e.name}'s run in this browser.`; render(); } } }
+  else if (k === 'libw') { const e = library.entries()[+v]; if (e) watch(e); }
+  else if (k === 'libd') { const e = library.entries()[+v]; if (e) downloadReplay(e); }
+  else if (k === 'libx') { library.drop(+v); render(); }
+  else if (k === 'dlrun') downloadReplay(runEntry());
 }
 /** Tooltip modes, cycled by the header button: 0 full (text in boxes, keywords link to the almanac), 1 the same text
  *  without links, 2 names only (no descriptions, no hover tips). */
@@ -1454,6 +1527,7 @@ ui.addEventListener('mouseover', e => {
   const o = (e.target as HTMLElement).closest('[data-hover],[data-mod]') as HTMLElement | null;
   markCombos(o ? (o.dataset.hover ?? o.dataset.mod!) : '');
 });
+ui.addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.id === 'rfile' && t.files?.[0]) loadReplayFile(t.files[0]); });
 ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') { name = (e.target as HTMLInputElement).value; const t = name.trim().slice(0, 16); if (t) store.name = t; } });
 
 document.addEventListener('keydown', e => {
@@ -1498,6 +1572,7 @@ screen.addEventListener('click', e => {
   if (!t || mode !== 'battle') return;
   const [k, v] = t.dataset.bact!.split(':');
   if (k === 'speed') { speed = +v; refreshCtl(); } else if (k === 'pause') setPaused(!paused); else if (k === 'skip') { skip = true; setPaused(false); } else if (k === 'stop') stopWatching();
+  else if (k === 'again' && watching) watch(watching); else if (k === 'dl' && watching) downloadReplay(watching);
 });
 
 // ---------- tooltips: one floating box, kept inside the screen ----------

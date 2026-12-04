@@ -31,6 +31,8 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
   return [...(mage ? ['missile'] : []), ...cls, ...sp];
 }
 
+/** No starting-shop item costs more than the starting gold, after the price swing. */
+export const SHOP_CAP = 120;
 export function day(date: string, diff?: number[]): Day {
   const r = mulberry32(seedOf(date + ':day'));
   // a fully random shop, with two safety nets: no weapon or no armour rolled -> a cheap one takes the first slot(s);
@@ -58,6 +60,7 @@ export function day(date: string, diff?: number[]): Day {
   const byPower = [...wpn].sort((a, b) => (a.stats!.atk! - b.stats!.atk!) || (a.cost - b.cost));
   const ps = wpn.map(m => price[m.id]).sort((a, b) => a - b);
   byPower.forEach((m, i) => { const prev = i ? byPower[i - 1] : null; let p = ps[i]; if (prev) p = Math.max(p, price[prev.id] + (prev.stats!.atk! === m.stats!.atk! && prev.cost === m.cost ? 0 : 1)); price[m.id] = p; });
+  for (const m of [...starters, ...items]) price[m.id] = Math.min(SHOP_CAP, price[m.id]); // the dearest gear is always affordable
   items.sort((a, b) => price[a.id] - price[b.id]);
   items.unshift(...starters);
   skills.sort((a, b) => price[a.id] - price[b.id]);
@@ -452,6 +455,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     let base = mode === 'phys' ? raw - f.def : mode === 'magic' ? raw - f.res : raw;
     base = Math.max(1, base);
     let mult = dmgMul * (1 + 0.1 * R.mark) * (R.tracked ? 1.2 : 1);
+    if (sp('domino')) mult *= 1 + Math.max(0, 1 - hp / s.maxHp); // Desperation: +1% damage per 1% HP missing
     if (sp('tidal') && R.wet > 0) mult *= 1.2;
     if (mode !== 'dot') {
       if (R.shock > 0) {
@@ -467,8 +471,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
     dealt(f, d);
     const ex = Math.max(s.execute, sp('headsman') ? 0.3 : 0);
     if (ex > 0 && f.hp > 0 && f.hp < f.maxHp * ex) f.hp = 0;
-    // leftover damage from a killing weapon hit or spell carries on to the next foe (Overkill: from any source)
-    if ((sp('domino') || mode === 'phys' || mode === 'magic') && f.hp < 0 && depth < 4) { const over = -f.hp, j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
+    // leftover damage from a killing weapon hit or spell carries on to the next foe
+    if ((mode === 'phys' || mode === 'magic') && f.hp < 0 && depth < 4) { const over = -f.hp, j = next(i); if (j >= 0) { depth++; harm(j, over, 'true'); depth--; } }
     return d;
   };
 

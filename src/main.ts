@@ -496,7 +496,7 @@ const homeEl = document.getElementById('home')!;
 const walkerSprite = () => { const c = CLASSES[Math.floor(Math.random() * CLASSES.length)]; return classSprite(c.id, c.color); };
 function drawHome() {
   const sc = homeScene(window.innerWidth, window.innerHeight);
-  const me = myDaily(), top = boardEntries()[0];
+  const me = myDaily();
   homeEl.innerHTML = `<div class="hs-layer"><canvas class="hs-bg" width="${sc.w}" height="${sc.h}" style="width:${sc.w * sc.scale}px;height:${sc.h * sc.scale}px"></canvas></div>
     <div class="home-sky" style="height:${Math.round(sc.sky * sc.scale * 0.8)}px">
       <h1 class="home-title">dunge<b>.</b>io</h1>
@@ -505,7 +505,7 @@ function drawHome() {
     <div class="home-earth" style="top:${Math.round((sc.ground + 8) * sc.scale)}px">
       <div class="home-btns">${readSave() ? `<button class="delve" data-home="delve">Continue delve</button><button class="lbtn" data-home="new" data-tip="Start over. Your saved run is submitted as today's score.">New delve</button>` : '<button class="delve" data-home="delve">Delve</button>'}</div>
       <button class="mbtn" data-home="menu">Menu</button>
-      <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}. Starting a new delve submits it as today's score. ` : ''}${me ? `Today's ranked run: <b>${(me.daily ?? me.score).toLocaleString()}</b>. Delve again for practice.` : 'Your first run today is ranked.'}${top ? ` Today's best: <b>${(top.daily ?? top.score).toLocaleString()}</b> by ${h(top.name)}.` : ''}</p>
+      <p class="home-note">${readSave() ? `<b>Run in progress</b>: room ${readSave()!.choices.length - lifeStart(readSave()!.choices) + 1}. Starting a new delve submits it as today's score. ` : ''}${me ? "Today's ranked run is done. Delve again for practice." : 'Your first run today is ranked.'}</p>
     </div>`;
   (homeEl.querySelector('.hs-bg') as HTMLCanvasElement).getContext('2d')!.putImageData(sc.img, 0, 0);
   startWalkers(homeEl.querySelector('.hs-layer')!, sc, walkerSprite);

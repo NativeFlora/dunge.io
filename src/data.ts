@@ -1,5 +1,5 @@
 import { NEW_ITEMS, NEW_SKILLS, NEW_SPELLS, MORE_ITEMS, MORE_SKILLS, MORE_SPELLS, WEIRD_ITEMS, WEIRD_SKILLS } from './content';
-import { ITEM_PRICE, SKILL_PRICE } from './prices';
+import { ITEM_PRICE, SKILL_PRICE, REPRICE } from './prices';
 export interface Stats {
   maxHp: number; maxMp: number;
   atk: number; def: number;   // physical
@@ -366,6 +366,7 @@ for (const m of SKILLS) if (m.flags?.some(f => f.startsWith('sp:'))) m.cost = Ma
 /** Every skill and spell costs this much more xp, applied last. */
 export const SKILL_MARKUP = 1.25;
 for (const m of SKILLS) m.cost = Math.max(3, Math.round(m.cost * SKILL_MARKUP));
+for (const m of [...ITEMS, ...SKILLS]) if (REPRICE[m.id] !== undefined) m.cost = REPRICE[m.id];
 Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 
 export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'arcane' | 'armored' | 'track'

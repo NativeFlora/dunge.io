@@ -296,7 +296,7 @@ export const NEW_SKILLS: Mod[] = [
   K('combo', 'Combo', 18, 'Each hit in a row on the same foe deals +25% more than the last', 'power', 'twin', { spec: ['combo'] }),
   K('momentum', 'Momentum', 12, 'Each hit: +1 SPD this battle. -4 ATK', 'power', 'triple', { stats: { atk: -4 }, fx: [on('hit', buff('spd', 1))] }),
   K('rampage', 'Rampage', 24, 'When a foe falls: +4 ATK this battle', 'power', 'muscle', { fx: [on('kill', buff('atk', 4))] }),
-  K('overkill', 'Overkill', 27, 'Overkill from any source (Burn, Poison, pets, reflect) carries on to the next foe', 'power', 'skull', { spec: ['domino'] }),
+  K('overkill', 'Desperation', 27, '+1% damage for every 1% of HP you are missing', 'power', 'skull', { spec: ['domino'] }),
   K('whirlwind', 'Whirlwind', 10, '50% splash. -4 ATK', 'power', 'spiral', { stats: { splash: 0.5, atk: -4 } }),
   K('grudgeskill', 'Grudge', 24, 'Hits deal +15% of your missing HP', 'power', 'fist', { fx: [on('hit', dmg('missing', 0.15))] }),
   // mana & gold

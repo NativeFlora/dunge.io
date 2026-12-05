@@ -215,8 +215,9 @@ function htmlBoard() {
   const mine = !!sel && !!me && sel.at === me.at && sel.score === me.score;
   const cls = sel ? CLASSES.find(c => c.id === sel.cls) : undefined;
   return `
-  <section class="hero-band"><h1>Results</h1><p class="lede">${DATE} · ${!me ? 'the board opens once your daily run is done' : sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${me && sharedState === 'loading' ? ' (loading…)' : ''}</p></section>
-  ${me ? `<section class="cols">
+  <section class="hero-band res-head"><div><h1>Results</h1><p class="lede">${DATE} · ${!me ? 'the board opens once your daily run is done' : sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${me && sharedState === 'loading' ? ' (loading…)' : ''}</p></div><button class="primary" data-act="menu">Back</button></section>
+  <section class="results${me ? '' : ' solo'}">
+    <div class="res-left">${me ? `
     <div class="card"><h2>${mine ? 'Your daily run' : sel ? 'Selected run' : 'Your daily run'}</h2>${sel && pl ? `
       <div class="hero-row">${img(classSprite(sel.cls, cls?.color ?? "#888"), 'px big char')}<div><b>${h(sel.name)}</b> <span class="mute">${h(cls?.name ?? '')}</span>${sel.ranked === false ? ' <span class="mute small">(practice)</span>' : ''}
         <div class="mute runline">${sel.rooms >= DAILY_ROOMS && !(sel.dead && sel.rooms === DAILY_ROOMS) ? `Cleared room ${DAILY_ROOMS}` : `Died in room ${Math.min(sel.rooms, DAILY_ROOMS - 1) + 1}`}${sel.rooms > DAILY_ROOMS ? `, then reached room ${sel.rooms + (sel.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
@@ -225,14 +226,15 @@ function htmlBoard() {
       ${pl.on ? '' : '<p class="mute small">This run isn\'t on this board (no infinite rooms).</p>'}
       <button class="primary" data-act="watchsel">Watch this run</button>` : '<p class="mute">Finish today\'s ranked run to see where you place.</p>'}
     </div>
-    <div class="card"><h2>${showInfinite ? 'Infinite scores' : 'Daily scores'}</h2>
+    ` : ''}${htmlReplays(me ? sel : null)}</div>
+    ${me ? `
+    <div class="card scores"><h2>${showInfinite ? 'Infinite scores' : 'Daily scores'}</h2>
       <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label><label class="infbox"><input type="checkbox" data-act="hideprac" ${hidePractice ? 'checked' : ''}> Hide my practice runs</label>
       <div class="board-scroll">${boardRows(board, 100, me ?? undefined)}</div>
       <p class="mute small">Tap a name to see the run, or ▶ to watch it. Click the arena or press Space to pause.</p>
     </div>
-  </section>` : ''}
-  <section class="cols">${htmlReplays(me ? sel : null)}</section>
-  <section class="btns center"><button class="primary" data-act="menu">Back</button></section>`;
+    ` : ''}
+  </section>`;
 }
 // ---------- replay files: a run's day, class, name, purchases and choices, as text anyone can load to watch ----------
 const REPLAY_TAG = 'DUNGEIO-REPLAY-1:';
@@ -278,7 +280,7 @@ function htmlReplays(sel: Entry | null) {
     return `<li><span class="btag"><span class="bname">${h(e.name)}<em>${h(cls?.name ?? '')}</em></span><span class="mute">${h(e.date)} · ${e.dead ? `died in room ${e.rooms + 1}` : `cleared room ${e.rooms}`}</span></span><b>${e.score.toLocaleString()}</b><span class="libbtns"><button class="watchbtn" data-act="libw:${i}" data-tip="Watch this replay">▶</button><button class="watchbtn" data-act="libd:${i}" data-tip="Download this replay">⬇</button><button class="watchbtn" data-act="libx:${i}" data-tip="Remove from this browser">✕</button></span></li>`; }).join('');
   return `<div class="card"><h2>Replays</h2>
     <p class="mute small">A replay is a small text file holding a run's day, class and choices. Anyone can load it here to watch the run.</p>
-    <div class="btns">${sel ? `<button data-act="dlsel">Download ${h(sel.name)}'s run</button><button data-act="savesel">Save it here</button>` : ''}<button class="primary" data-act="upload">Load a replay file</button></div>
+    <div class="btns">${sel ? `<button data-act="dlsel" data-tip="Download ${h(sel.name)}'s run as a replay file">Download run</button><button data-act="savesel" data-tip="Keep ${h(sel.name)}'s run in this browser">Save here</button>` : ''}<button class="primary" data-act="upload">Load replay file</button></div>
     <input type="file" id="rfile" accept=".txt,text/plain" hidden>
     <p class="mute small" id="rmsg">${h(replayMsg)}</p>
     <h3>Saved in this browser</h3>
@@ -382,7 +384,15 @@ function render() {
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
   inlineTips(ui);
   typeTalk();
+  fitResults();
 }
+/** Results on desktop: the two columns end at the bottom of the window, so the page itself doesn't scroll. */
+function fitResults() {
+  const r = ui.querySelector<HTMLElement>('.results'); if (!r) return;
+  const top = r.getBoundingClientRect().top + window.scrollY, below = document.documentElement.scrollHeight - top - r.offsetHeight;
+  r.style.setProperty('--res-off', `${Math.ceil(top + Math.max(0, below)) + 2}px`);
+}
+window.addEventListener('resize', () => { if (mode === 'board') { const r = ui.querySelector<HTMLElement>('.results'); r?.style.removeProperty('--res-off'); fitResults(); } });
 /** With tooltips on, the tip text is written inside each box, on every screen. */
 const INLINE_SEL = '.tile, .choice, .stat, .kit-i, .clscard, .foes li, .abil li, .offer';
 function inlineTips(root: HTMLElement) {

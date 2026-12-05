@@ -553,6 +553,26 @@ footer { text-align: center; color: #8a7a62; font-size: 12px; padding: 0 16px 28
 .board li.sel{outline:2px solid var(--gold)}
 .place .clsname{font-family:inherit;font-size:.8em}
 .board-scroll{max-height:420px;overflow-y:auto;padding-right:4px}
+/* results: selected run + replays on the left, the board on the right; on desktop it fits the screen */
+.res-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:4px 4px 12px}
+.results .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;margin:8px 0}
+.results .btns button{margin:0;font-size:12px;padding:8px 12px}
+.res-head .primary{margin:0 0 4px}
+.results{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.results.solo{grid-template-columns:minmax(0,1fr)}
+.res-left{display:flex;flex-direction:column;gap:16px;min-height:0}
+.results .card{margin:0}
+@media (max-width:720px){.results{grid-template-columns:minmax(0,1fr)}}
+@media (min-width:721px) and (min-height:560px){
+  body:has(#ui[data-mode="board"]) main{padding-bottom:16px;min-height:0}
+  .results{height:calc(100vh - var(--res-off,210px));height:calc(100svh - var(--res-off,210px))}
+  .res-left>.card,.results>.card{min-height:0;overflow:auto}
+  .res-left>.card{flex:0 0 auto}
+  .res-left>.card:last-child{flex:1 1 auto}
+  .results>.card.scores{display:flex;flex-direction:column}
+  .scores .board-scroll{flex:1 1 0;max-height:none;min-height:0}
+}
+
 .place{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .place div{background:#1e1916;border:3px solid #15110e;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
 .place span{font:400 10px Silkscreen,monospace;color:var(--mute);letter-spacing:1px}

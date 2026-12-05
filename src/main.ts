@@ -5,6 +5,7 @@ import {
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
+import { badName, cleanName } from './names';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
@@ -156,7 +157,7 @@ function verify(e: any): Entry | null {
     if (!e || e.date !== DATE || !Array.isArray(e.stages) || !Array.isArray(e.choices)) return null;
     const r = replay(DATE, String(e.cls), e.stages, e.choices, !e.dead);
     if (typeof r === 'string' || r.dead !== !!e.dead || finalScore(r).total !== e.score) return null;
-    return withDaily({ ...e, name: String(e.name ?? '???').slice(0, 16), rooms: r.room, killer: r.killer });
+    return withDaily({ ...e, name: cleanName(e.name), rooms: r.room, killer: r.killer });
   } catch { return null; }
 }
 async function loadShared() {
@@ -254,7 +255,7 @@ function decodeReplay(text: string): Entry | string {
     const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.slice(REPLAY_TAG.length)), c => c.charCodeAt(0))));
     const r = replay(String(o.d), String(o.c), o.s, o.ch, !o.x);
     out = typeof r === 'string' ? `That replay doesn't check out (${r}).`
-      : { name: String(o.n ?? '?').slice(0, 24), date: String(o.d), cls: String(o.c), score: finalScore(r).total, rooms: r.room, dead: r.dead, killer: r.killer, stages: o.s, choices: o.ch, at: 0, ranked: false };
+      : { name: cleanName(o.n), date: String(o.d), cls: String(o.c), score: finalScore(r).total, rooms: r.room, dead: r.dead, killer: r.killer, stages: o.s, choices: o.ch, at: 0, ranked: false };
   } catch { out = "That isn't a dunge.io replay file."; }
   decoded.set(t, out);
   return out;
@@ -586,7 +587,7 @@ function htmlTitle() {
     <div class="card">
       <h2>Your hero</h2>
       <div class="hero-row">${img(heroImg(), 'px big char')}
-        <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"><em class="namewarn" id="namewarn"${badName(name) ? '' : ' hidden'}>Other players will see this name as Anonymous.</em></label>
       </div>
       ${statGrid(heroStats(d, run.owned).stats, undefined, true, plain)}
       <p class="mute small">Your stats with your class. The class's changes are in brackets. Green is above a standard hero, yellow is about standard, orange is a little below and red is well below. Hover any stat for what it does.</p>
@@ -1301,7 +1302,7 @@ function finish() {
   const ranked = !store.board().some(e => e.ranked);
   lastAt = Date.now();
   lastFinal = finalScore(run);
-  const e: Entry = { name, date: DATE, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked };
+  const e: Entry = { name: cleanName(name), date: DATE, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked };
   store.save(e);
   if (ranked) submitShared(e);
   mode = 'end'; render();
@@ -1342,11 +1343,11 @@ function shareText() {
     i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : ch[i] === 'loot' ? '📜' : ch[i] === 'purse' ? '🪙' : ch[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
   const link = location.protocol.startsWith('http') ? location.origin + location.pathname + (isRandom() ? `?date=${run.day.date}` : '') : 'dunge.io';
   const cleared = Math.max(0, run.room);
-  return `dunge.io · ${isRandom() ? `random delve (${run.day.date})` : DATE}\n${name} the ${run.day.cls.name}: ${cleared} room${cleared === 1 ? '' : 's'} cleared · ${lastFinal.total.toLocaleString()} pts\n${path}\n${link}`;
+  return `dunge.io · ${isRandom() ? `random delve (${run.day.date})` : DATE}\n${cleanName(name)} the ${run.day.cls.name}: ${cleared} room${cleared === 1 ? '' : 's'} cleared · ${lastFinal.total.toLocaleString()} pts\n${path}\n${link}`;
 }
 /** The finished run as a board entry, for its replay file (random delves aren't on the board). */
 function runEntry(): Entry {
-  return { name, date: run.day.date, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked: false };
+  return { name: cleanName(name), date: run.day.date, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked: false };
 }
 function copyShare() {
   const out = document.getElementById('copied');
@@ -1538,7 +1539,7 @@ ui.addEventListener('mouseover', e => {
   markCombos(o ? (o.dataset.hover ?? o.dataset.mod!) : '');
 });
 ui.addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.id === 'rfile' && t.files?.[0]) loadReplayFile(t.files[0]); });
-ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') { name = (e.target as HTMLInputElement).value; const t = name.trim().slice(0, 16); if (t) store.name = t; } });
+ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') { name = (e.target as HTMLInputElement).value; const w = document.getElementById('namewarn'); if (w) w.hidden = !badName(name); const t = name.trim().slice(0, 16); if (t) store.name = t; } });
 
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
